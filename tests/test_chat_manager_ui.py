@@ -35,7 +35,7 @@ def test_the_turn_is_posted_with_the_session_and_the_message_and_nothing_else():
 
 
 def test_nothing_of_a_proposal_goes_to_confirm_and_the_proposal_text_is_only_ever_a_text_node():
-    box = JS.split("function proposalBox")[1].split("function continueCard")[0]
+    box = JS.split("function proposalBox")[1].split("var stepSeen")[0]
     assert "/api/confirm" not in box and "token" not in box and "innerHTML" not in JS
     assert box.count("prepare(body)") == 1 and box.count('prepare({ action: "issue_new"') == 1 and box.count("prepare(") == 2
     assert re.findall(r'\{ action: "(\w+)"', box) == ["issue_new", "prd_new", "research_new"]
@@ -230,3 +230,49 @@ def test_the_poll_waits_for_the_foremans_own_entry_not_for_a_count(out):
     assert out["pollSummaryWaits"] == "1|true" and out["pollSummaryDone"].startswith("0|")       # after a compaction a turn adds three entries: the human entry alone does not stop it
     poll = JS.split("function pollManager")[1].split("function sendTurn")[0]
     assert 'e.from === "manager" && e.n >= mgr.before' in poll and "mgr.before + 2" not in poll
+
+
+# ---- F47 phase D: the steps of a topic (SPEC_FOREMAN_STEPS rev 1) ----------------------------------------------------------------
+
+@needs_node
+def test_the_steps_box_shows_fixed_sentences_as_text_and_one_button_per_step_that_has_a_card(out):
+    h = out["stepsHtml"]
+    assert h.count("<button>") == 2 and h.count("Show the card") == 1 and "Open the issue to reply" in h and "A step is waiting for you: z" in h
+    assert "x <b>y</b>" in h and "Steps of this topic" in h                                                       # the fake DOM prints a text node raw: the text is never parsed
+
+
+@needs_node
+def test_a_step_asks_for_exactly_the_three_bodies_and_never_for_an_unknown_action_or_a_draft_approval_without_the_servers_sha(out):
+    assert [json.loads(x) for x in out["stepBodies"]] == [{"action": "job_approve", "job": "jC1", "sha": "61e2d8a4e71f"}, {"action": "issue_start", "job": "jI9"},
+                                                         {"action": "patch_read_run", "job": "jC1"}]
+    assert out["stepNoBody"] == []
+
+
+@needs_node
+def test_the_banner_comes_only_when_a_step_with_a_card_changes_state_and_the_title_follows_what_waits(out):
+    assert json.loads(out["bannerFirst"])["banner"] is None and json.loads(out["bannerSame"]) is None                  # the first sight and no change: no banner
+    assert json.loads(out["bannerChanged"]) == "A step is waiting for you: The draft waits for you."
+    assert json.loads(out["bannerNoAct"]) is None and out["titleWaiting"] == "(!) Argus" and out["titleIdle"] == "Argus"
+    assert json.loads(out["autoPick"]) == "jC"                                                                    # the first step whose action is known and whose body can be built
+
+
+@needs_node
+def test_the_first_waiting_steps_card_comes_by_itself_once_per_state_only_while_shown_and_free(out):
+    assert out["auto1"] == 1 and out["auto2"] == 1                                                                # a second render of the same state prepares nothing more
+    assert out["autoHidden"] == 0 and out["autoPending"] == 0 and out["autoBusy"] == 0 and out["autoMode"] == 0
+    assert out["autoOnce"] == [0, 1] and out["noStepsBox"] is True
+
+
+@needs_node
+def test_the_three_blocks_of_the_draft_say_what_the_drafter_declared_and_never_call_a_changed_test_unchanged(out):
+    v, w = out["viewHtml"], out["viewHtml2"]
+    assert "a.py, <b>t.py</b>." in v and "2 new test file(s); 0 existing test file(s) changed." in v and "The agent is blocked from writing: README.md." in v
+    assert "No existing test is changed." in v and "in plain words (written by the drafter, a model)" in v and "Menambah opsi" in v
+    assert "no file named." in w and "The draft changes existing tests" in w and "No existing test is changed." not in w and "No protected file is named" in w and "plain words" not in w
+    assert "say no and write it in the topic" in v and "say no and write it in the topic" in w
+
+
+def test_the_step_code_builds_no_body_of_its_own_and_reads_nothing_it_derives():
+    box = JS.split("var stepSeen")[1].split("function nextStepsBox")[0]
+    assert "innerHTML" not in box and "/api/confirm" not in box and "token" not in box and box.count("prepare(") == 1
+    assert "sha12" in box and "usd" not in box.split("function topicStepsBox")[0]

@@ -214,7 +214,7 @@ class Steps:
         if profile in (None, "default"):
             flags.append("budget profile: default")
         extra = self._summary(draft, path, seen)
-        return {"st": st, "path": path, "seen": seen, "profile": profile, "want": want, "cap": cap, "need": need, "flags": flags, "valid": valid, "writable": writable, "extra": extra}
+        return {"st": st, "path": path, "seen": seen, "profile": profile, "want": want, "cap": cap, "need": need, "flags": flags, "valid": valid, "writable": writable, "extra": extra, "draft": draft}
 
     # ---- job_approve (SPEC_CHAT_JOB_APPROVE rev 1): the draft approval of a standalone code job ---------------------------------------------------------
 
@@ -285,7 +285,33 @@ class Steps:
                          ". Tests and the contract are the drafter's (a model's), shown as it wrote them. The command re-checks the draft in the sandbox (`dr.check`) and the repository's HEAD; this card does not. "
                          "Nothing is applied, pushed, merged or deployed",
                 **df["extra"]}
+        card["change_view"] = self.change_view(df["draft"], df["extra"])         # SPEC_FOREMAN_STEPS D3: the draft in three plain blocks, for this card only (the queue card is unchanged)
         return card, {"job": job_id, "sha": df["seen"]}
+
+    CHANGE_FILES_MAX, FOR_HUMAN_CHARS = 50, 600
+
+    def change_view(self, draft, extra):
+        """SPEC_FOREMAN_STEPS D3: what the draft says it will change and will not change, so the person can compare it with what they asked for. Everything comes from the draft file
+        (`scope.writable`, `scope.protected`, `new_tests`, `changed_tests`, `for_human`), scrubbed and cut; the two blocks are the drafter's DECLARATION (a model's), never a proof, and
+        `existing_tests_unchanged` is true only when the draft changes no existing test (its own `changed_tests` is empty). Never raises: a field that cannot be read is left out."""
+        from router.chat_actions import scrub
+        out = {"will_change": {"files": [], "new_tests_n": 0, "changed_tests_n": extra.get("changed_tests_n", 0)}, "will_not_change": {"protected": [], "existing_tests_unchanged": False},
+               "for_human": None}
+        try:
+            sc = draft["contract"]["scope"]
+            out["will_change"]["files"] = [scrub(str(x))[:200] for x in (sc.get("writable") or [])][:self.CHANGE_FILES_MAX]
+            out["will_not_change"]["protected"] = [scrub(str(x))[:200] for x in (sc.get("protected") or [])][:self.CHANGE_FILES_MAX]
+        except (KeyError, TypeError, AttributeError):
+            pass
+        try:
+            nt = draft.get("new_tests")
+            out["will_change"]["new_tests_n"] = len(nt) if isinstance(nt, list) else 0
+            out["will_not_change"]["existing_tests_unchanged"] = not (draft.get("changed_tests") or [])
+            fh = draft.get("for_human")
+            out["for_human"] = scrub(fh)[:self.FOR_HUMAN_CHARS] if isinstance(fh, str) else None
+        except (TypeError, AttributeError):
+            pass
+        return out
 
     def execute_job(self, card, rp):
         import sys

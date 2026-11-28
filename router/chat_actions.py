@@ -24,6 +24,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from router import budget as bg
+from router.chat_steps import TopicSteps
 from router import example_gate as eg
 from router import issue as ri
 from router import queue as rq
@@ -194,6 +195,7 @@ class Actions:
         self.config_path = config_path
         self.plans = Plan(self, Refusal)                                                          # SPEC_CHAT_T4A: prd_approve and queue_go
         self.steps = Steps(self, Refusal)                                                         # SPEC_CHAT_T4B: queue_step and draft_approve
+        self.steps_view = TopicSteps(self)                                                       # SPEC_FOREMAN_STEPS: the topic's issue and code steps, read only
         self.apply_reply = ApplyReply(self, Refusal)                                              # SPEC_CHAT_APPLY_REPLY: prd_reply, patch_read_run and code_apply
         self.state = Path(state)
         self.spawner = spawner or Spawner(self.state, clock)
@@ -1365,7 +1367,14 @@ class Actions:
             verdict = "unknown"
         topic = {"id": top["id"], "title": scrub(top["title"]), "legacy": top["legacy"], "sessions": sessions[-TOPIC_WALK:], "newest": sessions[-1]["id"] if sessions else job_id}
         return {"job": job_id, "state": d.get("state"), "max_usd": d.get("max_usd"), "spent_usd": spent, "expires_in_s": left_s, "turn_cap_usd": turn_cap, "max_turns": max_turns, "next_steps": self.next_steps(job_id),
-                "busy": self.spawner.busy(job_id), "topic": topic, "can_take_turn": {"yes": True, "no": False}.get(verdict), "conversation": out}
+                "busy": self.spawner.busy(job_id), "topic_steps": self.topic_steps_of(job_id), "topic": topic, "can_take_turn": {"yes": True, "no": False}.get(verdict), "conversation": out}
+
+    def topic_steps_of(self, session):
+        """SPEC_FOREMAN_STEPS: the issue and code steps of the topic (a separate list; the foreman's `next_steps` and its jobs file never hold them)."""
+        try:
+            return self.steps_view.steps(session)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, ArithmeticError, RecursionError):
+            return []
 
     def next_steps(self, session):
         """P4 (SPEC_CHAT_MANAGER_P4): what the jobs this session started are doing and where the person goes next, from the harness only: the jobs are those the chat's own
