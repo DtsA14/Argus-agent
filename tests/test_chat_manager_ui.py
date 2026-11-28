@@ -260,7 +260,7 @@ def test_the_banner_comes_only_when_a_step_with_a_card_changes_state_and_the_tit
 def test_the_first_waiting_steps_card_comes_by_itself_once_per_state_only_while_shown_and_free(out):
     assert out["auto1"] == 1 and out["auto2"] == 1                                                                # a second render of the same state prepares nothing more
     assert out["autoHidden"] == 0 and out["autoPending"] == 0 and out["autoBusy"] == 0 and out["autoMode"] == 0
-    assert out["autoOnce"] == [0, 1] and out["noStepsBox"] is True
+    assert out["autoOnce"] == [0, 0, 1] and out["noStepsBox"] is True
 
 
 @needs_node

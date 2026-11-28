@@ -190,7 +190,7 @@ function stepScenarios() {
   run("pending = null; busy = true;"); out.autoBusy = render() - n0 - 1;
   run("busy = false; mode = 'research';"); out.autoMode = render() - n0 - 1; run("mode = 'manager';");
   run("stepSeen = {}; document.hidden = false; pending = null; busy = false; mode = 'manager';");
-  const m0 = render() ; out.autoOnce = [render() - m0, render({ topic_steps: [STEP({ state: "REVIEW_READY", act: "patch_read_run" })] }) - m0];       // same state: none; the next state: one more
+  const m0 = render() ; out.autoOnce = [render() - m0, render({ topic_steps: [STEP({ state: "AWAITING_APPROVAL" })] }) - m0, render({ topic_steps: [STEP({ state: "REVIEW_READY" })] }) - m0];       // same state: none; the same action in the next state: one more
   run("mgr.data = " + JSON.stringify(D({ can_take_turn: true, topic_steps: [] })) + "; stream.children = []; renderManager();"); out.noStepsBox = !run("html(stream)").includes("Steps of this topic");
   // the card's three blocks are text and say what the drafter declared
   run("var __c = el('article', 'card'); changeView(__c, " + JSON.stringify({ will_change: { files: ["a.py", "<b>t.py</b>"], new_tests_n: 2, changed_tests_n: 0 }, will_not_change: { protected: ["README.md"], existing_tests_unchanged: true }, for_human: "Menambah opsi" }) + ");");

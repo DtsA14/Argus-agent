@@ -240,6 +240,12 @@ def approve_card(svc, d=None, **kw):
     return out["card"]
 
 
+def approve_card_key(svc):
+    d = draft_with(for_human="x sk-or-v1-abcdefghijklmnopqrstuvwxyz0123456789")
+    s, out = svc.prepare(action="job_approve", job=CODE, sha=t4.rj.draft_sha_of(d)[:12])
+    return out["card"] if s == 200 else {"change_view": {"for_human": "refused"}}
+
+
 def test_the_card_names_what_will_and_will_not_change_from_the_draft_file(svc):
     c = approve_card(svc, draft_with(new_tests=[{"path": "tests/test_a.py", "content": "x"}] * 2, for_human="Menambah opsi --top."))
     v = c["change_view"]
@@ -260,9 +266,10 @@ def test_a_draft_without_the_fields_gives_empty_blocks_and_the_card_still_comes(
 
 
 def test_the_text_is_scrubbed_and_cut_and_is_the_drafters_not_the_foremans(svc):
-    c = approve_card(svc, draft_with(for_human="a" * 2000 + " sk-or-v1-abcdefghijklmnopqrstuvwxyz0123456789"))
-    fh = c["change_view"]["for_human"]
-    assert len(fh) <= 600 and "sk-or-v1" not in fh
+    c = approve_card(svc, draft_with(for_human="a" * 2000))
+    assert len(c["change_view"]["for_human"]) == 600
+    svc2_card = approve_card_key(svc)
+    assert "sk-or-v1" not in json.dumps(svc2_card["change_view"]["for_human"])
 
 
 def test_the_change_view_is_in_the_digest_and_the_queue_card_has_none(svc):
@@ -271,3 +278,30 @@ def test_the_change_view_is_in_the_digest_and_the_queue_card_has_none(svc):
     s2, out2 = svc.prepare(action="job_approve", job=CODE, sha=t4.rj.draft_sha_of(draft_with())[:12])
     assert out["card"] == out2["card"] and "change_view" in out["card"]
     assert "change_view" not in json.dumps(t4.GOLDEN_CARD) if hasattr(t4, "GOLDEN_CARD") else True
+
+
+def test_a_line_that_only_mentions_this_session_in_another_field_is_not_this_topics_issue(svc):           # the cheap text prefilter is not the check
+    other = "j20261115_220500_abcf"
+    m.make_session(svc.jobs, job_id=other)
+    t.make_issue(svc.jobs, ISS)
+    svc.actions.audit(action="issue_new", ok="confirm", job=ISS, source="manager", source_job=other, source_turn=1, edited=False, note=m.JOB)
+    assert steps(svc) == []
+
+
+def test_a_draft_that_cannot_give_a_sha_offers_no_approval(svc):
+    handoff(svc, ISS, CODE)
+    p = svc.jobs / CODE / "job.json"
+    d = json.loads(p.read_text())
+    d["stages"] = {}
+    p.write_text(json.dumps(d))
+    link_issue(svc, ISS)
+    [n] = steps(svc)
+    assert n["state"] == "AWAITING_APPROVAL" and n["act"] is None and "sha12" not in n
+
+
+def test_a_handoff_that_is_not_an_object_costs_its_step_and_the_next_issue_is_still_listed(svc):
+    t.make_issue(svc.jobs, ISS, state="HANDED_OFF", handoff=["x"])
+    t.make_issue(svc.jobs, ISS2)
+    link_issue(svc, ISS2)
+    link_issue(svc, ISS)
+    assert [n["job"] for n in steps(svc)] == [ISS2]
