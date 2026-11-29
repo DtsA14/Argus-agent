@@ -202,3 +202,5 @@ Syarat buka ulang dari `docs/reviews/FABLE_PLAN_2026-11-11.md` bagian 4, kecuali
 | J7 | Git untuk agen otonom | sandbox tetap tanpa git; history read-only, repo sintetis, lalu branch/commit/push hanya dari harness | [ ] |
 | J8 | ENV lanjutan repo luar (cachetools: layout `src/`, repo ketiga); fase kedua eksperimen (issue yang benar-benar terbuka) | belum diputuskan | [ ] |
 | J9 | Ringkasan validasi untuk agen; D4 batas ListFiles + daftar berkas di issue; cakupan Python untuk repo kecil (butir "K2" lama) | bila `context_limit` karena output validasi | [ ] |
+
+- F47 fase D (2026-11-29): langkah topik (issue+kode), kartu siap otomatis, kartu draf 3 blok, banner. Merged #799. Belum dicoba Atha di ponsel. Berikutnya D2 (pembaca patch otomatis, spek sendiri), E, B2; polesan UI (judul terpotong, bottom nav Topics/Jobs/Cost, Queue disembunyikan setelah PRD) belakangan.
