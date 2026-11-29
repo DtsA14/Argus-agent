@@ -47,6 +47,7 @@ READ_DONE = "The readers have read the patch: open it in Decisions, then apply i
 FINALS_MAX = 3                                      # install cards read per list (each reads the patch file): the rest keep the plain sentence
 CUT_OFF = "The start of the code job was cut off. Start it again from the terminal or abandon the issue."
 STARTING = "The issue is starting."
+STARTING_CODE = "The code job is being started: its draft is being written."
 UNKNOWN = "This step is in a state this page does not know."
 # the card the page may ask for when the step is opened (the first one the builder lets through; the builder decides)
 ACT_ISSUE = {ri.AWAITING_HUMAN: "issue_start", ri.WRITE_FAILED: "reply"}
@@ -114,13 +115,13 @@ class TopicSteps:
         state = d.get("state")
         state = state if isinstance(state, str) and STATE_SHAPE.fullmatch(state) else "UNKNOWN"
         step = {"job": issue_id, "kind": "issue", "state": state, "usd": _usd(usd), "text": ISSUE_SENTENCE.get(state, UNKNOWN), "act": ACT_ISSUE.get(state)}
-        if state == ri.AWAITING_HUMAN and d.get("handoff"):               # a recorded handoff the start did not finish: not a start to offer again
-            step["text"], step["act"] = CUT_OFF, None
-        if state != ri.HANDED_OFF:
+        if state not in (ri.AWAITING_HUMAN, ri.HANDED_OFF) or not d.get("handoff"):
             return [step]
+        # a recorded handoff: the issue moves to HANDED_OFF only when `issue start` ends, which is after the code job's draft is written, so an issue that still says AWAITING_HUMAN
+        # with a handoff is either being started right now (its code job is already a step: the checked handoff finds it) or cut off
         code = ri._handed(rj.open_job(issue_id, a.jobs_dir), a.jobs_dir)  # the checked handoff, never the raw field
         if code is None:
-            step["text"], step["act"] = CUT_OFF, None
+            step["text"], step["act"] = (STARTING_CODE, None) if a.spawner.busy(issue_id) else (CUT_OFF, None)
             return [step]
         if code.id in listed:
             return None

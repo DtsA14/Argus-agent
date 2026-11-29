@@ -305,3 +305,21 @@ def test_a_handoff_that_is_not_an_object_costs_its_step_and_the_next_issue_is_st
     link_issue(svc, ISS2)
     link_issue(svc, ISS)
     assert [n["job"] for n in steps(svc)] == [ISS2]
+
+
+def test_an_issue_still_awaiting_the_human_whose_start_is_running_shows_its_code_job_as_the_step(svc):      # the screenshot of 2026-11-29: the issue moves to HANDED_OFF only when `issue start` ends
+    handoff(svc, ISS, CODE, issue_state="AWAITING_HUMAN", state="DRAFTING")
+    link_issue(svc, ISS)
+    [n] = steps(svc)
+    assert n["job"] == CODE and n["kind"] == "code" and n["state"] == "DRAFTING" and n["text"] == cs.CODE_SENTENCE["DRAFTING"] and n["issue"] == ISS
+
+
+def test_a_handoff_that_does_not_check_while_the_start_is_running_says_so_and_when_it_is_not_running_it_is_cut_off(svc):
+    t.make_issue(svc.jobs, ISS, state="AWAITING_HUMAN", handoff={"job": CODE, "issue_sha256": "x", "code_issue_sha256": "y", "at": t.iso(t.NOW - 60), "via": "ui"})
+    link_issue(svc, ISS)
+    svc.spawner.busy_ids.add(ISS)
+    [n] = steps(svc)
+    assert n["text"] == cs.STARTING_CODE and n["act"] is None
+    svc.spawner.busy_ids.clear()
+    [n] = steps(svc)
+    assert n["text"] == cs.CUT_OFF and n["act"] is None

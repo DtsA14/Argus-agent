@@ -45,6 +45,9 @@ M = [
     ("the title stays when nothing waits", W, PAGE, [('document.title = waiting ? "(!) Argus" : "Argus";', 'document.title = "(!) Argus";')]),
     ("a changed test is shown as unchanged", W, PAGE, [('n.existing_tests_unchanged ? "No existing test is changed."', 'true ? "No existing test is changed."')]),
     ("the protected files are not shown", W, PAGE, [('n.protected && n.protected.length ? "The agent is blocked from writing: "', 'false ? "The agent is blocked from writing: "')]),
+    ("an issue still awaiting the human with a handoff is cut off (the 2026-11-29 screenshot)", S, SERVER, [('        if state not in (ri.AWAITING_HUMAN, ri.HANDED_OFF) or not d.get("handoff"):', '        if state != ri.HANDED_OFF or not d.get("handoff"):')]),
+    ("a start that is running is called cut off", S, SERVER, [("(STARTING_CODE, None) if a.spawner.busy(issue_id) else (CUT_OFF, None)", "(CUT_OFF, None)")]),
+    ("a start that is not running is called starting", S, SERVER, [("(STARTING_CODE, None) if a.spawner.busy(issue_id) else (CUT_OFF, None)", "(STARTING_CODE, None)")]),
 ]
 killed = ran = 0
 for name, f, T, edits in M:
