@@ -35,7 +35,15 @@ function showResearch(id) { shown.push(id); }
 var postAnswer = null;
 function post(path, body) { posted.push(path + " " + JSON.stringify(body)); return postAnswer || Promise.resolve({ job: "x", started: true }); }
 var gets = 0, threadsAnswer = { threads: [] }, topicsAnswer = { topics: [] }, managerAnswer = null, topicsInfo = null;
-function get(path) { gets++; return Promise.resolve(path.indexOf("/api/topics") === 0 ? topicsAnswer : path.indexOf("/api/manager/") === 0 ? managerAnswer : threadsAnswer); }
+var approveGets = [], approveResolvers = [], DOMAIN_LABEL = "";
+function get(path) {
+  gets++;
+  if (path.indexOf("/api/approve/code/") === 0) { approveGets.push(path); return new Promise(function (r) { approveResolvers.push(r); }); }
+  return Promise.resolve(path.indexOf("/api/topics") === 0 ? topicsAnswer : path.indexOf("/api/manager/") === 0 ? managerAnswer : threadsAnswer);
+}
+var drawn = [];
+function drawInstall(d) { drawn.push(d.patch_sha12); var a = el("article", "card install"); a.appendChild(el("p", "note", "INSTALL " + d.patch_sha12)); return a; }
+function installActions(id, d, alive) { var b = el("div", "nav"); b.alive = alive; b.appendChild(el("p", "note", "ACTIONS " + id)); return b; }
 function drawTopics() {}
 var queued = [];
 function setTimeout(f, ms) { timers.push(ms); queued.push(f); return queued.length; }
@@ -207,6 +215,48 @@ function stepScenarios() {
   out.twoWait = run("html(stream)").includes("2 steps wait for you");
   run("stream.children = []; mgr.data = " + JSON.stringify(D({ can_take_turn: true, conversation: conv(null), topic_steps: [STEP({ act: null })] })) + "; renderManager();");
   out.noneWait = !run("html(stream)").includes("step waits for you") && !run("html(stream)").includes("steps wait for you");
+  // F47 phase E: the install card under the step: drawn once, kept across redraws, dropped on a state change or a leave, ignored when answered late, one at a time
+  const INST = (o) => STEP(Object.assign({ state: "REVIEW_READY", act: "install", sha12: undefined, text: "The readers have read the patch: the install card is below." }, o));
+  const draw2 = (items) => { run("stream.children = []; mgr.job = 'jM'; mgr.data = " + JSON.stringify(D({ can_take_turn: true, conversation: [], topic_steps: items })) + "; renderManager();"); return run("html(stream)"); };
+  const flush = () => new Promise((r) => setTimeout2(r, 5));
+  (async () => {
+    run("dropInstall(); approveGets.length = 0; approveResolvers.length = 0; drawn.length = 0; mode = 'manager'; stepSeen = {}; pending = null; busy = false;");
+    const n1 = run("prepared.length");
+    out.inst1 = draw2([INST()]);
+    out.instGets1 = run("approveGets.length");
+    out.instNoPrepare = run("prepared.length") - n1;                                         // an install step is no prepare body
+    run("approveResolvers[0]({ patch_sha12: 'abc123abc123', domain_read_label: 'x' });"); await flush();
+    out.instDrawn = run("drawn.join()");
+    const node1 = run("installNode");
+    out.inst2 = draw2([INST()]);                                                             // a redraw of the same step: the same node, no new fetch
+    out.instGets2 = run("approveGets.length");
+    out.instKept = run("html(stream)").includes("INSTALL abc123abc123");                    // the drawn card is still in the view after the redraw
+    run("var __node = installNode;"); draw2([INST()]); out.instNodeIdentity = run("installNode === __node");
+    draw2([INST({ state: "REVIEW_INVALID", act: "install" })]);                              // the state changed: a fresh node and a fresh fetch
+    out.instGets3 = run("approveGets.length"); out.instRebuilt = run("installNode !== __node");
+    draw2([INST({ state: "REVIEW_READY" })]); out.instGets4 = run("approveGets.length");
+    run("dropInstall();"); draw2([INST()]); out.instGets5 = run("approveGets.length");       // a leave (setMode, openTopic, a confirm) drops it
+    // a late answer after a drop draws nothing; the new drawing's own answer does
+    const pend = run("approveResolvers.length");
+    run("dropInstall();"); run("approveResolvers[" + (pend - 1) + "]({ patch_sha12: 'late00000000' });"); await flush();
+    out.instLate = run("drawn.indexOf('late00000000') === -1");
+    // the alive() the actions get: true while shown, false after a drop or a leave of the mode
+    draw2([INST()]); const k = run("approveResolvers.length - 1"); run("approveResolvers[" + k + "]({ patch_sha12: 'live00000000' });"); await flush();
+    out.instAlive = [run("(function () { var n = installNode; var a; (function w(x) { if (x.alive) a = x.alive; x.children.forEach(w); })(n); return a(); })()")];
+    run("mode = 'decide';"); out.instAliveLeft = run("(function () { var a; (function w(x) { if (x.alive) a = x.alive; x.children.forEach(w); })(installNode); return a(); })()"); run("mode = 'manager';");
+    // two install steps: the first inline, the other behind a button; the button makes it the inline one
+    run("dropInstall(); approveGets.length = 0;");
+    const two = draw2([INST({ job: "jA" }), INST({ job: "jB" })]);
+    out.instTwo = [two.split("Install card of job ").length - 1, two.includes("Show the install card"), run("approveGets.join()")];
+    const btn = []; (function walk(n) { if (n.tag === "button" && n.text === "Show the install card") btn.push(n); n.children.forEach(walk); })(run("stream")); btn[0].listeners.click();
+    out.instTwoSwitched = [run("installJob"), run("approveGets.length")];
+    // only an install step draws the card; an install step never auto-prepares
+    run("dropInstall(); approveGets.length = 0;");
+    out.instOther = (draw2([STEP({ act: "job_approve" }), STEP({ job: "jD", state: "APPLIED", act: null })]).includes("Install card of job"));
+    out.instOtherGets = run("approveGets.length");
+    out.instWaiting = [draw2([INST()]).includes("1 step waits for you"), run("document.title")];             // an install step counts as waiting: the header and the title say so
+    run("prepared.length = " + n1 + ";");
+    run("dropInstall();");
   // the card's three blocks are text and say what the drafter declared
   run("var __c = el('article', 'card'); changeView(__c, " + JSON.stringify({ will_change: { files: ["a.py", "<b>t.py</b>"], new_tests_n: 2, changed_tests_n: 0 }, will_not_change: { protected: ["README.md"], existing_tests_unchanged: true }, for_human: "Menambah opsi" }) + ");");
   out.viewHtml = run("html(__c)");
@@ -214,6 +264,7 @@ function stepScenarios() {
   out.viewHtml2 = run("html(__d)");
   run("prepared.length = " + prepBefore + "; notes.length = " + notesBefore + ";");        // earlier results hold these arrays by reference: leave them as they were
   console.log(JSON.stringify(out));
+  })();
 }
 function scenarios() {                                  // which topic and session loadManager shows (the server's list, the person's choice, a session just confirmed)
   const topics = [{ id: "jT1", title: "Lama", sessions: 1, latest: { id: "jT1", state: "BLOCKED", can_take_turn: false } }, { id: "jT2", title: "Baru", sessions: 2, latest: { id: "jT3", state: "OPEN", can_take_turn: true } },

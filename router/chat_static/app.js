@@ -420,7 +420,7 @@
         } else {                                        // no answer: the server may have run it; do not prepare the same thing again blind
           c.appendChild(el("p", "note", "Status unknown, it may already be running. Check the " + (applies ? "card" : card.action === "prd_new" ? "Queue tab" : card.action === "manager_new" ? "Foreman view" : card.action === "research_new" ? "research list" : (card.action.indexOf("job_") === 0 ? "Decisions tab" : "issue list")) + " before trying again."));
           no.disabled = false;
-          if (applies) { if (mode === "cards" && openCard !== null) { if (openKind === "install") { showInstall(openCard); } else if (openKind === "plan") { showPlan(openCard); } } }
+          if (applies) { if (mode === "cards" && openCard !== null) { if (openKind === "install") { showInstall(openCard); } else if (openKind === "plan") { showPlan(openCard); } } else if (mode === "manager") { dropInstall(); mgr.seq++; loadManager(); } }
           else if (card.action === "research_new") { loadResearch(); }
           else if (card.action === "manager_new") { mgr.expect = 12; if (mode === "manager") { loadManager(); } }
           else if (card.action.indexOf("job_") === 0) { loadDecisions(); }
@@ -470,7 +470,7 @@
         if (mode === "manager") {
           if (body.action === "manager_new") { mgr.expect = 12; mgr.want = r.job || null; mgr.newTopic = false; loadManager(); }
           else if (body.action === "issue_new" && r.job) { var keepCard = pending; pending = null; setMode("issue"); pending = keepCard; loadIssues(); showIssue(r.job, true); }       // the writer is working on it: go and watch it; the Started card stays on screen (setMode would drop it)
-          if (body.action === "issue_start" || body.action === "job_approve" || body.action === "patch_read_run") { mgr.seq++; loadManager(); }          // the step moved on: read the steps again (the next card comes by itself)
+          if (body.action === "issue_start" || body.action === "job_approve" || body.action === "patch_read_run" || body.action === "code_apply") { dropInstall(); mgr.seq++; loadManager(); }          // the step moved on: read the steps again (the next card comes by itself)
           return;                                         // research and PRD: the Started card says where it went
         }
         if (mode === "research") { loadResearch(); if (r.job) { showResearch(r.job); } return; }
@@ -969,7 +969,7 @@
     box.appendChild(el("p", "small", "The writer writes the plan again (one turn, a small cost). An approval of the old plan stops counting."));
     return box;
   }
-  function installActions(id, d, seq) {
+  function installActions(id, d, alive) {                // alive(): whether the page still shows this drawing (the card view's guard or the topic's token)
     var box = el("div", "nav");
     var a = d.apply || {};
     if (a.started) { say(box, "mesin", "machine flag", "An install of this patch was started (" + a.started + ") and the job was never marked applied. Look at the repository before pressing again: the command checks it and records the commit if it is already there.", "say warn"); }
@@ -1020,7 +1020,7 @@
       box.appendChild(p);
       box.appendChild(el("p", "small", "One commit in the repository on this machine. Not pushed, not deployed. If the repository is on its main branch, the commit goes to a new branch argus/<job> and the checkout stays on that branch afterwards. The next card shows the branch and the files."));
       get("/api/diff/" + encodeURIComponent(id)).then(function (x) {
-        if (seq !== cardSeq || mode !== "cards") { return; }
+        if (!alive()) { return; }
         clear(slot_);
         if (typeof x.text === "string" && x.sha12 === d.patch_sha12) {
           slot_.appendChild(diffBlock(x.text));
@@ -1031,7 +1031,7 @@
           slot_.appendChild(el("p", "note", x.text === null || x.text === undefined ? (x.why || "The patch cannot be shown whole here.") : "The patch changed since the card was read: open the card again."));
         }
       }).catch(function () {
-        if (seq !== cardSeq || mode !== "cards") { return; }
+        if (!alive()) { return; }
         clear(slot_);
         slot_.appendChild(el("p", "note", "The patch cannot be read now."));
       });
@@ -1170,48 +1170,8 @@
       if (seq !== cardSeq || mode !== "cards") { return; }
       clear(stream);
       DOMAIN_LABEL = d.domain_read_label || "";
-      var card = el("article", "card install");
-      cardHead(card, "Install card", d, d.patch_sha12 ? [{ text: "patch " + d.patch_sha12, cls: "mono" }] : []);
-      card.appendChild(el("p", d.open ? "say" : "note", d.open ? "No condition is closed (conditions that are not applicable or are not recorded are named in the list). This is not a guarantee of safety." : "Install is closed: a condition is not met."));
-      var s1 = sec(card, "1. What is the purpose?");
-      say(s1, /model/.test(String(d.purpose.by)) ? "model" : "tak", d.purpose.by, d.purpose.title, "say");
-      if (d.purpose.text) { modelLine(s1, d.purpose.text); }
-      var s2 = sec(card, "2. Result of the change, in numbers");
-      if (d.item) { s2.appendChild(planItem(d.item, false)); }
-      var s3 = sec(card, "3. Which files does it touch?");
-      var files = d.files || [];
-      var flagged = files.filter(function (f) { return f.marks.length; }).length;
-      s3.appendChild(el("p", "sum", files.length + " files, " + flagged + " flagged by the machine"));
-      files.forEach(function (f) {
-        var p = el("p", f.marks.length ? "file flagged" : "file");
-        p.appendChild(el("span", "mono", f.path));
-        if (f.marks.length) { p.appendChild(who("mesin", "machine")); p.appendChild(document.createTextNode(" " + f.marks.join("; "))); }
-        s3.appendChild(p);
-      });
-      if (!files.length) { s3.appendChild(el("p", "note", "the file list cannot be read")); }
-      if (d.files_cut) { s3.appendChild(el("p", "note", d.files_cut + " more files not shown")); }
-      if (d.scope_note) { s3.appendChild(el("p", "note", d.scope_note)); }
-      var s4 = sec(card, "4. Install conditions");
-      var checks = d.checks || [];
-      var n = { ya: 0, tidak: 0, na: 0 };
-      checks.forEach(function (c) { if (c.ok === true) { n.ya++; } else if (c.ok === false) { n.tidak++; } else { n.na++; } });
-      s4.appendChild(el("p", "sum", checks.length + " conditions: " + n.ya + " yes, " + n.tidak + " NO, " + n.na + " not applicable"));
-      checks.forEach(function (c) {
-        s4.appendChild(el("p", c.ok === false ? "cond bad" : "cond", "(" + c.key + ") " + (c.ok === true ? "yes" : c.ok === false ? "NO" : "not applicable") + ": " + c.label + (c.why ? " - " + c.why : "")));
-      });
-      var s5 = sec(card, "5. Who reads the patch?");
-      installReader(s5, "Patch reader", d.patch_read, d.patch_read_label);
-      s5.appendChild(el("p", "small", d.patch_reader_tested ? "patch reader has been tested" : "patch reader has not been tested"));
-      s5.appendChild(el("p", "small", d.domain_reader_tested ? "number reader has been tested" : "number reader has not been tested"));
-      if (d.approval) { s5.appendChild(el("p", "small", "draft decision: " + d.approval.at + " by " + d.approval.by + " (" + d.approval.note + ")")); }
-      var s6 = sec(card, "6. What does it cost?");
-      if (d.cost) {
-        s6.appendChild(el("p", "say", "job cost " + usd(d.cost.spent) + "; job limit " + usd(d.cost.cap) + (d.cost.reference && d.cost.reference.cap_median !== null && d.cost.reference.cap_median !== undefined ? "; usual job limit (median) " + usd(d.cost.reference.cap_median) : "")));
-      }
-      var s7 = sec(card, "7. What has nobody checked?");
-      s7.appendChild(el("p", "say", d.fixed_line));
-      stream.appendChild(card);
-      stream.appendChild(installActions(id, d, seq));
+      stream.appendChild(drawInstall(d));
+      stream.appendChild(installActions(id, d, function () { return seq === cardSeq && mode === "cards"; }));
       stream.appendChild(cardButtons());
     }).catch(function () {
       if (seq !== cardSeq || mode !== "cards") { return; }
@@ -1219,6 +1179,49 @@
       stream.appendChild(el("p", "muted", "The install card cannot be read."));
       stream.appendChild(cardButtons());
     });
+  }
+  function drawInstall(d) {                              // F47 phase E: the seven sections of the install card, as one element; shared by the card view and the topic's steps
+    var card = el("article", "card install");
+    cardHead(card, "Install card", d, d.patch_sha12 ? [{ text: "patch " + d.patch_sha12, cls: "mono" }] : []);
+    card.appendChild(el("p", d.open ? "say" : "note", d.open ? "No condition is closed (conditions that are not applicable or are not recorded are named in the list). This is not a guarantee of safety." : "Install is closed: a condition is not met."));
+    var s1 = sec(card, "1. What is the purpose?");
+    say(s1, /model/.test(String(d.purpose.by)) ? "model" : "tak", d.purpose.by, d.purpose.title, "say");
+    if (d.purpose.text) { modelLine(s1, d.purpose.text); }
+    var s2 = sec(card, "2. Result of the change, in numbers");
+    if (d.item) { s2.appendChild(planItem(d.item, false)); }
+    var s3 = sec(card, "3. Which files does it touch?");
+    var files = d.files || [];
+    var flagged = files.filter(function (f) { return f.marks.length; }).length;
+    s3.appendChild(el("p", "sum", files.length + " files, " + flagged + " flagged by the machine"));
+    files.forEach(function (f) {
+      var p = el("p", f.marks.length ? "file flagged" : "file");
+      p.appendChild(el("span", "mono", f.path));
+      if (f.marks.length) { p.appendChild(who("mesin", "machine")); p.appendChild(document.createTextNode(" " + f.marks.join("; "))); }
+      s3.appendChild(p);
+    });
+    if (!files.length) { s3.appendChild(el("p", "note", "the file list cannot be read")); }
+    if (d.files_cut) { s3.appendChild(el("p", "note", d.files_cut + " more files not shown")); }
+    if (d.scope_note) { s3.appendChild(el("p", "note", d.scope_note)); }
+    var s4 = sec(card, "4. Install conditions");
+    var checks = d.checks || [];
+    var n = { ya: 0, tidak: 0, na: 0 };
+    checks.forEach(function (c) { if (c.ok === true) { n.ya++; } else if (c.ok === false) { n.tidak++; } else { n.na++; } });
+    s4.appendChild(el("p", "sum", checks.length + " conditions: " + n.ya + " yes, " + n.tidak + " NO, " + n.na + " not applicable"));
+    checks.forEach(function (c) {
+      s4.appendChild(el("p", c.ok === false ? "cond bad" : "cond", "(" + c.key + ") " + (c.ok === true ? "yes" : c.ok === false ? "NO" : "not applicable") + ": " + c.label + (c.why ? " - " + c.why : "")));
+    });
+    var s5 = sec(card, "5. Who reads the patch?");
+    installReader(s5, "Patch reader", d.patch_read, d.patch_read_label);
+    s5.appendChild(el("p", "small", d.patch_reader_tested ? "patch reader has been tested" : "patch reader has not been tested"));
+    s5.appendChild(el("p", "small", d.domain_reader_tested ? "number reader has been tested" : "number reader has not been tested"));
+    if (d.approval) { s5.appendChild(el("p", "small", "draft decision: " + d.approval.at + " by " + d.approval.by + " (" + d.approval.note + ")")); }
+    var s6 = sec(card, "6. What does it cost?");
+    if (d.cost) {
+      s6.appendChild(el("p", "say", "job cost " + usd(d.cost.spent) + "; job limit " + usd(d.cost.cap) + (d.cost.reference && d.cost.reference.cap_median !== null && d.cost.reference.cap_median !== undefined ? "; usual job limit (median) " + usd(d.cost.reference.cap_median) : "")));
+    }
+    var s7 = sec(card, "7. What has nobody checked?");
+    s7.appendChild(el("p", "say", d.fixed_line));
+    return card;
   }
   // ---- T2: read-only cards (docs/reviews/SPEC_CHAT_CARDS.md). Every string is put on the page as text; model text carries its tag, and the
   // status line is built from the machine's fields only (id, tier, status, where). No button, no storage, no request but GET. ----------------
@@ -1671,6 +1674,7 @@
   var mgr = { job: null, data: null, seq: 0, epoch: 0, sending: false, stuck: false, timer: null, left: 0, before: 0, expect: 0, retry: null, topic: null, want: null, newTopic: false };      // topic: the topic shown; want: the session just confirmed, to pick when it appears
   var fromProposal = null;                              // {job, turn}: the form was filled from a proposal; every move of the mode clears it
   function mgrStop() {
+    dropInstall();
     mgr.seq++;
     mgr.epoch++;
     mgr.stuck = false;
@@ -1694,6 +1698,7 @@
   }
   function openTopic(id) {
     closePanel();
+    dropInstall();
     mgr.topic = id;
     mgr.want = null;
     mgr.newTopic = false;
@@ -1701,6 +1706,7 @@
   }
   function openNewTopic() {
     closePanel();
+    dropInstall();
     mgr.newTopic = true;
     mgr.topic = null;
     mgr.want = null;
@@ -1831,14 +1837,52 @@
                     job_approve: function (st) { return st.sha12 ? { action: "job_approve", job: st.job, sha: st.sha12 } : null; } };
   function stepKey(st) { return st.job + "|" + st.act + "|" + st.state; }
   function showStepCard(st) { var f = STEP_BODY[st.act]; var body = f ? f(st) : null; if (body) { stepSeen[stepKey(st)] = true; prepare(body); } }
+  var installNode = null, installJob = null, installState = null, installTok = 0, installWanted = null;     // F47 phase E: the one install card drawn under a step; kept across redraws of the view
+  function dropInstall() { installNode = null; installJob = null; installState = null; installTok++; }
+  function pickInstall(items) {                         // the install step shown inline: the one the person asked for, else the first
+    var inst = items.filter(function (st) { return st.act === "install"; });
+    var want = inst.filter(function (st) { return st.job === installWanted; })[0];
+    return (want || inst[0] || { job: null }).job;
+  }
+  function installBox(st) {
+    if (installNode && installJob === st.job && installState === st.state) { return installNode; }      // the same step: the node is re-attached as it is (tick, reason, patch text)
+    dropInstall();
+    var tok = installTok;
+    installJob = st.job;
+    installState = st.state;
+    var det = el("details", "more install-inline");
+    det.appendChild(el("summary", null, "Install card of job " + st.job + " (read it before you install)"));
+    var body = el("div", "install-body");
+    body.appendChild(el("p", "note", "Loading the install card…"));
+    det.appendChild(body);
+    installNode = det;
+    var alive = function () { return mode === "manager" && installTok === tok; };
+    get("/api/approve/code/" + encodeURIComponent(st.job)).then(function (d) {
+      if (!alive()) { return; }
+      clear(body);
+      DOMAIN_LABEL = d.domain_read_label || "";
+      body.appendChild(drawInstall(d));
+      body.appendChild(installActions(st.job, d, alive));
+    }).catch(function () {
+      if (!alive()) { return; }
+      clear(body);
+      body.appendChild(el("p", "note", "The install card cannot be read now."));
+    });
+    return det;
+  }
   function topicStepsBox(items, banner) {                 // SPEC_FOREMAN_STEPS D1: the issue and code steps of this topic, fixed sentences from the server; a button only asks for the card of the step
     var box = el("div", "nextsteps");
     box.appendChild(el("h3", null, "Steps of this topic"));
     if (banner) { box.appendChild(el("p", "note banner", banner)); }
+    var instJob = pickInstall(items);
     items.forEach(function (st) {
       var row = el("div", "step");
       row.appendChild(el("p", "note", (st.kind === "code" ? "Code job" : "Issue") + " " + st.state + (typeof st.usd === "number" ? " · " + usd(st.usd) : "") + ": " + st.text));
       if (STEP_BODY[st.act]) { var b = el("button", null, "Show the card"); b.type = "button"; b.addEventListener("click", function () { showStepCard(st); }); row.appendChild(b); }
+      else if (st.act === "install") {
+        if (st.job === instJob) { row.appendChild(installBox(st)); }
+        else { var ib = el("button", null, "Show the install card"); ib.type = "button"; ib.addEventListener("click", function () { installWanted = st.job; dropInstall(); renderManager(); }); row.appendChild(ib); }
+      }
       else if (st.act === "reply") { var r = el("button", null, "Open the issue to reply"); r.type = "button"; r.addEventListener("click", function () { setMode("issue"); loadIssues(); showIssue(st.job, true); }); row.appendChild(r); }
       box.appendChild(row);
     });
