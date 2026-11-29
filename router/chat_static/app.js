@@ -1985,6 +1985,7 @@
     if (banner) { box.appendChild(el("p", "note banner", banner)); }
     var instJob = pickInstall(items);
     progressNodes = {};
+    var keepReply = {};
     items.forEach(function (st) {
       var row = el("div", "step");
       row.appendChild(el("p", "step-title", st.kind === "code" ? "Code job" : "Issue writer"));        // F49: who it is; the model's words below carry no label of their own
@@ -1998,7 +1999,8 @@
       if (STEP_BODY[st.act]) { goBtn = el("button", "go", STEP_LABEL[st.act]); goBtn.type = "button"; goBtn.addEventListener("click", function () { showStepCard(st); }); }
       if (st.writer && st.writer.can_reply) {
         var rk = st.job + "|" + st.state + "|" + st.act;
-        if (!replyNodes[rk]) { replyNodes = {}; replyNodes[rk] = issueReplyBox(st.job, goBtn); }
+        keepReply[rk] = true;
+        if (!replyNodes[rk]) { replyNodes[rk] = issueReplyBox(st.job, goBtn); }
         row.appendChild(replyNodes[rk]);
       }
       else if (goBtn) { var arow = el("div", "actions"); arow.appendChild(goBtn); row.appendChild(arow); }
@@ -2012,6 +2014,7 @@
       row.appendChild(det);
       box.appendChild(row);
     });
+    Object.keys(replyNodes).forEach(function (k) { if (!keepReply[k]) { delete replyNodes[k]; } });      // a reply box of a step that is gone or has moved on is let go
     return box;
   }
   function stepsAfterRender(items) {                      // the banner and the one automatic card; only while the tab is visible and nothing else is on screen

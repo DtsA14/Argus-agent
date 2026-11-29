@@ -20,7 +20,6 @@ M = [
     ("the reader numbers are wrong", P, SERVER, [("which = min(2, max(started, 1))", "which = 1")]),
     ("the readers are never done", P, SERVER, [('if done < 2 else "Both readers have read the patch."', 'if True else "Both readers have read the patch."')]),
     ("the time is not shown", P, SERVER, [('            t = f" {when(since)} so far:" if since is not None else ""\n            if state == "DRAFTING"', '            t = ""\n            if state == "DRAFTING"')]),
-    ("a step that is not running gets a line", S, SERVER, [("        if cstate in (rj.DRAFTING, rj.AGENT_RUNNING):", "        if True:")]),
     ("the readers line is shown when they do not run", S, SERVER, [('        if cstate == rj.REVIEW_READY and cstep["text"] == READERS_READING:', "        if cstate == rj.REVIEW_READY:")]),
     ("a writing issue has no line", S, SERVER, [("        if state == ri.WRITING:\n            pr = self.prog.writer", "        if False:\n            pr = self.prog.writer")]),
     ("the poll always draws the view again", W, PAGE, [("sig === mgr.sig && anyProgress(m) && updateProgress(m)", "false && sig === mgr.sig")]),

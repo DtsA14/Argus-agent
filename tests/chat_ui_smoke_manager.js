@@ -284,6 +284,11 @@ function stepScenarios() {
   out.replyKept = [run("all(stream).filter(function (n) { return n.tag === 'textarea'; })[0] === __ta1"), run("all(stream).filter(function (n) { return n.tag === 'textarea'; })[0].value")];
   draw2([STEP({ job: "jI6", kind: "issue", state: "AWAITING_HUMAN", act: "issue_start", sha12: undefined, text: "x", writer: WR }), STEP({ job: "jZ", kind: "issue", state: "WRITE_FAILED", act: "reply", sha12: undefined, text: "y", writer: WR })]);
   out.replyTwoBoxes = run("all(stream).filter(function (n) { return n.tag === 'textarea'; }).length");
+  const two2 = [wsteps[0], STEP({ job: "jZ", kind: "issue", state: "WRITE_FAILED", act: "reply", sha12: undefined, text: "y", writer: WR })];
+  draw2(two2); run("var __both = all(stream).filter(function (n) { return n.tag === 'textarea'; });"); draw2(two2);
+  out.replyBothKept = [run("all(stream).filter(function (n) { return n.tag === 'textarea'; })[0] === __both[0]"), run("all(stream).filter(function (n) { return n.tag === 'textarea'; })[1] === __both[1]")];
+  draw2([wsteps[0]]); draw2(two2);                                                           // the second step went away and came back: its box was let go
+  out.replyLetGo = run("all(stream).filter(function (n) { return n.tag === 'textarea'; })[1] !== __both[1]");
   run("dropInstall();"); draw2(wsteps);
   out.replyDroppedOnLeave = run("all(stream).filter(function (n) { return n.tag === 'textarea'; })[0] !== __ta1");
   run("mgr.sig = null; timers.length = 0;");

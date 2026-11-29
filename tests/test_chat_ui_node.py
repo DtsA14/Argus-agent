@@ -249,6 +249,7 @@ def test_the_start_card_shows_the_plain_sentence_the_one_cap_that_matters_and_ke
     assert "Start the code job: the drafter writes the tests and a plan." in top and "At most $0.5000 can be spent on this step." in top
     assert "Tambah" not in top and "Isi panjang issue" not in top and "j9" not in top and "ledger_py312" not in top and "abcabcabcabc" not in top
     assert "<summary>The full issue text (written by a model)</summary><p.msg>Tambah opsi.\n\nIsi panjang issue.</p></details>" in h
+    assert h.count("Isi panjang issue") == 1
     assert "Issue title: </b>Tambah <b>opsi</b>" in h.split("Technical details")[1]                                          # the title is a technical row now
     d = out["card:draft_approve"]
     assert "<summary>The issue text (written by a model)</summary>" in d and "issue text (written by a model, from the PRD writer)" in d.split("The issue text (written by a model)")[1]

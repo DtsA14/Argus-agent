@@ -198,3 +198,16 @@ def test_the_module_only_reads(svc):
     src = Path(cp.__file__).read_text()
     for bad in ("write_text", "O_WRONLY", "O_RDWR", "O_CREAT", "unlink", "rename", "spawn(", "subprocess", "\"w\"", "'w'"):
         assert bad not in src
+
+
+def test_a_drafting_job_whose_open_stage_is_an_agent_shows_no_drafter_line(svc):
+    d = code_job(svc, "DRAFTING", "draft", RUN_D, [ev(event="llm_call")])
+    d["stages"]["d1"]["kind"] = "agent"
+    assert prog(svc, st.CODE, "DRAFTING", d) is None
+
+
+def test_a_run_directory_whose_name_is_not_a_run_name_is_not_read_even_when_it_exists(svc):
+    d = code_job(svc, "DRAFTING", "draft", RUN_D, [ev(event="llm_call")])
+    write_events(svc, st.CODE, "bad name", [ev(event="llm_call")])
+    d["stages"]["d1"]["run_id"] = "bad name"
+    assert prog(svc, st.CODE, "DRAFTING", d) is None

@@ -420,8 +420,9 @@ def test_the_steps_are_read_every_five_seconds_only_while_something_runs_and_the
 
 
 @needs_node
-def test_a_reply_that_was_being_typed_survives_a_redraw_and_is_dropped_on_a_leave(out):
+def test_a_reply_that_was_being_typed_survives_a_redraw_and_is_dropped_on_a_leave_or_when_the_step_moves_on(out):
     assert out["replyKept"] == [True, "jawaban setengah jadi"] and out["replyTwoBoxes"] == 2 and out["replyDroppedOnLeave"] is True
+    assert out["replyBothKept"] == [True, True] and out["replyLetGo"] is True
 
 
 def test_the_progress_code_derives_nothing_and_only_changes_text_nodes():
