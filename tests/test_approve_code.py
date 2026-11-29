@@ -806,8 +806,8 @@ def test_a_card_that_does_not_say_whether_it_is_showable_counts_as_not_showable(
 
     def without_the_key(self, *a, **kw):
         item = real(self, *a, **kw)
-        if isinstance(item.get("examples"), list) and item["examples"]:
-            item["examples"][0] = {k: v for k, v in item["examples"][0].items() if k != "showable"}
+        if isinstance(item.get("examples"), list):
+            item["examples"] = [({k: v for k, v in e.items() if k != "showable"} if e.get("tier") == "after" else e) for e in item["examples"]]
         return item
     monkeypatch.setattr(ac.Approve, "_item", without_the_key)
     c = good(svc, examples=(SAME, AFTER))
