@@ -315,12 +315,28 @@
     p.appendChild(document.createTextNode(String(value)));
     parent.appendChild(p);
   }
+  function changeView(c, v) {                           // D3: the drafter's declaration (a model's, not proof) of what it will and will not change; text nodes only
+    var w = v.will_change || {}, n = v.will_not_change || {};
+    var a = el("div", "block change");
+    a.appendChild(el("h3", null, "Will change (declared by the drafter)"));
+    a.appendChild(el("p", "note", (w.files && w.files.length ? w.files.join(", ") : "no file named") + "."));
+    a.appendChild(el("p", "note", (w.new_tests_n || 0) + " new test file(s); " + (w.changed_tests_n || 0) + " existing test file(s) changed."));
+    c.appendChild(a);
+    var b = el("div", "block nochange");
+    b.appendChild(el("h3", null, "Will not change (declared by the drafter)"));
+    b.appendChild(el("p", "note", n.protected && n.protected.length ? "The agent is blocked from writing: " + n.protected.join(", ") + "." : "No protected file is named in the draft."));
+    b.appendChild(el("p", "note", n.existing_tests_unchanged ? "No existing test is changed." : "The draft changes existing tests: read them before you go on."));
+    c.appendChild(b);
+    if (v.for_human) { say(c, "model", "in plain words (written by the drafter, a model)", v.for_human, "say"); }
+    c.appendChild(el("p", "note", "If this adds something you did not ask for (a new screen, a new option), say no and write it in the topic instead."));
+  }
   function renderCard(prep, done) {
     var card = prep.card;
     var applies = card.action === "prd_reply" || card.action === "patch_read_run" || card.action === "code_apply";      // SPEC_CHAT_APPLY_REPLY: the plan page's reply and the install card's two buttons
     var c = el("article", "card");
     c.appendChild(el("h2", null, card.title));
     (card.flags || []).forEach(function (f) { say(c, "mesin", "machine flag", f, "say warn"); });      // the machine's marks come first, above every green line (T3 light)
+    if (card.change_view) { changeView(c, card.change_view); }       // SPEC_FOREMAN_STEPS D3: the draft in plain blocks, to compare with what you asked for
     LABELS.forEach(function (kv) {
       var v = card[kv[0]];
       if (v === undefined || v === null || v === "") { return; }
@@ -453,6 +469,7 @@
         if (mode === "manager") {
           if (body.action === "manager_new") { mgr.expect = 12; mgr.want = r.job || null; mgr.newTopic = false; loadManager(); }
           else if (body.action === "issue_new" && r.job) { var keepCard = pending; pending = null; setMode("issue"); pending = keepCard; loadIssues(); showIssue(r.job, true); }       // the writer is working on it: go and watch it; the Started card stays on screen (setMode would drop it)
+          if (body.action === "issue_start" || body.action === "job_approve" || body.action === "patch_read_run") { mgr.seq++; loadManager(); }          // the step moved on: read the steps again (the next card comes by itself)
           return;                                         // research and PRD: the Started card says where it went
         }
         if (mode === "research") { loadResearch(); if (r.job) { showResearch(r.job); } return; }
@@ -1802,6 +1819,37 @@
     b.appendChild(row);
     return b;
   }
+  var stepSeen = {};                                      // job|act|state already shown as a card by itself: once per state, never again by itself (each prepare is an audit line)
+  var stepStates = {};                                    // job -> the state last seen, for the banner
+  var STEP_BODY = { issue_start: function (st) { return { action: "issue_start", job: st.job }; }, patch_read_run: function (st) { return { action: "patch_read_run", job: st.job }; },
+                    job_approve: function (st) { return st.sha12 ? { action: "job_approve", job: st.job, sha: st.sha12 } : null; } };
+  function stepKey(st) { return st.job + "|" + st.act + "|" + st.state; }
+  function showStepCard(st) { var f = STEP_BODY[st.act]; var body = f ? f(st) : null; if (body) { stepSeen[stepKey(st)] = true; prepare(body); } }
+  function topicStepsBox(items, banner) {                 // SPEC_FOREMAN_STEPS D1: the issue and code steps of this topic, fixed sentences from the server; a button only asks for the card of the step
+    var box = el("div", "nextsteps");
+    box.appendChild(el("h3", null, "Steps of this topic"));
+    if (banner) { box.appendChild(el("p", "note banner", banner)); }
+    items.forEach(function (st) {
+      var row = el("div", "step");
+      row.appendChild(el("p", "note", (st.kind === "code" ? "Code job" : "Issue") + " " + st.state + (typeof st.usd === "number" ? " · " + usd(st.usd) : "") + ": " + st.text));
+      if (STEP_BODY[st.act]) { var b = el("button", null, "Show the card"); b.type = "button"; b.addEventListener("click", function () { showStepCard(st); }); row.appendChild(b); }
+      else if (st.act === "reply") { var r = el("button", null, "Open the issue to reply"); r.type = "button"; r.addEventListener("click", function () { setMode("issue"); loadIssues(); showIssue(st.job, true); }); row.appendChild(r); }
+      box.appendChild(row);
+    });
+    return box;
+  }
+  function stepsAfterRender(items) {                      // the banner and the one automatic card; only while the tab is visible and nothing else is on screen
+    var banner = null, first = null;
+    items.forEach(function (st) {
+      var was = stepStates[st.job];
+      if (was !== undefined && was !== st.state && st.act) { banner = "A step is waiting for you: " + st.text; }
+      stepStates[st.job] = st.state;
+      if (!first && st.act && STEP_BODY[st.act] && STEP_BODY[st.act](st)) { first = st; }
+    });
+    var waiting = items.some(function (st) { return st.act; });
+    try { document.title = waiting ? "(!) Argus" : "Argus"; } catch (e) { }
+    return { banner: banner, first: first };
+  }
   function nextStepsBox(items) {                        // P4: what the jobs this session started are doing; the harness's sentences, not the foreman's. A button only moves you to the place.
     var b = el("div", "proposal");
     b.appendChild(el("h3", null, "Next steps (from the harness, not the foreman)"));
@@ -1870,6 +1918,8 @@
     c.appendChild(row);
     if (d.busy) { c.appendChild(el("p", "note", "The foreman is answering.")); }
     if (Array.isArray(d.next_steps) && d.next_steps.length) { c.appendChild(nextStepsBox(d.next_steps)); }
+    var auto = null;
+    if (Array.isArray(d.topic_steps) && d.topic_steps.length) { var sa = stepsAfterRender(d.topic_steps); c.appendChild(topicStepsBox(d.topic_steps, sa.banner)); auto = sa.first; }
     var turns = (d.conversation || []).filter(function (e) { return e.from === "human"; }).length;
     var over = d.can_take_turn === false;               // the server's own answer (one rule for the chat, the CLI and this page): a refused turn (mgr.stuck) is only a note, a new session would be refused for the same cause
     if (!(d.conversation || []).length) { c.appendChild(el("p", "muted", "Say something below.")); }
@@ -1890,6 +1940,7 @@
     if (d.can_take_turn === null || d.can_take_turn === undefined) { c.appendChild(el("p", "note", "The page cannot tell whether this session can take another turn.")); }
     if (over && !d.busy) { c.appendChild(continueCard(d)); }                          // the topic stays: one confirmation opens a new session in it, with the earlier one carried over
     stream.appendChild(c);
+    if (auto && mode === "manager" && !document.hidden && !stepSeen[stepKey(auto)] && !pending && !busy) { showStepCard(auto); }       // the card of the first waiting step, once per state, only while the tab is shown
   }
   function pollManager() {                              // after a turn is sent: read the session every 2 s until the answer is in, or 2 minutes
     var answered = (mgr.data && mgr.data.conversation ? mgr.data.conversation : []).some(function (e) { return e.from === "manager" && e.n >= mgr.before; });       // a turn adds two entries, or three after a summary: wait for the foreman's own

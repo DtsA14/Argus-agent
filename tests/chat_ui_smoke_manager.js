@@ -21,7 +21,8 @@ function fact(c, k, v) { c.appendChild(el("p", "fact", k + ": " + v)); }
 function who(kind, text) { return el("span", "who " + kind, text); }
 function say(parent, kind, label, text, cls) { var p = el("p", cls || "say"); p.appendChild(who(kind, label)); p.appendChild({ tag: "#text", text: String(text), children: [] }); parent.appendChild(p); return p; }
 function act(label, build, cls) { var b = el("button", cls, label); b.type = "button"; b.addEventListener("click", function () { prepare(build()); }); return b; }
-var document = { createTextNode: function (t) { return { tag: "#text", text: String(t), children: [] }; } };
+var document = { hidden: false, title: "Argus", createTextNode: function (t) { return { tag: "#text", text: String(t), children: [] }; } };
+var busy = false;
 var stream = new Node("section"), notes = [], prepared = [], posted = [], modes = [], timers = [];
 function grow() {}
 var message = { value: "" }, repoSel = { value: "", hidden: false, options: [{ value: "ledger-cli" }, { value: "athena" }] };
@@ -41,7 +42,8 @@ function setTimeout(f, ms) { timers.push(ms); queued.push(f); return queued.leng
 function clearTimeout() {}
 var mgr = { job: null, data: null, seq: 0, epoch: 0, sending: false, stuck: false, timer: null, left: 0, before: 0, expect: 0, retry: null, topic: null, want: null, newTopic: false };
 `;
-const code = helpers + ["timeLeft", "proposalBox", "nextStepsBox", "continueCard", "newTopicCard", "renderManager", "sendTurn", "pollManager", "loadManager"].map(grab).join("\n");
+const stepVars = src.slice(src.indexOf("  var stepSeen = {};"), src.indexOf("  function topicStepsBox("));      // the real state, the three bodies, stepKey and showStepCard
+const code = helpers + stepVars + ["topicStepsBox", "stepsAfterRender", "changeView", "showIssue", "loadIssues"].map((n) => { try { return grab(n); } catch (e) { return "function " + n + "() {}"; } }).join("\n") + ["timeLeft", "proposalBox", "nextStepsBox", "continueCard", "newTopicCard", "renderManager", "sendTurn", "pollManager", "loadManager"].map(grab).join("\n");
 const ctx = vm.createContext({ Math, String, Array, JSON, Object, Promise });
 vm.runInContext(code, ctx);
 const run = (s) => vm.runInContext(s, ctx);
@@ -157,6 +159,47 @@ run("mode = 'manager'; mgr.job = 'j20261126_023857_708b'; notes.length = 0; post
   }, 20);
 }, 20);
 
+const STEP = (o) => Object.assign({ job: "jC1", kind: "code", state: "AWAITING_APPROVAL", usd: 0.05, text: "The draft waits for you.", act: "job_approve", sha12: "61e2d8a4e71f" }, o);
+function stepScenarios() {
+  const prepBefore = run("prepared.length"), notesBefore = run("notes.length");
+  const draw = (items, banner) => { run("var __b = topicStepsBox(" + JSON.stringify(items) + ", " + JSON.stringify(banner || null) + ");"); return run("html(__b)"); };
+  out.stepsHtml = draw([STEP(), STEP({ job: "jI1", kind: "issue", state: "WRITE_FAILED", act: "reply", usd: null, text: "x <b>y</b>" }), STEP({ job: "jI2", kind: "issue", state: "WRITING", act: null, text: "w" })], "A step is waiting for you: z");
+  // the three bodies, exactly (the draft approval carries the sha the server gave, nothing else)
+  run("stepSeen = {}; showStepCard(" + JSON.stringify(STEP()) + "); showStepCard(" + JSON.stringify(STEP({ act: "issue_start", job: "jI9", state: "AWAITING_HUMAN" })) + "); showStepCard(" + JSON.stringify(STEP({ act: "patch_read_run", state: "REVIEW_READY" })) + ");");
+  out.stepBodies = run("prepared.slice(" + prepBefore + ")");
+  run("prepared.length = " + prepBefore + ";");
+  run("showStepCard(" + JSON.stringify(STEP({ sha12: undefined })) + "); showStepCard(" + JSON.stringify(STEP({ act: "reply" })) + "); showStepCard(" + JSON.stringify(STEP({ act: "sneaky" })) + ");");
+  out.stepNoBody = run("prepared.slice(" + prepBefore + ")"); run("prepared.length = " + prepBefore + ";");
+  // the banner only on a CHANGE of state of a step that has a card; the title follows what waits
+  run("stepStates = {}; document.title = 'Argus';");
+  out.bannerFirst = run("JSON.stringify(stepsAfterRender([" + JSON.stringify(STEP()) + "]))");
+  out.bannerSame = run("JSON.stringify(stepsAfterRender([" + JSON.stringify(STEP()) + "]).banner)");
+  out.bannerChanged = run("JSON.stringify(stepsAfterRender([" + JSON.stringify(STEP({ state: "REVIEW_READY", act: "patch_read_run" })) + "]).banner)");
+  out.titleWaiting = run("document.title");
+  out.bannerNoAct = run("JSON.stringify(stepsAfterRender([" + JSON.stringify(STEP({ state: "AGENT_RUNNING", act: null })) + "]).banner)");
+  run("stepsAfterRender([" + JSON.stringify(STEP({ state: "APPLIED", act: null })) + "]);"); out.titleIdle = run("document.title");
+  // the first waiting step is the one card shown by itself, and an action the page does not know is never picked
+  out.autoPick = run("JSON.stringify(stepsAfterRender([" + JSON.stringify(STEP({ job: "jA", act: "sneaky" })) + "," + JSON.stringify(STEP({ job: "jB", sha12: undefined })) + "," + JSON.stringify(STEP({ job: "jC" })) + "]).first.job)");
+  // renderManager: the card by itself once per state, not while hidden, not when another card is on screen
+  const render = (extra) => { run("stream.children = []; mgr.job = 'jM'; mgr.stuck = false; mgr.data = " + JSON.stringify(D(Object.assign({ can_take_turn: true, topic_steps: [STEP()] }, extra))) + "; renderManager();"); return run("prepared.length"); };
+  run("stepSeen = {}; pending = null; busy = false; document.hidden = false;");
+  const n0 = run("prepared.length");
+  out.auto1 = render() - n0; out.auto2 = render() - n0;                                  // the second render: already shown for this state
+  run("stepSeen = {}; document.hidden = true;"); out.autoHidden = render() - n0 - 1;
+  run("document.hidden = false; pending = {};"); out.autoPending = render() - n0 - 1;
+  run("pending = null; busy = true;"); out.autoBusy = render() - n0 - 1;
+  run("busy = false; mode = 'research';"); out.autoMode = render() - n0 - 1; run("mode = 'manager';");
+  run("stepSeen = {}; document.hidden = false; pending = null; busy = false; mode = 'manager';");
+  const m0 = render() ; out.autoOnce = [render() - m0, render({ topic_steps: [STEP({ state: "AWAITING_APPROVAL" })] }) - m0, render({ topic_steps: [STEP({ state: "REVIEW_READY" })] }) - m0];       // same state: none; the same action in the next state: one more
+  run("mgr.data = " + JSON.stringify(D({ can_take_turn: true, topic_steps: [] })) + "; stream.children = []; renderManager();"); out.noStepsBox = !run("html(stream)").includes("Steps of this topic");
+  // the card's three blocks are text and say what the drafter declared
+  run("var __c = el('article', 'card'); changeView(__c, " + JSON.stringify({ will_change: { files: ["a.py", "<b>t.py</b>"], new_tests_n: 2, changed_tests_n: 0 }, will_not_change: { protected: ["README.md"], existing_tests_unchanged: true }, for_human: "Menambah opsi" }) + ");");
+  out.viewHtml = run("html(__c)");
+  run("var __d = el('article', 'card'); changeView(__d, " + JSON.stringify({ will_change: { files: [], new_tests_n: 0, changed_tests_n: 2 }, will_not_change: { protected: [], existing_tests_unchanged: false }, for_human: null }) + ");");
+  out.viewHtml2 = run("html(__d)");
+  run("prepared.length = " + prepBefore + "; notes.length = " + notesBefore + ";");        // earlier results hold these arrays by reference: leave them as they were
+  console.log(JSON.stringify(out));
+}
 function scenarios() {                                  // which topic and session loadManager shows (the server's list, the person's choice, a session just confirmed)
   const topics = [{ id: "jT1", title: "Lama", sessions: 1, latest: { id: "jT1", state: "BLOCKED", can_take_turn: false } }, { id: "jT2", title: "Baru", sessions: 2, latest: { id: "jT3", state: "OPEN", can_take_turn: true } },
                   { id: "jT4", title: "Terbaru tapi habis", sessions: 1, latest: { id: "jT4", state: "BLOCKED", can_take_turn: false } }];
@@ -172,6 +215,6 @@ function scenarios() {                                  // which topic and sessi
     out.newCard = run("html(stream)").includes("New topic");
     run("topicsAnswer = { topics: [] };");
     out.pickEmpty = await pick("");
-    console.log(JSON.stringify(out));
+    stepScenarios();
   })();
 }
