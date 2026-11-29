@@ -428,3 +428,11 @@ def test_an_unreadable_issue_gives_no_title_and_the_step_stays(svc):
     svc.actions.read_issue = lambda j: (_ for _ in ()).throw(RuntimeError("x"))
     [n] = steps(svc)
     assert n["title"] is None and "writer" not in n and n["act"] == "issue_start"
+
+
+def test_a_key_like_text_in_the_writers_message_or_a_question_is_withheld(svc):
+    conv = [{"from": "human", "text": "x"}, {"from": "writer", "text": "pakai sk-or-v1-abcdefghijklmnopqrstuvwxyz0123456789", "questions": ["sk-or-v1-abcdefghijklmnopqrstuvwxyz0123456789 ?"], "clashes": []}]
+    t.make_issue(svc.jobs, ISS, conversation=conv)
+    link_issue(svc, ISS)
+    [n] = steps(svc)
+    assert "sk-or-v1" not in json.dumps(n["writer"]) and "withheld" in n["writer"]["say"]

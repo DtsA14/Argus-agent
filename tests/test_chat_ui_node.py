@@ -239,3 +239,4 @@ def test_a_card_shows_one_plain_sentence_on_top_and_the_technical_rows_in_a_fold
     assert "Technical details</summary><div.tech>" in h and h.index("Technical details") < h.index("Cost exposure counted") and "Draft sha: </b>aaaaaaaaaaaa" in h.split("Technical details")[1]
     assert "Draft sha" not in h.split("Technical details")[0] and "Job: </b>" not in h.split("Technical details")[0]
     assert h.index("machine flag") < h.index("Technical details")                                                             # the machine's marks stay above the fold
+    assert "<p.note plain>Let the agent write the code from this draft. It only prepares a patch; nothing is installed.</p>" in h and h.index("plain") < h.index("machine flag")     # the plain sentence comes first
