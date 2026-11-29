@@ -305,3 +305,80 @@ def test_a_handoff_that_is_not_an_object_costs_its_step_and_the_next_issue_is_st
     link_issue(svc, ISS2)
     link_issue(svc, ISS)
     assert [n["job"] for n in steps(svc)] == [ISS2]
+
+
+def test_an_issue_still_awaiting_the_human_whose_start_is_running_shows_its_code_job_as_the_step(svc):      # the screenshot of 2026-11-29: the issue moves to HANDED_OFF only when `issue start` ends
+    handoff(svc, ISS, CODE, issue_state="AWAITING_HUMAN", state="DRAFTING")
+    link_issue(svc, ISS)
+    [n] = steps(svc)
+    assert n["job"] == CODE and n["kind"] == "code" and n["state"] == "DRAFTING" and n["text"] == cs.CODE_SENTENCE["DRAFTING"] and n["issue"] == ISS
+
+
+def test_a_handoff_that_does_not_check_while_the_start_is_running_says_so_and_when_it_is_not_running_it_is_cut_off(svc):
+    t.make_issue(svc.jobs, ISS, state="AWAITING_HUMAN", handoff={"job": CODE, "issue_sha256": "x", "code_issue_sha256": "y", "at": t.iso(t.NOW - 60), "via": "ui"})
+    link_issue(svc, ISS)
+    svc.spawner.busy_ids.add(ISS)
+    [n] = steps(svc)
+    assert n["text"] == cs.STARTING_CODE and n["act"] is None
+    svc.spawner.busy_ids.clear()
+    [n] = steps(svc)
+    assert n["text"] == cs.CUT_OFF and n["act"] is None
+
+
+# ---- D5: a proposal already confirmed is shown as started ----------------------------------------------------------------------
+
+def entries(svc, session=m.JOB):
+    return read(svc, session)["conversation"]
+
+
+def used(svc, session=m.JOB):
+    return [e.get("used") for e in entries(svc, session) if e["from"] == "manager"]
+
+
+def link_turn(svc, jid, turn, action="issue_new", session=m.JOB, ok="confirm"):
+    svc.actions.audit(action=action, ok=ok, job=jid, source="manager", source_job=session, source_turn=turn, edited=False)
+
+
+def test_a_proposal_confirmed_from_this_session_and_turn_is_marked_used_with_its_action_and_job(svc):
+    t.make_issue(svc.jobs, ISS)
+    link_turn(svc, ISS, "1")                                                     # the page sends the turn as text
+    assert used(svc) == [{"action": "issue_new", "job": ISS}]
+
+
+def test_a_turn_sent_as_a_number_counts_too_and_a_proposal_not_confirmed_is_not_used(svc):
+    link_turn(svc, ISS, 1)
+    assert used(svc) == [{"action": "issue_new", "job": ISS}]
+
+
+@pytest.mark.parametrize("kw", [{"ok": "prepare"}, {"turn": "2"}, {"session": "j20261115_220500_abcf"}, {"action": "issue_reply"}, {"action": "manager_new"}])
+def test_a_line_of_another_turn_session_action_or_phase_does_not_mark_it(svc, kw):
+    other = "j20261115_220500_abcf"
+    m.make_session(svc.jobs, job_id=other)
+    link_turn(svc, ISS, kw.get("turn", "1"), action=kw.get("action", "issue_new"), session=kw.get("session", m.JOB), ok=kw.get("ok", "confirm"))
+    assert used(svc) == [None]
+
+
+def test_the_research_and_prd_starts_mark_their_proposal_too(svc):
+    for action in ("research_new", "prd_new"):
+        link_turn(svc, ISS, "1", action=action)
+        assert used(svc) == [{"action": action, "job": ISS}]
+
+
+def test_a_job_that_is_not_a_ui_id_and_a_turn_that_is_not_text_or_a_number_mark_nothing(svc):
+    link_turn(svc, "../x", "1")
+    link_turn(svc, ISS, ["1"])
+    link_turn(svc, ISS, True)
+    assert used(svc) == [None]
+
+
+def test_a_human_entry_and_a_proposal_free_turn_have_no_used_field(svc):
+    link_turn(svc, ISS, "0")
+    es = entries(svc)
+    assert all("used" not in e for e in es if e["from"] == "human")
+
+
+def test_a_line_that_only_mentions_this_session_in_another_field_does_not_mark_its_proposal(svc):
+    other = "j20261115_220500_abcf"
+    m.make_session(svc.jobs, job_id=other)
+    svc.actions.audit(action="issue_new", ok="confirm", job=ISS, source="manager", source_job=other, source_turn="1", edited=False, note=m.JOB)
+    assert used(svc) == [None]

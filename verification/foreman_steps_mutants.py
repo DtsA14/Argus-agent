@@ -45,6 +45,17 @@ M = [
     ("the title stays when nothing waits", W, PAGE, [('document.title = waiting ? "(!) Argus" : "Argus";', 'document.title = "(!) Argus";')]),
     ("a changed test is shown as unchanged", W, PAGE, [('n.existing_tests_unchanged ? "No existing test is changed."', 'true ? "No existing test is changed."')]),
     ("the protected files are not shown", W, PAGE, [('n.protected && n.protected.length ? "The agent is blocked from writing: "', 'false ? "The agent is blocked from writing: "')]),
+    ("an issue still awaiting the human with a handoff is cut off (the 2026-11-29 screenshot)", S, SERVER, [('        if state not in (ri.AWAITING_HUMAN, ri.HANDED_OFF) or not d.get("handoff"):', '        if state != ri.HANDED_OFF or not d.get("handoff"):')]),
+    ("a start that is running is called cut off", S, SERVER, [("(STARTING_CODE, None) if a.spawner.busy(issue_id) else (CUT_OFF, None)", "(CUT_OFF, None)")]),
+    ("a start that is not running is called starting", S, SERVER, [("(STARTING_CODE, None) if a.spawner.busy(issue_id) else (CUT_OFF, None)", "(STARTING_CODE, None)")]),
+    ("a proposal of another session is marked used", S, SERVER, [('r.get("source_job") == session and isinstance(job, str)', 'isinstance(job, str)')]),
+    ("a prepare line marks a proposal used", S, SERVER, [('if (r.get("ok") == "confirm" and r.get("action") in self.USED_ACTIONS', 'if (r.get("action") in self.USED_ACTIONS')]),
+    ("any action marks a proposal used", S, SERVER, [('r.get("ok") == "confirm" and r.get("action") in self.USED_ACTIONS and', 'r.get("ok") == "confirm" and')]),
+    ("a job that is not a ui id marks a proposal used", S, SERVER, [("isinstance(job, str) and UI_ID.fullmatch(job)\n                        and isinstance(turn", "isinstance(job, str)\n                        and isinstance(turn")]),
+    ("every proposal is marked by the turn of the last start", S, SERVER, [("out[str(turn)] = {", "out['1'] = {")]),
+    ("the page offers a used proposal again", W, PAGE, [("    if (e.used) {                                       // D5", "    if (false) {                                       // D5")]),
+    ("the steps are drawn above the conversation again", W, PAGE, [("    if (stepsEl) { c.appendChild(stepsEl); }\n", "")]),
+    ("the header does not count the waiting steps", W, PAGE, [("    if (waitingN) { row.appendChild(", "    if (false) { row.appendChild(")]),
 ]
 killed = ran = 0
 for name, f, T, edits in M:

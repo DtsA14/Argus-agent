@@ -47,6 +47,7 @@ READ_DONE = "The readers have read the patch: open it in Decisions, then apply i
 FINALS_MAX = 3                                      # install cards read per list (each reads the patch file): the rest keep the plain sentence
 CUT_OFF = "The start of the code job was cut off. Start it again from the terminal or abandon the issue."
 STARTING = "The issue is starting."
+STARTING_CODE = "The code job is being started: its draft is being written."
 UNKNOWN = "This step is in a state this page does not know."
 # the card the page may ask for when the step is opened (the first one the builder lets through; the builder decides)
 ACT_ISSUE = {ri.AWAITING_HUMAN: "issue_start", ri.WRITE_FAILED: "reply"}
@@ -89,6 +90,33 @@ class TopicSteps:
                 continue
         return out
 
+    USED_ACTIONS = ("research_new", "prd_new", "issue_new")
+
+    def proposal_uses(self, session):
+        """SPEC_FOREMAN_STEPS D5: which proposals of this session were already confirmed: {turn (text): {"action", "job"}} from the chat's own audit (a `confirm` line of a research, PRD or issue
+        start whose `source_job` is this session and whose `source_turn` is the proposal's turn). The page then shows the proposal as started instead of offering it again. The action is one of
+        three fixed names and the job a UI id; nothing else of the line is passed."""
+        try:
+            with open(self.a.audit_path, "rb") as f:
+                f.seek(0, os.SEEK_END)
+                f.seek(max(0, f.tell() - AUDIT_NET_BYTES))
+                raw = f.read()
+        except OSError:
+            return {}
+        out = {}
+        for line in raw.decode("utf-8", "replace").splitlines():
+            try:
+                if session not in line:
+                    continue
+                r = json.loads(line)
+                job, turn = r.get("job"), r.get("source_turn")
+                if (r.get("ok") == "confirm" and r.get("action") in self.USED_ACTIONS and r.get("source_job") == session and isinstance(job, str) and UI_ID.fullmatch(job)
+                        and isinstance(turn, (str, int)) and not isinstance(turn, bool)):
+                    out[str(turn)] = {"action": r["action"], "job": job}
+            except (ValueError, KeyError, TypeError, AttributeError):
+                continue
+        return out
+
     def steps(self, session):
         a = self.a
         sessions = [x["id"] for x in a.topic_sessions(session)] or [session]
@@ -114,13 +142,13 @@ class TopicSteps:
         state = d.get("state")
         state = state if isinstance(state, str) and STATE_SHAPE.fullmatch(state) else "UNKNOWN"
         step = {"job": issue_id, "kind": "issue", "state": state, "usd": _usd(usd), "text": ISSUE_SENTENCE.get(state, UNKNOWN), "act": ACT_ISSUE.get(state)}
-        if state == ri.AWAITING_HUMAN and d.get("handoff"):               # a recorded handoff the start did not finish: not a start to offer again
-            step["text"], step["act"] = CUT_OFF, None
-        if state != ri.HANDED_OFF:
+        if state not in (ri.AWAITING_HUMAN, ri.HANDED_OFF) or not d.get("handoff"):
             return [step]
+        # a recorded handoff: the issue moves to HANDED_OFF only when `issue start` ends, which is after the code job's draft is written, so an issue that still says AWAITING_HUMAN
+        # with a handoff is either being started right now (its code job is already a step: the checked handoff finds it) or cut off
         code = ri._handed(rj.open_job(issue_id, a.jobs_dir), a.jobs_dir)  # the checked handoff, never the raw field
         if code is None:
-            step["text"], step["act"] = CUT_OFF, None
+            step["text"], step["act"] = (STARTING_CODE, None) if a.spawner.busy(issue_id) else (CUT_OFF, None)
             return [step]
         if code.id in listed:
             return None

@@ -1346,6 +1346,10 @@ class Actions:
         except (rj.Refused, KeyError, TypeError, ValueError, AttributeError, ConfigError):
             left_s = None
         out = []
+        try:
+            uses = self.steps_view.proposal_uses(job_id)                      # SPEC_FOREMAN_STEPS D5: the proposals already confirmed
+        except (OSError, ValueError, TypeError, AttributeError):
+            uses = {}
         for n, e in enumerate(d.get("conversation") or []):
             if not isinstance(e, dict):
                 continue
@@ -1358,7 +1362,8 @@ class Actions:
             else:
                 p = e.get("propose")
                 out.append({"from": "manager", "n": n, "source": "manager", "at": e.get("at"), "say": scrub(str(e.get("say") or "")), "calls": e.get("calls"), "usd": e.get("usd"),
-                            "error": e.get("error"), "propose": ({k: scrub(str(p.get(k) or "")) if k != "repo" else p.get(k) for k in ("route", "repo", "text", "why")} if isinstance(p, dict) else None)})
+                            "error": e.get("error"), "propose": ({k: scrub(str(p.get(k) or "")) if k != "repo" else p.get(k) for k in ("route", "repo", "text", "why")} if isinstance(p, dict) else None),
+                            "used": uses.get(str(n)) if isinstance(p, dict) else None})
         sessions = self.topic_sessions(job_id)                                  # SPEC_FOREMAN_TOPICS: the topic this session belongs to, and the server's own answer to "can a turn be sent"
         top = mj.topic_of(d, job_id)
         try:

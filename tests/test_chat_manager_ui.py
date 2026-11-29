@@ -282,3 +282,26 @@ def test_the_card_shows_the_readers_line_and_money_as_facts_from_the_server_and_
     line = [ln for ln in JS.splitlines() if "card.readers" in ln]
     assert len(line) == 1 and 'fact(c, "Then, by itself", String(card.readers.note))' in line[0] and "card.readers.auto === true" in line[0] and "usd(card.readers.remaining_usd)" in line[0]
     assert "innerHTML" not in line[0] and "readers.reason" not in line[0]
+
+
+# ---- F47 phase D5: one chat (the steps under the conversation, a used proposal shown as started) -----------------------------------
+
+@needs_node
+def test_a_proposal_already_confirmed_shows_started_and_no_button_and_an_unused_one_keeps_its_buttons(out):
+    u, n = out["usedHtml"], out["unusedHtml"]
+    assert "Started: the issue writer (job jI7). Its steps are below." in u and "The foreman proposes" not in u and "Prepare" not in u.split("Steps of this topic")[0]
+    assert "The foreman proposes: an issue" in n and "Prepare" in n and "Started:" not in n
+    assert out["usedPrd"] is True and out["usedResearch"] is True
+
+
+@needs_node
+def test_the_steps_come_after_the_conversation_and_the_header_counts_the_steps_that_wait(out):
+    u = out["usedHtml"]
+    assert u.index("halo") < u.index("Started:") < u.index("Steps of this topic")
+    assert "1 step waits for you" in u and out["twoWait"] is True and out["noneWait"] is True
+
+
+def test_the_used_mark_is_read_from_the_server_and_nothing_derives_it_in_the_page():
+    box = JS.split("function proposalBox")[1].split("var stepSeen")[0]
+    assert "e.used" in box and box.count("e.used.action") == 2 and "innerHTML" not in box
+    assert "return b;" in box.split("if (e.used) {")[1].split('if (p.route === "ask")')[0]
