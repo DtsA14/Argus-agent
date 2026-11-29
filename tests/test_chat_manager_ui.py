@@ -37,9 +37,10 @@ def test_the_turn_is_posted_with_the_session_and_the_message_and_nothing_else():
 def test_nothing_of_a_proposal_goes_to_confirm_and_the_proposal_text_is_only_ever_a_text_node():
     box = JS.split("function proposalBox")[1].split("var stepSeen")[0]
     assert "/api/confirm" not in box and "token" not in box and "innerHTML" not in JS
-    assert box.count("prepare(body)") == 1 and box.count('prepare({ action: "issue_new"') == 1 and box.count("prepare(") == 2
-    assert re.findall(r'\{ action: "(\w+)"', box) == ["issue_new", "prd_new", "research_new"]
-    assert "body.source_job = mgr.job" in box and "body.source_turn = String(e.n)" in box
+    assert box.count("var pb = proposalBody(e); if (pb) { prepare(pb); }") == 2 and box.count("prepare(") == 2                      # F48: both Prepare buttons send the one body
+    body = JS.split("function proposalBody")[1].split("function proposalBox")[0]
+    assert re.findall(r'\{ action: "(\w+)"', body) == ["issue_new", "prd_new", "research_new"]
+    assert "body.source_job = mgr.job" in body and "body.source_turn = String(e.n)" in body and 'p.route === "issue" && p.repo' in body and 'p.route === "prd" && p.repo' in body
 
 
 def test_the_source_is_added_to_a_form_only_from_a_proposal_and_every_move_clears_it():
@@ -128,7 +129,7 @@ def test_load_manager_shows_the_chosen_topic_else_the_newest_open_one_and_waits_
 
 
 def test_the_topic_code_posts_only_title_or_topic_builds_nothing_and_never_derives_the_offer():
-    cards = JS.split("function continueCard")[1].split("function continueCard")[0]
+    cards = JS.split("function continueCard")[1].split("function renderManager")[0]
     assert cards.count('prepare(') == 1 and 'topic: d.topic.id' in cards and "innerHTML" not in cards and "title: v" in cards
     panel = JS.split("function loadTopics")[1].split("function loadManager")[0]
     assert "prepare(" not in panel and "post(" not in panel and "innerHTML" not in panel and "textContent" not in panel
@@ -201,17 +202,16 @@ def test_the_issue_proposal_code_is_text_only_saves_the_session_before_the_mode_
     assert "innerHTML" not in issue and issue.count('el("button"') == 2 and 'igo.disabled = !p.repo' in issue
     assert issue.index("var job = mgr.job;") < issue.index('setMode("issue");') < issue.index("fromProposal = { job: job, turn: e.n };")
     assert 'repoSel.options' in issue and "repoSel.value" in issue
-    assert 'prepare({ action: "issue_new", repo: p.repo, message: p.text, source_job: mgr.job, source_turn: String(e.n) })' in issue
+    assert "var pb = proposalBody(e); if (pb) { prepare(pb); }" in issue
     show = JS.split("function showIssue")[1].split("get(")[0]
     assert "if (!keep) { fromProposal = null; }" in show
     assert "openIssue = null; fromProposal = null; formState(); renderIssues();" in JS
 
 
-def test_a_confirmed_issue_card_from_the_foreman_goes_to_the_writing_and_keeps_the_started_card():       # F46
+def test_a_confirmed_issue_card_from_the_foreman_stays_in_the_chat_and_keeps_the_started_card():       # F46
     cb = JS.split('var c = renderCard(prep, function (r) {')[1].split("pending = c;")[0]
     man = cb.split('if (mode === "manager") {')[1].split("return;")[0]
-    assert 'body.action === "issue_new" && r.job' in man and 'showIssue(r.job, true)' in man and 'setMode("issue")' in man
-    assert man.index("var keepCard = pending; pending = null;") < man.index('setMode("issue")') < man.index("pending = keepCard;") < man.index("showIssue(r.job, true)")
+    assert 'body.action === "issue_new" && r.job' in man and "fastReload();" in man.split('body.action === "issue_new" && r.job')[1] and 'setMode("issue")' not in man and "showIssue" not in man            # F48: the person stays in the chat
     assert 'body.action === "manager_new"' in man and "research_new" not in man and "prd_new" not in man          # research and PRD stay where they are
 
 
@@ -237,8 +237,13 @@ def test_the_poll_waits_for_the_foremans_own_entry_not_for_a_count(out):
 @needs_node
 def test_the_steps_box_shows_fixed_sentences_as_text_and_one_button_per_step_that_has_a_card(out):
     h = out["stepsHtml"]
-    assert h.count("<button>") == 2 and h.count("Show the card") == 1 and "Open the issue to reply" in h and "A step is waiting for you: z" in h
+    assert h.count("<button>") == 1 and h.count("Show the card") == 1 and "Open the issue" not in h and "A step is waiting for you: z" in h        # F48: the reply is inline, no move to the issue view
     assert "x <b>y</b>" in h and "Steps of this topic" in h                                                       # the fake DOM prints a text node raw: the text is never parsed
+    assert "<p.step-title>Judul <i>x</i></p>" in h and "the issue writer (a model) says</span>w <b>1</b>" in h and h.count("the writer asks") == 2
+    assert "<textarea.reply></textarea><button[disabled]>Prepare reply</button>" in h
+    notes = [x for x in h.split("<p.note>")[1:]]
+    assert all("AWAITING_APPROVAL" not in n.split("</p>")[0] and "WRITE_FAILED" not in n.split("</p>")[0] for n in notes)                  # the codes and the cost are only in the Details fold
+    assert "<details.more><summary>Details</summary><p.small>Code job jC1 · AWAITING_APPROVAL · cost so far $0.0500</p></details>" in h
 
 
 @needs_node
@@ -274,7 +279,7 @@ def test_the_three_blocks_of_the_draft_say_what_the_drafter_declared_and_never_c
 
 def test_the_step_code_builds_no_body_of_its_own_and_reads_nothing_it_derives():
     box = JS.split("var stepSeen")[1].split("function nextStepsBox")[0]
-    assert "innerHTML" not in box and "/api/confirm" not in box and "token" not in box and box.count("prepare(") == 1
+    assert "innerHTML" not in box and "/api/confirm" not in box and "token" not in box and box.count("prepare(") == 2 and box.count("prepare(body)") == 1            # F48: + the reply box's own prepare
     assert "sha12" in box and "usd" not in box.split("function topicStepsBox")[0]
 
 
@@ -333,9 +338,36 @@ def test_only_one_install_card_is_inline_the_other_step_has_a_button_and_only_an
 
 
 def test_the_install_code_has_one_fetch_no_prepare_of_its_own_and_every_leave_drops_it():
-    box = JS.split("var installNode")[1].split("function topicStepsBox")[0]
+    box = JS.split("var installNode")[1].split("function issueReplyBox")[0]
     assert box.count('get("/api/approve/code/" + encodeURIComponent(st.job))') == 1 and "prepare(" not in box and "innerHTML" not in box and "installActions(st.job, d, alive)" in box
     assert "installTok === tok" in box and "mode === \"manager\"" in box
     for fn in ("function mgrStop() {", "function openTopic(id) {", "function openNewTopic() {"):
         assert "dropInstall();" in JS.split(fn)[1].split("\n  }\n")[0]
     assert "install" not in JS.split("var STEP_BODY = {")[1].split("function stepKey")[0]
+
+
+@needs_node
+def test_the_reply_box_sends_exactly_the_reply_body_and_a_blank_reply_sends_nothing(out):                    # F48
+    assert out["replyOff"] is True and out["replyBlank"] == 0
+    assert [json.loads(x) for x in out["replySent"]] == [{"action": "issue_reply", "job": "jI1", "message": "pakai dua desimal"}]
+
+
+@needs_node
+def test_the_newest_unused_proposal_gets_its_card_by_itself_once_and_only_when_shown_and_free(out):         # F48
+    assert out["pAuto"] == [1, 1]
+    assert [json.loads(x) for x in out["pBody"]] == [{"action": "issue_new", "repo": "ledger-cli", "message": "Tambah opsi", "source_job": "jM", "source_turn": "1"}]
+    for k in ("pHidden", "pPending", "pBusy", "pSessionBusy", "pUsed", "pNoRepo", "pNotLast"):
+        assert out[k] == 0, k
+    assert out["pResearch"] == 1 and out["pAsk"] == out["pResearch"]                                         # research has no repo to need; "ask" prepares nothing
+
+
+@needs_node
+def test_after_a_confirm_the_steps_are_read_now_and_three_more_times_while_the_job_gets_going(out):         # F48
+    assert out["fast"][0] == 3 and out["fast"][1] == "3000,9000,20000"
+
+
+def test_the_proposal_auto_prepare_and_the_steps_never_derive_a_body_in_the_page():
+    body = JS.split("function proposalBody")[1].split("function proposalBox")[0]
+    assert "innerHTML" not in body and body.count("body.source_job = mgr.job;") == 1
+    tail = JS.split("var lastE =")[1].split("\n  }\n")[0]
+    assert "proposalSeen[mgr.job + \":\" + lastE.n]" in tail and "!document.hidden" in tail and "!pending && !busy && !d.busy" in tail

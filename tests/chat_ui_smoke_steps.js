@@ -20,7 +20,7 @@ function usd(n) { return typeof n === "number" ? "$" + n.toFixed(4) : "-"; }
 var prepared = [];
 function prepare(b) { prepared.push(b); }
 `;
-const code = helpers + grab("stepActions") + "\n" + grabVar(/var LABELS = [\s\S]*?\];\n/) + grabVar(/var USD_KEYS = .*;\n/) + grab("fact") + grab("who") + grab("say") + grab("renderCard") + `
+const code = helpers + grab("stepActions") + "\n" + grabVar(/var LABELS = [\s\S]*?\];\n/) + grabVar(/var USD_KEYS = .*;\n/) + grabVar(/var PLAIN = \{[\s\S]*?\};\n/) + grab("fact") + grab("who") + grab("say") + grab("renderCard") + `
 function removeCard() {} function post() { return { then: function () { return { catch: function () {} }; } }; }
 var slot = el("div"), pending = null, busy = false;
 `;

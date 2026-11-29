@@ -32,13 +32,13 @@ def test_the_step_button_and_the_two_confirmation_cards_draw_and_prepare_the_que
     assert "This draft changes existing tests: tests/test_old.py and 2 more" in rich and "<details.more>" in rich
     assert "Text by the writer (a model), not proof" in rich and "it may break b" in rich and "no baseline recorded" in rich
     assert "<b>do</b> the thing" in rich and "<b>do</b>" not in rich.replace("&lt;", "").replace("<b>do</b> the thing", "")   # a tag in the text stays text: it is a text node, never markup
-    assert "The plan summary is not available" in note and "<details" not in note and "changes existing tests" not in note
+    assert "The plan summary is not available" in note and "Text by the writer (a model), not proof" not in note and "changes existing tests" not in note
     chat, term = out["card:prd_approve:5"], out["card:prd_approve:6"]
     assert "first request, started from the chat (recorded via the UI)" in chat and "… (cut)" in chat and "2 replies from the terminal are not shown" in chat
     assert "reference repos (read by the writer, read only)" in chat and "ledger-cli@abcdef123456, athena@123456abcdef" in chat
     assert "<details.more>" in chat and "Writer's summary (written by a model, not proof)" in chat and "</span>ringkasan <b>penulis</b></p></details>" in chat   # the tag is the text of a text node inside the fold
     assert "first request, from the terminal (a person or a Claude session, not recorded)" in term and "(cut)" not in term and "replies from the terminal" not in term
-    assert "The reference repos cannot be read" in term and "<details" not in term
+    assert "The reference repos cannot be read" in term and "Writer's summary (written by a model, not proof)" not in term
     assert "Drafter limit" in out["card:queue_step"] and "issue text" in out["card:queue_step"] + out["card:draft_approve"]
 
 
@@ -231,3 +231,11 @@ def test_the_approve_button_of_a_standalone_job_prepares_job_approve_with_the_jo
 def test_a_drawing_that_is_no_longer_shown_ignores_the_diff_answer_and_the_tick_stays_off():          # F47 phase E: alive() replaces the card view's guard
     out = json.loads(node(HERE / "chat_ui_smoke_apply.js", APP))
     assert out["not_alive"] == {"tick_off": True, "html_has_diff": False}
+
+
+def test_a_card_shows_one_plain_sentence_on_top_and_the_technical_rows_in_a_fold_the_flags_and_the_money_stay_out():          # F48
+    out = json.loads(node(HERE / "chat_ui_smoke_steps.js", APP))
+    h = out["card:draft_approve"]
+    assert "Technical details</summary><div.tech>" in h and h.index("Technical details") < h.index("Cost exposure counted") and "Draft sha: </b>aaaaaaaaaaaa" in h.split("Technical details")[1]
+    assert "Draft sha" not in h.split("Technical details")[0] and "Job: </b>" not in h.split("Technical details")[0]
+    assert h.index("machine flag") < h.index("Technical details")                                                             # the machine's marks stay above the fold

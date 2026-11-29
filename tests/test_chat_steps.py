@@ -63,7 +63,8 @@ def test_an_issue_waiting_for_the_human_offers_the_start_and_its_fixed_sentence(
     t.make_issue(svc.jobs, ISS)
     link_issue(svc, ISS)
     [n] = steps(svc)
-    assert n == {"job": ISS, "kind": "issue", "state": "AWAITING_HUMAN", "usd": None, "text": cs.ISSUE_SENTENCE["AWAITING_HUMAN"], "act": "issue_start"}
+    assert n == {"job": ISS, "kind": "issue", "state": "AWAITING_HUMAN", "usd": None, "text": cs.ISSUE_SENTENCE["AWAITING_HUMAN"], "act": "issue_start", "title": "Title line",
+                 "writer": {"say": "ok, here is the issue", "questions": [], "can_reply": True}}
 
 
 def test_a_failed_writer_offers_a_reply_form_not_a_card(svc):
@@ -382,3 +383,48 @@ def test_a_line_that_only_mentions_this_session_in_another_field_does_not_mark_i
     m.make_session(svc.jobs, job_id=other)
     svc.actions.audit(action="issue_new", ok="confirm", job=ISS, source="manager", source_job=other, source_turn="1", edited=False, note=m.JOB)
     assert used(svc) == [None]
+
+
+# ---- F48: the plain summary of a job: its title and the writer's last words ---------------------------------------------------
+
+def test_the_title_is_the_first_line_of_the_issue_text_scrubbed_and_cut(svc):
+    t.make_issue(svc.jobs, ISS, issue="# " + "judul " * 40 + "\n\nisi\n")
+    link_issue(svc, ISS)
+    [n] = steps(svc)
+    assert len(n["title"]) == cs.TITLE_MAX and n["title"].startswith("judul judul") and not n["title"].startswith("#")
+
+
+def test_a_key_like_title_is_withheld_and_an_issue_without_text_has_no_title(svc):
+    t.make_issue(svc.jobs, ISS, issue="sk-or-v1-abcdefghijklmnopqrstuvwxyz0123456789 judul\n")
+    t.make_issue(svc.jobs, ISS2, issue=None)
+    link_issue(svc, ISS)
+    link_issue(svc, ISS2)
+    by = {n["job"]: n for n in steps(svc)}
+    assert "sk-or-v1" not in json.dumps(by[ISS]["title"]) and by[ISS2]["title"] is None
+
+
+def test_the_writers_last_message_and_questions_are_scrubbed_cut_and_only_while_the_issue_waits(svc):
+    conv = [{"from": "human", "text": "tolong"}, {"from": "writer", "text": "w" * 3000, "questions": ["q" * 900] * 9 + [7], "clashes": []}]
+    t.make_issue(svc.jobs, ISS, conversation=conv)
+    t.make_issue(svc.jobs, ISS2, state="WRITING", conversation=conv)
+    link_issue(svc, ISS)
+    link_issue(svc, ISS2)
+    by = {n["job"]: n for n in steps(svc)}
+    w = by[ISS]["writer"]
+    assert len(w["say"]) == cs.WRITER_MAX and len(w["questions"]) == cs.QUESTIONS_MAX and all(len(q) == cs.QUESTION_MAX for q in w["questions"]) and w["can_reply"] is True
+    assert "writer" not in by[ISS2]
+
+
+def test_the_code_step_carries_the_issues_title_and_no_writer_words(svc):
+    handoff(svc, ISS, CODE)
+    link_issue(svc, ISS)
+    [n] = steps(svc)
+    assert n["kind"] == "code" and n["title"] == "Title line" and "writer" not in n
+
+
+def test_an_unreadable_issue_gives_no_title_and_the_step_stays(svc):
+    t.make_issue(svc.jobs, ISS)
+    link_issue(svc, ISS)
+    svc.actions.read_issue = lambda j: (_ for _ in ()).throw(RuntimeError("x"))
+    [n] = steps(svc)
+    assert n["title"] is None and "writer" not in n and n["act"] == "issue_start"

@@ -15,13 +15,14 @@ Node.prototype.setAttribute = function (k, v) { this.attrs[k] = v; };
 function html(n) { if (n.tag === "#text") return n.text; return "<" + n.tag + (n.className ? "." + n.className : "") + (n.disabled ? "[disabled]" : "") + ">" + (n.text !== null ? n.text : "") + n.children.map(html).join("") + "</" + n.tag + ">"; }
 function el(tag, cls, text) { var e = new Node(tag); if (cls) e.className = cls; if (text !== undefined && text !== null) e.text = String(text); return e; }
 function clear(node) { node.children = []; }
+function all(n) { var a = []; (function w(x) { a.push(x); (x.children || []).forEach(w); })(n); return a; }
 function usd(n) { return typeof n === "number" ? "$" + n.toFixed(4) : "-"; }
 function stateClass(s) { return /FAILED/.test(String(s)) ? "bad" : "warn"; }
 function fact(c, k, v) { c.appendChild(el("p", "fact", k + ": " + v)); }
 function who(kind, text) { return el("span", "who " + kind, text); }
 function say(parent, kind, label, text, cls) { var p = el("p", cls || "say"); p.appendChild(who(kind, label)); p.appendChild({ tag: "#text", text: String(text), children: [] }); parent.appendChild(p); return p; }
 function act(label, build, cls) { var b = el("button", cls, label); b.type = "button"; b.addEventListener("click", function () { prepare(build()); }); return b; }
-var document = { hidden: false, title: "Argus", createTextNode: function (t) { return { tag: "#text", text: String(t), children: [] }; } };
+var document = { hidden: true, title: "Argus", createTextNode: function (t) { return { tag: "#text", text: String(t), children: [] }; } };
 var busy = false;
 var stream = new Node("section"), notes = [], prepared = [], posted = [], modes = [], timers = [];
 function grow() {}
@@ -51,7 +52,7 @@ function clearTimeout() {}
 var mgr = { job: null, data: null, seq: 0, epoch: 0, sending: false, stuck: false, timer: null, left: 0, before: 0, expect: 0, retry: null, topic: null, want: null, newTopic: false };
 `;
 const stepVars = src.slice(src.indexOf("  var stepSeen = {};"), src.indexOf("  function topicStepsBox("));      // the real state, the three bodies, stepKey and showStepCard
-const code = helpers + stepVars + ["topicStepsBox", "stepsAfterRender", "changeView", "showIssue", "loadIssues"].map((n) => { try { return grab(n); } catch (e) { return "function " + n + "() {}"; } }).join("\n") + ["timeLeft", "proposalBox", "nextStepsBox", "continueCard", "newTopicCard", "renderManager", "sendTurn", "pollManager", "loadManager"].map(grab).join("\n");
+const code = helpers + stepVars + ["topicStepsBox", "stepsAfterRender", "changeView", "showIssue", "loadIssues", "proposalBody", "issueReplyBox", "fastReload"].map((n) => { try { return grab(n); } catch (e) { return "function " + n + "() {}"; } }).join("\n") + ["timeLeft", "proposalBox", "nextStepsBox", "continueCard", "newTopicCard", "renderManager", "sendTurn", "pollManager", "loadManager"].map(grab).join("\n");
 const ctx = vm.createContext({ Math, String, Array, JSON, Object, Promise });
 vm.runInContext(code, ctx);
 const run = (s) => vm.runInContext(s, ctx);
@@ -171,7 +172,7 @@ const STEP = (o) => Object.assign({ job: "jC1", kind: "code", state: "AWAITING_A
 function stepScenarios() {
   const prepBefore = run("prepared.length"), notesBefore = run("notes.length");
   const draw = (items, banner) => { run("var __b = topicStepsBox(" + JSON.stringify(items) + ", " + JSON.stringify(banner || null) + ");"); return run("html(__b)"); };
-  out.stepsHtml = draw([STEP(), STEP({ job: "jI1", kind: "issue", state: "WRITE_FAILED", act: "reply", usd: null, text: "x <b>y</b>" }), STEP({ job: "jI2", kind: "issue", state: "WRITING", act: null, text: "w" })], "A step is waiting for you: z");
+  out.stepsHtml = draw([STEP(), STEP({ job: "jI1", kind: "issue", state: "WRITE_FAILED", act: "reply", usd: null, text: "x <b>y</b>", title: "Judul <i>x</i>", writer: { say: "w <b>1</b>", questions: ["q1", "q2"], can_reply: true } }), STEP({ job: "jI2", kind: "issue", state: "WRITING", act: null, text: "w" })], "A step is waiting for you: z");
   // the three bodies, exactly (the draft approval carries the sha the server gave, nothing else)
   run("stepSeen = {}; showStepCard(" + JSON.stringify(STEP()) + "); showStepCard(" + JSON.stringify(STEP({ act: "issue_start", job: "jI9", state: "AWAITING_HUMAN" })) + "); showStepCard(" + JSON.stringify(STEP({ act: "patch_read_run", state: "REVIEW_READY" })) + ");");
   out.stepBodies = run("prepared.slice(" + prepBefore + ")");
@@ -257,6 +258,34 @@ function stepScenarios() {
     out.instWaiting = [draw2([INST()]).includes("1 step waits for you"), run("document.title")];             // an install step counts as waiting: the header and the title say so
     run("prepared.length = " + n1 + ";");
     run("dropInstall();");
+  // F48: the reply box sends exactly the reply body; a proposal's card comes by itself once, only for the newest unused proposal, only while shown and free
+  run("posted.length = 0; var __rb = issueReplyBox('jI1'); var __ta = all(__rb).filter(function (n) { return n.tag === 'textarea'; })[0]; var __bt = all(__rb).filter(function (n) { return n.tag === 'button'; })[0];");
+  out.replyOff = run("__bt.disabled");
+  const prepR = run("prepared.length");
+  run("__ta.value = '  '; __ta.listeners.input(); __bt.listeners.click();"); out.replyBlank = run("prepared.length") - prepR;
+  run("__ta.value = 'pakai dua desimal'; __ta.listeners.input(); __bt.listeners.click();");
+  out.replySent = run("prepared.slice(" + prepR + ")"); run("prepared.length = " + prepR + ";");
+  const P1 = { route: "issue", repo: "ledger-cli", text: "Tambah opsi", why: "kecil" };
+  const pconv = (extra) => [{ from: "human", n: 0, text: "halo" }, Object.assign({ from: "manager", n: 1, say: "oke", propose: P1, used: null }, extra || {})];
+  const rend = (o) => { run("stream.children = []; mgr.job = 'jM'; mgr.data = " + JSON.stringify(D(Object.assign({ can_take_turn: true, topic_steps: [] }, o))) + "; renderManager();"); return run("prepared.length"); };
+  run("proposalSeen = {}; stepSeen = {}; pending = null; busy = false; document.hidden = false; mode = 'manager';");
+  const q0 = run("prepared.length");
+  out.pAuto = [rend({ conversation: pconv() }) - q0, rend({ conversation: pconv() }) - q0];                  // once, then never again by itself
+  out.pBody = run("prepared.slice(" + q0 + ")");
+  run("proposalSeen = {}; document.hidden = true;"); out.pHidden = rend({ conversation: pconv() }) - q0 - 1;
+  run("document.hidden = false; pending = {};"); out.pPending = rend({ conversation: pconv() }) - q0 - 1; run("pending = null;");
+  run("busy = true;"); out.pBusy = rend({ conversation: pconv() }) - q0 - 1; run("busy = false;");
+  out.pSessionBusy = rend({ busy: true, conversation: pconv() }) - q0 - 1;
+  out.pUsed = rend({ conversation: pconv({ used: { action: "issue_new", job: "jI7" } }) }) - q0 - 1;
+  out.pNoRepo = rend({ conversation: pconv({ propose: Object.assign({}, P1, { repo: null }) }) }) - q0 - 1;
+  out.pNotLast = rend({ conversation: pconv().concat([{ from: "human", n: 2, text: "ubah" }]) }) - q0 - 1;
+  run("proposalSeen = {};");
+  out.pResearch = rend({ conversation: pconv({ propose: { route: "research", repo: null, text: "cari", why: "x" } }) }) - q0 - 1;
+  out.pAsk = rend({ conversation: pconv({ propose: { route: "ask", repo: null, text: "?", why: "x" } }) }) - q0 - 1;
+  run("prepared.length = " + q0 + "; proposalSeen = {}; document.hidden = true;");
+  // fastReload: reads now and again later, never after the person left the mode
+  run("gets = 0; queued.length = 0; mode = 'manager'; fastReload();");
+  out.fast = [run("queued.length"), run("timers.slice(-3).join()")];
   // the card's three blocks are text and say what the drafter declared
   run("var __c = el('article', 'card'); changeView(__c, " + JSON.stringify({ will_change: { files: ["a.py", "<b>t.py</b>"], new_tests_n: 2, changed_tests_n: 0 }, will_not_change: { protected: ["README.md"], existing_tests_unchanged: true }, for_human: "Menambah opsi" }) + ");");
   out.viewHtml = run("html(__c)");
