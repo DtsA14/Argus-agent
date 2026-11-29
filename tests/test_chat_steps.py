@@ -375,3 +375,10 @@ def test_a_human_entry_and_a_proposal_free_turn_have_no_used_field(svc):
     link_turn(svc, ISS, "0")
     es = entries(svc)
     assert all("used" not in e for e in es if e["from"] == "human")
+
+
+def test_a_line_that_only_mentions_this_session_in_another_field_does_not_mark_its_proposal(svc):
+    other = "j20261115_220500_abcf"
+    m.make_session(svc.jobs, job_id=other)
+    svc.actions.audit(action="issue_new", ok="confirm", job=ISS, source="manager", source_job=other, source_turn="1", edited=False, note=m.JOB)
+    assert used(svc) == [None]
