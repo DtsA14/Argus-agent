@@ -1105,3 +1105,24 @@ def test_an_issue_given_back_with_its_clash_list_is_stored_with_one_list(source)
     assert gate(source, issue=stored)[1]["issue"] == ISSUE + "\n"   # no clash now: the old list goes too
     assert iw.without_clash_list("a\n- b\n\nc") == "a\n- b\n\nc"      # a list of the writer's own stays
 
+
+
+# ---- F51: the reply is plain, short and has at most one question (Atha 2026-11-29: "terlalu teknis") -----------------------------------
+
+@pytest.mark.parametrize("runs, run_example", [(False, False), (True, False), (True, True)])
+def test_the_rules_ask_for_a_short_plain_reply_without_technical_words_and_at_most_one_question(runs, run_example):
+    text = iw.system_for(runs, run_example)
+    for must in ("plain Indonesian for someone who has never read code", "at most five short sentences", "Use NO technical words", "no stderr, exit code, flag, parser, Decimal, CLI, test, harness, module",
+                 "no file or function names", "Name an option (for example --top) at most once", "A clash with the old tests is one plain sentence",
+                 "ask ONE question and say what you will assume when the person does not answer"):
+        assert must in text
+
+
+def test_the_submit_tool_describes_the_reply_the_same_way():
+    d = iw.SubmitIssue.model_json_schema()["properties"]["reply"]["description"]
+    assert "five short sentences" in d and "No technical words, no file names; one question at most." in d and str(iw.REPLY_MAX) in d
+
+
+def test_the_rules_that_the_harness_checks_are_still_there():
+    text = iw.SYSTEM
+    assert "The issue is in English" in text and "Nothing else changes:" in text and "Environment: <environment>" in text and "EMPTY issue" in text
