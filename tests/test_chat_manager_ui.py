@@ -237,10 +237,10 @@ def test_the_poll_waits_for_the_foremans_own_entry_not_for_a_count(out):
 @needs_node
 def test_the_steps_box_shows_fixed_sentences_as_text_and_one_button_per_step_that_has_a_card(out):
     h = out["stepsHtml"]
-    assert h.count("<button>") == 1 and h.count("Show the card") == 1 and "Open the issue" not in h and "A step is waiting for you: z" in h        # F48: the reply is inline, no move to the issue view
+    assert h.count("<button.go>") == 1 and "<button.go>Send the draft to the agent</button>" in h and "Show the card" not in h and "Open the issue" not in h and "A step is waiting for you: z" in h        # F49: the card's own button, named for what it does
     assert "x <b>y</b>" in h and "Steps of this topic" in h                                                       # the fake DOM prints a text node raw: the text is never parsed
-    assert "<p.step-title>Judul <i>x</i></p>" in h and "the issue writer (a model) says</span>w <b>1</b>" in h and h.count("the writer asks") == 2
-    assert "<textarea.reply></textarea><button[disabled]>Prepare reply</button>" in h
+    assert "<p.step-title>Issue writer</p>" in h and "Judul" not in h and "the issue writer (a model) says" not in h and "the writer asks" not in h and "<p.say>w <b>1</b></p>" in h and "<p.say>q1</p><p.say>q2</p>" in h      # F49: no title, no label
+    assert "<textarea.reply></textarea><div.actions><button[disabled]>Prepare reply</button></div>" in h
     notes = [x for x in h.split("<p.note>")[1:]]
     assert all("AWAITING_APPROVAL" not in n.split("</p>")[0] and "WRITE_FAILED" not in n.split("</p>")[0] for n in notes)                  # the codes and the cost are only in the Details fold
     assert "<details.more><summary>Details</summary><p.small>Code job jC1 · AWAITING_APPROVAL · cost so far $0.0500</p></details>" in h
@@ -370,4 +370,36 @@ def test_the_proposal_auto_prepare_and_the_steps_never_derive_a_body_in_the_page
     body = JS.split("function proposalBody")[1].split("function proposalBox")[0]
     assert "innerHTML" not in body and body.count("body.source_job = mgr.job;") == 1
     tail = JS.split("var lastE =")[1].split("\n  }\n")[0]
-    assert "proposalSeen[mgr.job + \":\" + lastE.n]" in tail and "!document.hidden" in tail and "!pending && !busy && !d.busy" in tail
+    assert "proposalSeen[mgr.job + \":\" + lastE.n]" in tail and "!document.hidden" in tail and "!cardOnScreen() && !busy && !d.busy" in tail
+
+
+# ---- F49: the step's own button beside "Prepare reply", the foreman's reply laid out neatly ----------------------------------------
+
+@needs_node
+def test_the_steps_own_button_sits_beside_prepare_reply_and_its_label_names_what_the_card_does(out):
+    assert "<div.actions><button[disabled]>Prepare reply</button><button.go>Start the code job</button></div>" in out["sideBySide"]
+    assert out["labels"] == [True, True, True]
+
+
+@needs_node
+def test_a_reply_is_laid_out_as_paragraphs_lists_bold_and_code_and_every_character_stays_a_text_node(out):
+    f = out["fmt"]
+    assert f["paras"] == "<section><p.say foreman>satu</p><p.say foreman>dua</p></section>" and f["crlf"] == "<section><p.say foreman>a</p><p.say foreman>b</p></section>"
+    assert f["breaks"] == "<section><p.say foreman>a<br></br>b</p></section>"
+    assert f["ul"] == "<section><ul.say foreman><li>a</li><li>b</li></ul></section>" and f["star"] == f["ul"] and f["ol"] == "<section><ol.say foreman><li>a</li><li>b</li></ol></section>"
+    assert f["mixed"] == "<section><p.say foreman>intro</p><ul.say foreman><li>a</li><li>b</li></ul></section>"                  # a list right after a lead-in line
+    assert f["bold"] == "<section><p.say foreman>ini <strong>tebal</strong> dan <code>kode</code></p></section>" and f["head"] == "<section><p.say foreman><strong>Judul</strong><br></br>isi</p></section>"
+    assert f["unmatched"] == "<section><p.say foreman>a ** b `c</p></section>" and f["empty"] == "<section></section>"
+    assert f["tag"] == "<section><p.say foreman><b>x</b> & <script>1</script></p></section>"                                   # the fake DOM prints a text node raw: a tag is text, never markup
+    assert f["nested"] == "<section><p.say foreman><strong>a `b` c</strong></p></section>"
+
+
+@needs_node
+def test_a_card_that_was_answered_no_longer_blocks_the_next_card_by_itself_but_one_waiting_for_its_confirm_does(out):
+    assert out["onScreen"] == [False, True, False]
+
+
+def test_the_formatter_builds_elements_only_and_the_replies_go_through_it():
+    fmt = JS.split("var LIST_ITEM")[1].split("function proposalBody")[0]
+    assert "innerHTML" not in fmt and "insertAdjacentHTML" not in fmt and "createTextNode" in fmt and fmt.count("el(") >= 6
+    assert 'formatText(c, e.say, "say foreman");' in JS and "c.done = true;" in JS

@@ -410,6 +410,7 @@
       no.disabled = true;                               // once sent, the server may run it: no Batal that only looks like one
       post("/api/confirm", { token: prep.token }).then(function (r) {
         c.sent = false;
+        c.done = true;                                  // F49: a card that has been answered no longer blocks the next card that comes by itself
         settle();
         clear(c);
         c.appendChild(el("h2", null, "Started"));
@@ -450,6 +451,7 @@
     if (c.parentNode) { c.parentNode.removeChild(c); }
     if (pending === c) { pending = null; }
   }
+  function cardOnScreen() { return !!pending && !pending.done; }      // a card still waiting for its Confirm; the Started note of a finished one does not count
   function dropPending() {
     if (pending && pending.sent) { return; }               // a confirm is on its way: the card stays until the server answers
     if (pending) { pending.settle(); if (pending.parentNode) { pending.parentNode.removeChild(pending); } pending = null; }
@@ -1776,6 +1778,41 @@
       });
     }).catch(function () { if (mode === "manager" && my === mgr.seq) { clear(stream); stream.appendChild(el("p", "muted", "Cannot read the foreman session.")); } });
   }
+  var LIST_ITEM = /^\s*([-*\u2022]|\d+[.)])\s+/;
+  function inlineFmt(p, text) {                          // F49: **bold** and `code` as elements; everything else is a text node (a model's text is never parsed as markup)
+    var re = /(\*\*[^*\n]+\*\*|`[^`\n]+`)/g, last = 0, m;
+    while ((m = re.exec(text)) !== null) {
+      if (m.index > last) { p.appendChild(document.createTextNode(text.slice(last, m.index))); }
+      var tok = m[0];
+      p.appendChild(tok.charAt(0) === "*" ? el("strong", null, tok.slice(2, -2)) : el("code", null, tok.slice(1, -1)));
+      last = m.index + tok.length;
+    }
+    if (last < text.length) { p.appendChild(document.createTextNode(text.slice(last))); }
+  }
+  function formatText(parent, text, cls) {               // F49: a model's reply laid out neatly: paragraphs on blank lines, line breaks kept, "- " or "1. " lists (also right after a lead-in line), **bold**, `code`, "#" headings as bold lines
+    String(text).replace(/\r/g, "").split(/\n{2,}/).forEach(function (blk) {
+      var runs = [];                                        // consecutive list lines make one list, consecutive other lines one paragraph
+      blk.split("\n").filter(function (l) { return l.trim() !== ""; }).forEach(function (l) {
+        var isItem = LIST_ITEM.test(l), last = runs[runs.length - 1];
+        if (last && last.item === isItem) { last.lines.push(l); } else { runs.push({ item: isItem, lines: [l] }); }
+      });
+      runs.forEach(function (r) {
+        if (r.item) {
+          var list = el(/^\s*\d/.test(r.lines[0]) ? "ol" : "ul", cls);
+          r.lines.forEach(function (l) { var li = el("li"); inlineFmt(li, l.replace(LIST_ITEM, "")); list.appendChild(li); });
+          parent.appendChild(list);
+          return;
+        }
+        var p = el("p", cls);
+        r.lines.forEach(function (l, i) {
+          if (i) { p.appendChild(el("br")); }
+          var h = /^#{1,3}\s+(.*)$/.exec(l);
+          if (h) { p.appendChild(el("strong", null, h[1])); } else { inlineFmt(p, l); }
+        });
+        parent.appendChild(p);
+      });
+    });
+  }
   function proposalBody(e) {                            // F48: the one body a proposal's Prepare sends (a button, or by itself for the newest proposal); null when the page may not prepare it
     var p = e.propose, body;
     if (!p) { return null; }
@@ -1891,7 +1928,8 @@
     });
     return det;
   }
-  function issueReplyBox(job) {                          // F48: the reply to the issue writer, inside the topic; it only asks for the card of `issue_reply` (a typed message), the card is confirmed as before
+  var STEP_LABEL = { issue_start: "Start the code job", job_approve: "Send the draft to the agent", patch_read_run: "Read the patch with two models" };
+  function issueReplyBox(job, extra) {                          // F48: the reply to the issue writer, inside the topic; it only asks for the card of `issue_reply` (a typed message), the card is confirmed as before
     var box = el("div", "nav");
     var ta = el("textarea", "reply");
     ta.rows = 3;
@@ -1902,8 +1940,11 @@
     b.disabled = true;
     ta.addEventListener("input", function () { b.disabled = ta.value.trim().length === 0; });
     b.addEventListener("click", function () { if (!b.disabled) { prepare({ action: "issue_reply", job: job, message: ta.value }); } });
+    var line = el("div", "actions");
+    line.appendChild(b);
+    if (extra) { line.appendChild(extra); }                // F49: the step's own button sits beside "Prepare reply"
     box.appendChild(ta);
-    box.appendChild(b);
+    box.appendChild(line);
     return box;
   }
   function topicStepsBox(items, banner) {                 // SPEC_FOREMAN_STEPS D1 and F48: the issue and code steps of this topic as plain summaries (a title, one sentence, what the writer said); the codes and the cost are in a fold
@@ -1913,18 +1954,20 @@
     var instJob = pickInstall(items);
     items.forEach(function (st) {
       var row = el("div", "step");
-      row.appendChild(el("p", "step-title", st.title || (st.kind === "code" ? "Code job" : "Issue")));
+      row.appendChild(el("p", "step-title", st.kind === "code" ? "Code job" : "Issue writer"));        // F49: who it is; the model's words below carry no label of their own
       row.appendChild(el("p", "note", st.text));
       if (st.writer) {
-        if (st.writer.say) { say(row, "model", "the issue writer (a model) says", st.writer.say, "say"); }
-        (st.writer.questions || []).forEach(function (q) { say(row, "model", "the writer asks", q, "say"); });
+        if (st.writer.say) { formatText(row, st.writer.say, "say"); }
+        (st.writer.questions || []).forEach(function (q) { formatText(row, q, "say"); });
       }
-      if (STEP_BODY[st.act]) { var b = el("button", null, "Show the card"); b.type = "button"; b.addEventListener("click", function () { showStepCard(st); }); row.appendChild(b); }
-      else if (st.act === "install") {
+      var goBtn = null;
+      if (STEP_BODY[st.act]) { goBtn = el("button", "go", STEP_LABEL[st.act]); goBtn.type = "button"; goBtn.addEventListener("click", function () { showStepCard(st); }); }
+      if (st.writer && st.writer.can_reply) { row.appendChild(issueReplyBox(st.job, goBtn)); }
+      else if (goBtn) { var arow = el("div", "actions"); arow.appendChild(goBtn); row.appendChild(arow); }
+      if (st.act === "install") {
         if (st.job === instJob) { row.appendChild(installBox(st)); }
         else { var ib = el("button", null, "Show the install card"); ib.type = "button"; ib.addEventListener("click", function () { installWanted = st.job; dropInstall(); renderManager(); }); row.appendChild(ib); }
       }
-      if (st.writer && st.writer.can_reply) { row.appendChild(issueReplyBox(st.job)); }
       var det = el("details", "more");
       det.appendChild(el("summary", null, "Details"));
       det.appendChild(el("p", "small", (st.kind === "code" ? "Code job " : "Issue job ") + st.job + " · " + st.state + (typeof st.usd === "number" ? " · cost so far " + usd(st.usd) : "")));
@@ -2034,7 +2077,7 @@
         c.appendChild(fold);
         return;
       }
-      c.appendChild(el("p", "say foreman", String(e.say)));       // the card is titled "Foreman"; its text is still a text node. Proposals keep their own labels
+      formatText(c, e.say, "say foreman");                          // the card is titled "Foreman"; F49: laid out as paragraphs and lists, every character still a text node. Proposals keep their own labels
       if (e.error) { c.appendChild(el("p", "note", "This turn failed: " + e.error)); }
       if (e.propose) { c.appendChild(proposalBox(e)); }
     });
@@ -2043,10 +2086,10 @@
     if (d.can_take_turn === null || d.can_take_turn === undefined) { c.appendChild(el("p", "note", "The page cannot tell whether this session can take another turn.")); }
     if (over && !d.busy) { c.appendChild(continueCard(d)); }                          // the topic stays: one confirmation opens a new session in it, with the earlier one carried over
     stream.appendChild(c);
-    if (auto && mode === "manager" && !document.hidden && !stepSeen[stepKey(auto)] && !pending && !busy) { showStepCard(auto); }
+    if (auto && mode === "manager" && !document.hidden && !stepSeen[stepKey(auto)] && !cardOnScreen() && !busy) { showStepCard(auto); }
     var lastE = (d.conversation || [])[(d.conversation || []).length - 1];       // F48: the newest proposal (and only that one, and only while it is the last thing said) gets its card by itself, once
     var pbody = lastE && lastE.from === "manager" && !lastE.used ? proposalBody(lastE) : null;
-    if (pbody && mode === "manager" && !document.hidden && !proposalSeen[mgr.job + ":" + lastE.n] && !pending && !busy && !d.busy) { proposalSeen[mgr.job + ":" + lastE.n] = true; prepare(pbody); }       // the card of the first waiting step, once per state, only while the tab is shown
+    if (pbody && mode === "manager" && !document.hidden && !proposalSeen[mgr.job + ":" + lastE.n] && !cardOnScreen() && !busy && !d.busy) { proposalSeen[mgr.job + ":" + lastE.n] = true; prepare(pbody); }       // the card of the first waiting step, once per state, only while the tab is shown
   }
   function pollManager() {                              // after a turn is sent: read the session every 2 s until the answer is in, or 2 minutes
     var answered = (mgr.data && mgr.data.conversation ? mgr.data.conversation : []).some(function (e) { return e.from === "manager" && e.n >= mgr.before; });       // a turn adds two entries, or three after a summary: wait for the foreman's own
