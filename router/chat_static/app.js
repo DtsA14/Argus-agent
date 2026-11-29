@@ -332,7 +332,9 @@
   }
   var PLAIN = { manager_new: "Open a chat session with the foreman.", issue_new: "Start the issue writer: it reads the repository (read only) and writes the issue for you to check.",
                 issue_start: "Start the code job: the drafter writes the tests and a plan. Nothing is changed in the repository yet.",
-                job_approve: "Let the agent write the code from this draft. It only prepares a patch; nothing is installed.", patch_read_run: "Have two models read the patch. They only read.",
+                job_approve: "Let the agent write the code from this draft. It only prepares a patch; nothing is installed.",
+                queue_step: "Start the next issue of the queue: the drafter writes the tests and a plan. Nothing is changed in the repository yet.",
+                draft_approve: "Let the agent write the code from this draft of the queue. It only prepares a patch; nothing is installed.", patch_read_run: "Have two models read the patch. They only read.",
                 code_apply: "Install the patch into the repository as one commit on this machine. Nothing is pushed." };
   function renderCard(prep, done) {
     var card = prep.card;

@@ -267,7 +267,7 @@ def test_the_decisions_chip_is_on_and_the_only_approve_in_the_page_is_the_plan_b
     assert blk.count("prepare(") == 1 and 'prepare({ action: "job_approve", job: r.id, sha: r.sha12 })' in blk and "reason" not in blk and blk.count("Approve draft") == 1
     js = js.replace(blk, "")
     plain = "var PLAIN = {" + js.split("var PLAIN = {")[1].split("};\n")[0] + "};\n"                  # F48: the one plain sentence of each card, by action: fixed text, no field of the card
-    assert re.findall(r'(\w+): "', plain) == ["manager_new", "issue_new", "issue_start", "job_approve", "patch_read_run", "code_apply"] and "card." not in plain
+    assert re.findall(r'(\w+): "', plain) == ["manager_new", "issue_new", "issue_start", "job_approve", "queue_step", "draft_approve", "patch_read_run", "code_apply"] and "card." not in plain
     js = js.replace(plain, "")
     # SPEC_FOREMAN_STEPS: the topic's steps ask for the cards of three existing actions (the job, and for the draft approval the sha the server gave; no reason, no amount, no queue); cut out and pinned
     sb = "var STEP_BODY = {" + js.split("var STEP_BODY = {")[1].split("function stepKey")[0]
