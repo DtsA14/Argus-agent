@@ -1764,6 +1764,11 @@
   function proposalBox(e) {
     var p = e.propose;
     var b = el("div", "proposal");
+    if (e.used) {                                       // D5: the server says this proposal was already confirmed; nothing is offered a second time
+      var what = e.used.action === "issue_new" ? "the issue writer" : e.used.action === "prd_new" ? "the PRD writer" : "the research";
+      b.appendChild(el("p", "note", "Started: " + what + " (job " + e.used.job + "). Its steps are below."));
+      return b;
+    }
     if (p.route === "ask") { b.appendChild(el("p", "note", "The foreman is waiting for your answer.")); return b; }
     if (p.route !== "research" && p.route !== "prd" && p.route !== "issue") { b.appendChild(el("p", "note", "The foreman sees no route for this in Argus.")); return b; }
     b.appendChild(el("h3", null, "The foreman proposes: " + (p.route === "prd" ? "a PRD" : p.route === "issue" ? "an issue" : "research")));
@@ -1920,7 +1925,14 @@
     if (d.busy) { c.appendChild(el("p", "note", "The foreman is answering.")); }
     if (Array.isArray(d.next_steps) && d.next_steps.length) { c.appendChild(nextStepsBox(d.next_steps)); }
     var auto = null;
-    if (Array.isArray(d.topic_steps) && d.topic_steps.length) { var sa = stepsAfterRender(d.topic_steps); c.appendChild(topicStepsBox(d.topic_steps, sa.banner)); auto = sa.first; }
+    var stepsEl = null, waitingN = 0;
+    if (Array.isArray(d.topic_steps) && d.topic_steps.length) {
+      var sa = stepsAfterRender(d.topic_steps);
+      stepsEl = topicStepsBox(d.topic_steps, sa.banner);           // D5: drawn under the conversation, where the person is reading, not above it
+      auto = sa.first;
+      waitingN = d.topic_steps.filter(function (st) { return st.act; }).length;
+    }
+    if (waitingN) { row.appendChild(el("span", "state warn", waitingN + (waitingN === 1 ? " step waits for you" : " steps wait for you"))); }
     var turns = (d.conversation || []).filter(function (e) { return e.from === "human"; }).length;
     var over = d.can_take_turn === false;               // the server's own answer (one rule for the chat, the CLI and this page): a refused turn (mgr.stuck) is only a note, a new session would be refused for the same cause
     if (!(d.conversation || []).length) { c.appendChild(el("p", "muted", "Say something below.")); }
@@ -1937,6 +1949,7 @@
       if (e.error) { c.appendChild(el("p", "note", "This turn failed: " + e.error)); }
       if (e.propose) { c.appendChild(proposalBox(e)); }
     });
+    if (stepsEl) { c.appendChild(stepsEl); }
     if (mgr.stuck && !over) { c.appendChild(el("p", "note", "The last turn was refused (the capability sheet, the key or the configuration). Starting another session would be refused for the same cause.")); }
     if (d.can_take_turn === null || d.can_take_turn === undefined) { c.appendChild(el("p", "note", "The page cannot tell whether this session can take another turn.")); }
     if (over && !d.busy) { c.appendChild(continueCard(d)); }                          // the topic stays: one confirmation opens a new session in it, with the earlier one carried over

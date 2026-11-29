@@ -323,3 +323,55 @@ def test_a_handoff_that_does_not_check_while_the_start_is_running_says_so_and_wh
     svc.spawner.busy_ids.clear()
     [n] = steps(svc)
     assert n["text"] == cs.CUT_OFF and n["act"] is None
+
+
+# ---- D5: a proposal already confirmed is shown as started ----------------------------------------------------------------------
+
+def entries(svc, session=m.JOB):
+    return read(svc, session)["conversation"]
+
+
+def used(svc, session=m.JOB):
+    return [e.get("used") for e in entries(svc, session) if e["from"] == "manager"]
+
+
+def link_turn(svc, jid, turn, action="issue_new", session=m.JOB, ok="confirm"):
+    svc.actions.audit(action=action, ok=ok, job=jid, source="manager", source_job=session, source_turn=turn, edited=False)
+
+
+def test_a_proposal_confirmed_from_this_session_and_turn_is_marked_used_with_its_action_and_job(svc):
+    t.make_issue(svc.jobs, ISS)
+    link_turn(svc, ISS, "1")                                                     # the page sends the turn as text
+    assert used(svc) == [{"action": "issue_new", "job": ISS}]
+
+
+def test_a_turn_sent_as_a_number_counts_too_and_a_proposal_not_confirmed_is_not_used(svc):
+    link_turn(svc, ISS, 1)
+    assert used(svc) == [{"action": "issue_new", "job": ISS}]
+
+
+@pytest.mark.parametrize("kw", [{"ok": "prepare"}, {"turn": "2"}, {"session": "j20261115_220500_abcf"}, {"action": "issue_reply"}, {"action": "manager_new"}])
+def test_a_line_of_another_turn_session_action_or_phase_does_not_mark_it(svc, kw):
+    other = "j20261115_220500_abcf"
+    m.make_session(svc.jobs, job_id=other)
+    link_turn(svc, ISS, kw.get("turn", "1"), action=kw.get("action", "issue_new"), session=kw.get("session", m.JOB), ok=kw.get("ok", "confirm"))
+    assert used(svc) == [None]
+
+
+def test_the_research_and_prd_starts_mark_their_proposal_too(svc):
+    for action in ("research_new", "prd_new"):
+        link_turn(svc, ISS, "1", action=action)
+        assert used(svc) == [{"action": action, "job": ISS}]
+
+
+def test_a_job_that_is_not_a_ui_id_and_a_turn_that_is_not_text_or_a_number_mark_nothing(svc):
+    link_turn(svc, "../x", "1")
+    link_turn(svc, ISS, ["1"])
+    link_turn(svc, ISS, True)
+    assert used(svc) == [None]
+
+
+def test_a_human_entry_and_a_proposal_free_turn_have_no_used_field(svc):
+    link_turn(svc, ISS, "0")
+    es = entries(svc)
+    assert all("used" not in e for e in es if e["from"] == "human")

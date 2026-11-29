@@ -192,6 +192,21 @@ function stepScenarios() {
   run("stepSeen = {}; document.hidden = false; pending = null; busy = false; mode = 'manager';");
   const m0 = render() ; out.autoOnce = [render() - m0, render({ topic_steps: [STEP({ state: "AWAITING_APPROVAL" })] }) - m0, render({ topic_steps: [STEP({ state: "REVIEW_READY" })] }) - m0];       // same state: none; the same action in the next state: one more
   run("mgr.data = " + JSON.stringify(D({ can_take_turn: true, topic_steps: [] })) + "; stream.children = []; renderManager();"); out.noStepsBox = !run("html(stream)").includes("Steps of this topic");
+  // D5: a proposal already confirmed is shown as started, with no button; the steps are drawn under the conversation; the header counts the steps that wait
+  const PR = { route: "issue", repo: "ledger-cli", text: "Tambah <b>--top</b>", why: "kecil" };
+  const conv = (used) => [{ from: "human", n: 0, text: "halo" }, { from: "manager", n: 1, say: "oke", propose: PR, used: used }];
+  run("stream.children = []; mgr.job = 'jM'; mgr.data = " + JSON.stringify(D({ can_take_turn: true, conversation: conv({ action: "issue_new", job: "jI7" }), topic_steps: [STEP(), STEP({ job: "jC2", act: null })] })) + "; renderManager();");
+  out.usedHtml = run("html(stream)");
+  run("stream.children = []; mgr.data = " + JSON.stringify(D({ can_take_turn: true, conversation: conv(null), topic_steps: [STEP()] })) + "; renderManager();");
+  out.unusedHtml = run("html(stream)");
+  for (const [k, a2, w] of [["usedPrd", "prd_new", "the PRD writer"], ["usedResearch", "research_new", "the research"]]) {
+    run("stream.children = []; mgr.data = " + JSON.stringify(D({ can_take_turn: true, conversation: conv({ action: a2, job: "jX" }), topic_steps: [] })) + "; renderManager();");
+    out[k] = run("html(stream)").includes("Started: " + w + " (job jX)");
+  }
+  run("stream.children = []; mgr.data = " + JSON.stringify(D({ can_take_turn: true, conversation: conv(null), topic_steps: [STEP(), STEP({ job: "jC3" })] })) + "; renderManager();");
+  out.twoWait = run("html(stream)").includes("2 steps wait for you");
+  run("stream.children = []; mgr.data = " + JSON.stringify(D({ can_take_turn: true, conversation: conv(null), topic_steps: [STEP({ act: null })] })) + "; renderManager();");
+  out.noneWait = !run("html(stream)").includes("step waits for you") && !run("html(stream)").includes("steps wait for you");
   // the card's three blocks are text and say what the drafter declared
   run("var __c = el('article', 'card'); changeView(__c, " + JSON.stringify({ will_change: { files: ["a.py", "<b>t.py</b>"], new_tests_n: 2, changed_tests_n: 0 }, will_not_change: { protected: ["README.md"], existing_tests_unchanged: true }, for_human: "Menambah opsi" }) + ");");
   out.viewHtml = run("html(__c)");

@@ -90,6 +90,33 @@ class TopicSteps:
                 continue
         return out
 
+    USED_ACTIONS = ("research_new", "prd_new", "issue_new")
+
+    def proposal_uses(self, session):
+        """SPEC_FOREMAN_STEPS D5: which proposals of this session were already confirmed: {turn (text): {"action", "job"}} from the chat's own audit (a `confirm` line of a research, PRD or issue
+        start whose `source_job` is this session and whose `source_turn` is the proposal's turn). The page then shows the proposal as started instead of offering it again. The action is one of
+        three fixed names and the job a UI id; nothing else of the line is passed."""
+        try:
+            with open(self.a.audit_path, "rb") as f:
+                f.seek(0, os.SEEK_END)
+                f.seek(max(0, f.tell() - AUDIT_NET_BYTES))
+                raw = f.read()
+        except OSError:
+            return {}
+        out = {}
+        for line in raw.decode("utf-8", "replace").splitlines():
+            try:
+                if session not in line:
+                    continue
+                r = json.loads(line)
+                job, turn = r.get("job"), r.get("source_turn")
+                if (r.get("ok") == "confirm" and r.get("action") in self.USED_ACTIONS and r.get("source_job") == session and isinstance(job, str) and UI_ID.fullmatch(job)
+                        and isinstance(turn, (str, int)) and not isinstance(turn, bool)):
+                    out[str(turn)] = {"action": r["action"], "job": job}
+            except (ValueError, KeyError, TypeError, AttributeError):
+                continue
+        return out
+
     def steps(self, session):
         a = self.a
         sessions = [x["id"] for x in a.topic_sessions(session)] or [session]
