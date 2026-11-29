@@ -207,11 +207,26 @@ def test_a_review_ready_job_not_being_read_still_offers_the_readers_card(ssvc):
     assert n["text"] == cs.CODE_SENTENCE["REVIEW_READY"] and n["act"] == "patch_read_run"
 
 
-def test_final_readings_end_the_readers_card_and_point_to_decisions(ssvc, monkeypatch):
+def test_final_readings_end_the_readers_card_and_offer_the_install_card_below(ssvc, monkeypatch):      # SPEC_FOREMAN_APPLY 3.1
     readers_state(ssvc, "REVIEW_READY", False)
     monkeypatch.setattr(cap.ApplyReply, "_install", lambda self, j: ({"patch_read_kind": "ok"}, b"", ""))
     n = step_of(ssvc)
-    assert n["text"] == cs.READ_DONE and n["act"] is None and "Decisions" in n["text"]
+    assert n["text"] == cs.READ_DONE and n["act"] == "install" and "Decisions" not in n["text"] and "apply" not in n["text"].lower()
+
+
+def test_a_manual_run_or_an_install_going_gives_no_card_and_says_so(ssvc, monkeypatch):
+    readers_state(ssvc, "REVIEW_READY", False)
+    ssvc.spawner.busy_ids.add(st.CODE)                                            # busy, but not the automatic readers
+    monkeypatch.setattr(cap.ApplyReply, "_install", lambda self, j: ({"patch_read_kind": "ok"}, b"", ""))
+    n = step_of(ssvc)
+    assert n["text"] == cs.RUN_GOING and n["act"] is None
+
+
+@pytest.mark.parametrize("state", ["APPLIED", "REJECTED", "AGENT_RUNNING", "REVIEW_INVALID", "AWAITING_APPROVAL", "DRAFTING", "AGENT_FAILED"])
+def test_the_install_act_is_only_for_review_ready_with_final_readings(ssvc, monkeypatch, state):
+    monkeypatch.setattr(cap.ApplyReply, "_install", lambda self, j: ({"patch_read_kind": "ok"}, b"", ""))
+    readers_state(ssvc, state, False)
+    assert step_of(ssvc)["act"] != "install"
 
 
 def test_a_reading_that_is_not_final_keeps_the_readers_card(ssvc, monkeypatch):

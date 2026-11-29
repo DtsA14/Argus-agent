@@ -43,7 +43,8 @@ CODE_SENTENCE = {
 }
 AGENT_WITH_READERS = "The agent is writing the code. The two patch readers follow by themselves."
 READERS_READING = "The two patch readers are reading the patch (about 1.5 minutes)."
-READ_DONE = "The readers have read the patch: open it in Decisions, then apply it or not."
+READ_DONE = "The readers have read the patch: the install card is below."
+RUN_GOING = "A run is going on for this job (the readers or the install). Wait for it to end."
 FINALS_MAX = 3                                      # install cards read per list (each reads the patch file): the rest keep the plain sentence
 CUT_OFF = "The start of the code job was cut off. Start it again from the terminal or abandon the issue."
 STARTING = "The issue is starting."
@@ -178,10 +179,12 @@ class TopicSteps:
                 cstep["text"] = AGENT_WITH_READERS
             elif cstate == rj.REVIEW_READY and running:
                 cstep["text"], cstep["act"] = READERS_READING, None
+            elif cstate == rj.REVIEW_READY and a.spawner.busy(code_id):        # SPEC_FOREMAN_APPLY rev 1 item 3: no card is offered while a run (the readers by hand, or the install) is going
+                cstep["text"], cstep["act"] = RUN_GOING, None
             elif cstate == rj.REVIEW_READY and self.finals < FINALS_MAX:
                 self.finals += 1
                 card, _raw, _disk = a.apply_reply._install(code_id)
                 if a.apply_reply.final_readings(card):
-                    cstep["text"], cstep["act"] = READ_DONE, None
+                    cstep["text"], cstep["act"] = READ_DONE, "install"      # the page draws the install card under the step; the card itself says whether the install is offered
         except Exception:
             pass

@@ -20,6 +20,8 @@ function clear(n) { n.children = []; }
 var prepared = [], mode = "cards", cardSeq = 1;
 function prepare(b) { prepared.push(b); }
 var diffReply = null, diffThen = null;
+function alive1() { return true; }
+function aliveOff() { return false; }
 function get() { return { then: function (f) { diffThen = f; return { catch: function () {} }; } }; }
 function who() { return el("span"); }
 function say(parent, w, label, text, cls) { parent.appendChild(el("p", cls, label + ": " + text)); }
@@ -47,13 +49,13 @@ out.reply_sent = run("JSON.stringify(prepared)");
 out.reply_write_failed = run("html(replyBox('j1', { state: 'WRITE_FAILED' }))");
 out.reply_other_states = ["APPROVED", "WRITING", "ACCEPTED"].map((s) => run("html(replyBox('j1', { state: '" + s + "' }))"));
 // 2. the readers button
-run("prepared = []; var box = installActions('j1', { patch_sha12: '" + SHA + "', apply: { action: 'patch_read_run', why: null, started: null } }, 1);");
+run("prepared = []; var box = installActions('j1', { patch_sha12: '" + SHA + "', apply: { action: 'patch_read_run', why: null, started: null } }, alive1);");
 out.reader_buttons = buttons();
 run("all(box).filter(function (n) { return n.tag === 'button'; })[0].listeners.click()");
 out.reader_sent = run("JSON.stringify(prepared)");
 // 3. the install: closed until the whole patch is shown, the box is ticked and (for a concern) a reason of 10 characters is typed
 function install(needs, diff) {
-  run("prepared = []; diffThen = null; var d3 = { patch_sha12: '" + SHA + "', apply: { action: 'code_apply', why: null, started: null, needs_reason: " + needs + " } }; var box = installActions('j1', d3, 1);");
+  run("prepared = []; diffThen = null; var d3 = { patch_sha12: '" + SHA + "', apply: { action: 'code_apply', why: null, started: null, needs_reason: " + needs + " } }; var box = installActions('j1', d3, alive1);");
   const st = {};
   run("var tick = all(box).filter(function (n) { return n.tag === 'input' && n.type === 'checkbox'; })[0]; var why = all(box).filter(function (n) { return n.tag === 'input' && n.className === 'reason'; })[0]; var go = all(box).filter(function (n) { return n.tag === 'button'; })[0];");
   st.before_diff = { go_off: run("go.disabled"), tick_off: run("tick.disabled"), has_reason_field: run("!!why") };
@@ -82,13 +84,17 @@ out.install_fine = install(false, { text: "--- a\n+++ b\n+added", sha12: SHA, wh
 out.install_concern = install(true, { text: "--- a\n+++ b\n+added", sha12: SHA, why: null });
 // 4. a patch that cannot be shown whole, or a changed one: the button never opens
 for (const [name, diff] of [["cut", { text: null, sha12: SHA, why: "the patch is too large to read here" }], ["changed", { text: "+added", sha12: "ffffffffffff", why: null }]]) {
-  run("prepared = []; diffThen = null; var box = installActions('j1', { patch_sha12: '" + SHA + "', apply: { action: 'code_apply', why: null, started: null, needs_reason: false } }, 1);");
+  run("prepared = []; diffThen = null; var box = installActions('j1', { patch_sha12: '" + SHA + "', apply: { action: 'code_apply', why: null, started: null, needs_reason: false } }, alive1);");
   run("var tick = all(box).filter(function (n) { return n.tag === 'input' && n.type === 'checkbox'; })[0]; var go = all(box).filter(function (n) { return n.tag === 'button'; })[0]; diffThen(" + JSON.stringify(diff) + "); tick.checked = true; tick.listeners.change(); go.listeners.click();");
   out["install_" + name] = { go_off: run("go.disabled"), tick_off: run("tick.disabled"), prepared: run("JSON.stringify(prepared)"), text: run("html(box)").match(/too large|changed since/)[0] };
 }
 // 5. no button: the server's reason, and the started-but-never-recorded warning
-out.refused = run("html(installActions('j1', { patch_sha12: '" + SHA + "', apply: { action: null, why: 'the cap of this job is spent', started: null } }, 1))");
-out.started_warning = run("html(installActions('j1', { patch_sha12: '" + SHA + "', apply: { action: null, why: null, started: '2026-11-28T01:02:03Z' } }, 1))");
+// F47 phase E: a drawing that is no longer shown (alive() false) ignores the diff answer: the tick stays disabled and nothing is drawn
+run("prepared = []; diffThen = null; var boxOff = installActions('j1', { patch_sha12: '" + SHA + "', apply: { action: 'code_apply', why: null, started: null, needs_reason: false } }, aliveOff);");
+run("var tickOff = all(boxOff).filter(function (n) { return n.tag === 'input' && n.type === 'checkbox'; })[0]; diffThen(" + JSON.stringify({ text: "+added line\n", sha12: SHA }) + ");");
+out.not_alive = { tick_off: run("tickOff.disabled"), html_has_diff: run("html(boxOff).indexOf('+added') >= 0") };
+out.refused = run("html(installActions('j1', { patch_sha12: '" + SHA + "', apply: { action: null, why: 'the cap of this job is spent', started: null } }, alive1))");
+out.started_warning = run("html(installActions('j1', { patch_sha12: '" + SHA + "', apply: { action: null, why: null, started: '2026-11-28T01:02:03Z' } }, alive1))");
 // 6. the Decisions card: a finished code job gets a way to the install card; nothing else does
 function decide(r) { run("calls = []; var c6 = decideCard(" + JSON.stringify(r) + ");"); return run("html(c6)"); }
 out.decide_ready = decide({ id: "j1", kind: "code", state: "REVIEW_READY", sha12: "61e2d8a4e71f", allowed: ["reject"], busy: false, spent_usd: 0.03, cap_usd: 1 });

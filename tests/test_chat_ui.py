@@ -249,9 +249,9 @@ def test_the_decisions_chip_is_on_and_the_only_approve_in_the_page_is_the_plan_b
     assert re.search(r'data-tab="decide"[^>]*>Decisions<', HTML)             # UI-3a: the chip became a tab of the bottom bar
     assert not re.search(r'data-tab="decide"[^>]*disabled', HTML)
     # the addresses of the READ-ONLY plan and install cards (SPEC_KARTU_SETUJU 6), fetched with get() and nothing else   # the two more are the summary routes (SPEC_JOB_SUMMARY), read by get() in loadSummary
-    assert JS.count("/api/approve/") == 4 and 'get("/api/approve/prd/" + encodeURIComponent(id))' in JS
+    assert JS.count("/api/approve/") == 5 and 'get("/api/approve/prd/" + encodeURIComponent(id))' in JS
     assert 'get("/api/approve/code/" + encodeURIComponent(id))' in JS
-    js = JS.replace('get("/api/approve/prd/" + encodeURIComponent(id))', "").replace('get("/api/approve/code/" + encodeURIComponent(id))', "")
+    js = JS.replace('get("/api/approve/prd/" + encodeURIComponent(id))', "").replace('get("/api/approve/code/" + encodeURIComponent(id))', "").replace('get("/api/approve/code/" + encodeURIComponent(st.job))', "")
     js = js.replace('code: "/api/approve/code/", research: "/api/research/", prd: "/api/approve/prd/" }', 'code: "", research: "/api/research/", prd: "" }')       # SPEC_JOB_SUMMARY: read-only routes for the summary, fetched by get() in loadSummary
     waiting = "function waitLabel" + js.split("function waitLabel")[1].split("function waitingCard")[0]            # SPEC_CHAT_UI3B: the fixed labels of the waiting list, pinned below; nothing in them prepares
     assert "prepare(" not in waiting and "approve" not in waiting.replace("prd_approve", "").replace("draft_approve", "") and "Approve" not in waiting and "Setujui" not in waiting
@@ -271,7 +271,7 @@ def test_the_decisions_chip_is_on_and_the_only_approve_in_the_page_is_the_plan_b
     assert sb.count('action: "job_approve", job: st.job, sha: st.sha12') == 1 and sb.count('action: "issue_start", job: st.job') == 1 and sb.count('action: "patch_read_run", job: st.job') == 1
     assert "reason" not in sb and "usd" not in sb and "queue" not in sb and "message" not in sb and sb.count("action:") == 3
     js = js.replace(sb, "")
-    cb = 'if (body.action === "issue_start" || body.action === "job_approve" || body.action === "patch_read_run") { mgr.seq++; loadManager(); }'
+    cb = 'if (body.action === "issue_start" || body.action === "job_approve" || body.action === "patch_read_run" || body.action === "code_apply") { dropInstall(); mgr.seq++; loadManager(); }'
     assert js.count(cb) == 1
     js = js.replace(cb, "")
     js = js.replace('"The code agent is running (5 to 17 minutes). Nothing is applied. When it finishes, the job shows in Decisions with an Open install card button."', '""').replace('card.action === "job_approve"', 'card.action === ""')       # its confirm card's text and label

@@ -305,3 +305,37 @@ def test_the_used_mark_is_read_from_the_server_and_nothing_derives_it_in_the_pag
     box = JS.split("function proposalBox")[1].split("var stepSeen")[0]
     assert "e.used" in box and box.count("e.used.action") == 2 and "innerHTML" not in box
     assert "return b;" in box.split("if (e.used) {")[1].split('if (p.route === "ask")')[0]
+
+
+# ---- F47 phase E: the install card under the step (SPEC_FOREMAN_APPLY rev 1) -----------------------------------------------------
+
+@needs_node
+def test_an_install_step_draws_the_install_card_once_keeps_it_across_redraws_and_prepares_nothing(out):
+    assert out["instNoPrepare"] == 0 and out["instGets1"] == 1 and out["instDrawn"] == "abc123abc123"
+    assert out["instGets2"] == 1 and out["instKept"] is True and out["instNodeIdentity"] is True            # the same node, the tick and the typed reason with it
+
+
+@needs_node
+def test_the_install_card_is_drawn_again_when_the_steps_state_changes_and_dropped_on_a_leave(out):
+    assert out["instGets3"] == 2 and out["instRebuilt"] is True and out["instGets4"] == 3 and out["instGets5"] == 4
+
+
+@needs_node
+def test_a_late_answer_after_a_drop_draws_nothing_and_alive_is_false_after_a_leave_of_the_mode(out):
+    assert out["instLate"] is True and out["instAlive"] == [True] and out["instAliveLeft"] is False
+
+
+@needs_node
+def test_only_one_install_card_is_inline_the_other_step_has_a_button_and_only_an_install_step_draws_it(out):
+    assert out["instTwo"] == [1, True, "/api/approve/code/jA"] and out["instTwoSwitched"] == ["jB", 2]
+    assert out["instOther"] is False and out["instOtherGets"] == 0
+    assert out["instWaiting"] == [True, "(!) Argus"]
+
+
+def test_the_install_code_has_one_fetch_no_prepare_of_its_own_and_every_leave_drops_it():
+    box = JS.split("var installNode")[1].split("function topicStepsBox")[0]
+    assert box.count('get("/api/approve/code/" + encodeURIComponent(st.job))') == 1 and "prepare(" not in box and "innerHTML" not in box and "installActions(st.job, d, alive)" in box
+    assert "installTok === tok" in box and "mode === \"manager\"" in box
+    for fn in ("function mgrStop() {", "function openTopic(id) {", "function openNewTopic() {"):
+        assert "dropInstall();" in JS.split(fn)[1].split("\n  }\n")[0]
+    assert "install" not in JS.split("var STEP_BODY = {")[1].split("function stepKey")[0]

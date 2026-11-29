@@ -226,3 +226,8 @@ def test_the_approve_button_of_a_standalone_job_prepares_job_approve_with_the_jo
     assert json.loads(out["approve_sent"]) == [{"action": "job_approve", "job": "j3", "sha": "61e2d8a4e71f"}]      # no reason, nothing else
     assert out["approve_off_without_sha"] is True
     assert "Approve draft" not in out["decide_no_approve"]
+
+
+def test_a_drawing_that_is_no_longer_shown_ignores_the_diff_answer_and_the_tick_stays_off():          # F47 phase E: alive() replaces the card view's guard
+    out = json.loads(node(HERE / "chat_ui_smoke_apply.js", APP))
+    assert out["not_alive"] == {"tick_off": True, "html_has_diff": False}
