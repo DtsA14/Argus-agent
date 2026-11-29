@@ -269,6 +269,9 @@ def test_the_decisions_chip_is_on_and_the_only_approve_in_the_page_is_the_plan_b
     plain = "var PLAIN = {" + js.split("var PLAIN = {")[1].split("};\n")[0] + "};\n"                  # F48: the one plain sentence of each card, by action: fixed text, no field of the card
     assert re.findall(r'(\w+): "', plain) == ["manager_new", "issue_new", "issue_start", "job_approve", "queue_step", "draft_approve", "patch_read_run", "code_apply"] and "card." not in plain
     js = js.replace(plain, "")
+    label = "var STEP_LABEL = {" + js.split("var STEP_LABEL = {")[1].split("};\n")[0] + "};\n"                 # F49: the button text of a step's card, fixed text
+    assert re.findall(r'(\w+): "', label) == ["issue_start", "job_approve", "patch_read_run"] and "card." not in label
+    js = js.replace(label, "")
     # SPEC_FOREMAN_STEPS: the topic's steps ask for the cards of three existing actions (the job, and for the draft approval the sha the server gave; no reason, no amount, no queue); cut out and pinned
     sb = "var STEP_BODY = {" + js.split("var STEP_BODY = {")[1].split("function stepKey")[0]
     assert sb.count('action: "job_approve", job: st.job, sha: st.sha12') == 1 and sb.count('action: "issue_start", job: st.job') == 1 and sb.count('action: "patch_read_run", job: st.job') == 1

@@ -51,8 +51,9 @@ function setTimeout(f, ms) { timers.push(ms); queued.push(f); return queued.leng
 function clearTimeout() {}
 var mgr = { job: null, data: null, seq: 0, epoch: 0, sending: false, stuck: false, timer: null, left: 0, before: 0, expect: 0, retry: null, topic: null, want: null, newTopic: false };
 `;
+const listItem = src.match(/  var LIST_ITEM = .*;\n/)[0];
 const stepVars = src.slice(src.indexOf("  var stepSeen = {};"), src.indexOf("  function topicStepsBox("));      // the real state, the three bodies, stepKey and showStepCard
-const code = helpers + stepVars + ["topicStepsBox", "stepsAfterRender", "changeView", "showIssue", "loadIssues", "proposalBody", "issueReplyBox", "fastReload"].map((n) => { try { return grab(n); } catch (e) { return "function " + n + "() {}"; } }).join("\n") + ["timeLeft", "proposalBox", "nextStepsBox", "continueCard", "newTopicCard", "renderManager", "sendTurn", "pollManager", "loadManager"].map(grab).join("\n");
+const code = helpers + listItem + stepVars + ["topicStepsBox", "stepsAfterRender", "changeView", "showIssue", "loadIssues", "proposalBody", "issueReplyBox", "fastReload", "formatText", "inlineFmt", "cardOnScreen"].map((n) => { try { return grab(n); } catch (e) { return "function " + n + "() {}"; } }).join("\n") + ["timeLeft", "proposalBox", "nextStepsBox", "continueCard", "newTopicCard", "renderManager", "sendTurn", "pollManager", "loadManager"].map(grab).join("\n");
 const ctx = vm.createContext({ Math, String, Array, JSON, Object, Promise });
 vm.runInContext(code, ctx);
 const run = (s) => vm.runInContext(s, ctx);
@@ -258,6 +259,17 @@ function stepScenarios() {
     out.instWaiting = [draw2([INST()]).includes("1 step waits for you"), run("document.title")];             // an install step counts as waiting: the header and the title say so
     run("prepared.length = " + n1 + ";");
     run("dropInstall();");
+  // F49: the step's own button sits beside "Prepare reply"; the labels name what the card does; a model's reply is laid out neatly and every character stays a text node
+  const W2 = { say: "ok", questions: [], can_reply: true };
+  out.sideBySide = draw2([STEP({ job: "jI5", kind: "issue", state: "AWAITING_HUMAN", act: "issue_start", sha12: undefined, text: "x", writer: W2 })]);
+  out.labels = ["issue_start", "job_approve", "patch_read_run"].map((a2) => draw2([STEP({ act: a2 })]).includes("<button.go>" + { issue_start: "Start the code job", job_approve: "Send the draft to the agent", patch_read_run: "Read the patch with two models" }[a2] + "</button>"));
+  const fmt = (t) => { run("var __f = el('section'); formatText(__f, " + JSON.stringify(t) + ", 'say foreman');"); return run("html(__f)"); };
+  out.fmt = {
+    paras: fmt("satu\n\ndua"), breaks: fmt("a\nb"), crlf: fmt("a\r\n\r\nb"), ul: fmt("- a\n- b"), ol: fmt("1. a\n2) b"), star: fmt("* a\n* b"), mixed: fmt("intro\n- a\n- b"),
+    bold: fmt("ini **tebal** dan `kode`"), unmatched: fmt("a ** b `c"), tag: fmt("<b>x</b> & <script>1</script>"), head: fmt("# Judul\nisi"), empty: fmt("  \n\n  "), nested: fmt("**a `b` c**")
+  };
+  // a card that was answered no longer blocks the next card that comes by itself; one waiting for its Confirm does
+  out.onScreen = [run("pending = null; cardOnScreen()"), run("pending = {}; cardOnScreen()"), run("pending = { done: true }; cardOnScreen()")]; run("pending = null;");
   // F48: the reply box sends exactly the reply body; a proposal's card comes by itself once, only for the newest unused proposal, only while shown and free
   run("posted.length = 0; var __rb = issueReplyBox('jI1'); var __ta = all(__rb).filter(function (n) { return n.tag === 'textarea'; })[0]; var __bt = all(__rb).filter(function (n) { return n.tag === 'button'; })[0];");
   out.replyOff = run("__bt.disabled");

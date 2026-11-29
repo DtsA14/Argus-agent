@@ -32,6 +32,17 @@ M = [
     ("the steps show the state code in the sentence", W, PAGE, [('      row.appendChild(el("p", "note", st.text));\n      if (st.writer) {', '      row.appendChild(el("p", "note", st.state + ": " + st.text));\n      if (st.writer) {')]),
     ("the steps lose their title", W, PAGE, [('row.appendChild(el("p", "step-title", st.title || (st.kind === "code" ? "Code job" : "Issue")));', 'row.appendChild(el("p", "step-title", st.kind));')]),
     ("the plain sentence is not shown", W, PAGE, [('    if (PLAIN[card.action]) { c.appendChild(el("p", "note plain", PLAIN[card.action])); }', '')]),
+    ("the step's button is not beside the reply", W, PAGE, [("    if (extra) { line.appendChild(extra); }", "")]),
+    ("a step's button is named Show the card again", W, PAGE, [('job_approve: "Send the draft to the agent"', 'job_approve: "Show the card"')]),
+    ("the issue title is shown again", W, PAGE, [('row.appendChild(el("p", "step-title", st.kind === "code" ? "Code job" : "Issue writer"));', 'row.appendChild(el("p", "step-title", st.title || "Issue writer"));')]),
+    ("a list after a lead-in line stays a paragraph", W, PAGE, [("if (last && last.item === isItem) { last.lines.push(l); }", "if (last) { last.lines.push(l); }")]),
+    ("lists are not recognised", W, PAGE, [("        if (r.item) {\n          var list", "        if (false) {\n          var list")]),
+    ("bold is not formatted", W, PAGE, [('p.appendChild(tok.charAt(0) === "*" ? el("strong", null, tok.slice(2, -2)) : el("code", null, tok.slice(1, -1)));', 'p.appendChild(document.createTextNode(tok));')]),
+    ("line breaks are lost", W, PAGE, [('        if (i) { p.appendChild(el("br")); }', "")]),
+    ("blank lines do not split paragraphs", W, PAGE, [('split(/\\n{2,}/)', 'split(/\\n{9,}/)')]),
+    ("the foreman's reply is not laid out", W, PAGE, [('formatText(c, e.say, "say foreman");', 'c.appendChild(el("p", "say foreman", String(e.say)));')]),
+    ("a finished card still blocks the next one", W, PAGE, [("  function cardOnScreen() { return !!pending && !pending.done; }", "  function cardOnScreen() { return !!pending; }")]),
+    ("the finished flag is not set", W, PAGE, [("        c.done = true;                                  // F49", "        //                                  // F49")]),
 ]
 killed = ran = 0
 for name, f, T, edits in M:
