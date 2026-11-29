@@ -14,7 +14,7 @@ Node.prototype.addEventListener = function (e, f) { this.listeners[e] = f; };
 Node.prototype.setAttribute = function (k, v) { this.attrs[k] = v; };
 function html(n) { if (n.tag === "#text") return n.text; return "<" + n.tag + (n.className ? "." + n.className : "") + (n.disabled ? "[disabled]" : "") + ">" + (n.text !== null ? n.text : "") + n.children.map(html).join("") + "</" + n.tag + ">"; }
 function el(tag, cls, text) { var e = new Node(tag); if (cls) e.className = cls; if (text !== undefined && text !== null) e.text = String(text); return e; }
-function clear(node) { node.children = []; }
+function clear(node) { node.children = []; node.text = null; }
 function all(n) { var a = []; (function w(x) { a.push(x); (x.children || []).forEach(w); })(n); return a; }
 function usd(n) { return typeof n === "number" ? "$" + n.toFixed(4) : "-"; }
 function stateClass(s) { return /FAILED/.test(String(s)) ? "bad" : "warn"; }
@@ -53,7 +53,7 @@ var mgr = { job: null, data: null, seq: 0, epoch: 0, sending: false, stuck: fals
 `;
 const listItem = src.match(/  var LIST_ITEM = .*;\n/)[0];
 const stepVars = src.slice(src.indexOf("  var stepSeen = {};"), src.indexOf("  function topicStepsBox("));      // the real state, the three bodies, stepKey and showStepCard
-const code = helpers + listItem + stepVars + ["topicStepsBox", "stepsAfterRender", "changeView", "showIssue", "loadIssues", "proposalBody", "issueReplyBox", "fastReload", "formatText", "inlineFmt", "cardOnScreen"].map((n) => { try { return grab(n); } catch (e) { return "function " + n + "() {}"; } }).join("\n") + ["timeLeft", "proposalBox", "nextStepsBox", "continueCard", "newTopicCard", "renderManager", "sendTurn", "pollManager", "loadManager"].map(grab).join("\n");
+const code = helpers + listItem + stepVars + ["topicStepsBox", "stepsAfterRender", "changeView", "showIssue", "loadIssues", "proposalBody", "issueReplyBox", "fastReload", "formatText", "inlineFmt", "cardOnScreen", "scheduleProgress", "progressSig", "updateProgress", "anyProgress"].map((n) => { try { return grab(n); } catch (e) { return "function " + n + "() {}"; } }).join("\n") + ["timeLeft", "proposalBox", "nextStepsBox", "continueCard", "newTopicCard", "renderManager", "sendTurn", "pollManager", "loadManager"].map(grab).join("\n");
 const ctx = vm.createContext({ Math, String, Array, JSON, Object, Promise });
 vm.runInContext(code, ctx);
 const run = (s) => vm.runInContext(s, ctx);
@@ -259,6 +259,34 @@ function stepScenarios() {
     out.instWaiting = [draw2([INST()]).includes("1 step waits for you"), run("document.title")];             // an install step counts as waiting: the header and the title say so
     run("prepared.length = " + n1 + ";");
     run("dropInstall();");
+  // F50: the live line is changed in place while only the numbers change; a real change draws the view again; the reply box keeps what was typed; the poll is every 5 s only while something runs
+  const PS = (line, o) => D(Object.assign({ can_take_turn: true, conversation: [], topic_steps: [STEP({ job: "jP", state: "DRAFTING", act: null, sha12: undefined, text: "The drafter is writing.", usd: 0.1, progress: { line: line } })] }, o || {}));
+  run("topicsAnswer = " + JSON.stringify({ topics: [{ id: "jT", title: "t", sessions: 1, latest: { id: "jM", state: "OPEN", can_take_turn: true } }] }) + "; mode = 'manager'; document.hidden = false; mgr.topic = 'jT'; mgr.want = null; mgr.newTopic = false; mgr.sig = null; stream.children = []; pending = null; busy = false;");
+  const load = async (data) => { run("managerAnswer = " + JSON.stringify(data) + "; timers.length = 0; loadManager();"); await flush(); await flush(); };
+  await load(PS("Writing the tests and the plan. 10 s so far: looked at 1 files, 1 model calls."));
+  out.pgFirst = run("html(stream)").includes("<p.progress>Writing the tests and the plan. 10 s so far: looked at 1 files, 1 model calls.</p>");
+  run("var __pn = progressNodes.jP; var __st = stream.children[0];");
+  out.pgTimer = run("timers.filter(function (x) { return x === 5000; }).length");
+  await load(PS("Writing the tests and the plan. 15 s so far: looked at 3 files, 2 model calls.", { spent_usd: 0.15 }));
+  out.pgInPlace = [run("progressNodes.jP === __pn"), run("stream.children[0] === __st"), run("html(stream)").includes("15 s so far: looked at 3 files"), !run("html(stream)").includes("10 s so far")];
+  const redrawn = (data) => load(data).then(() => run("stream.children[0] !== __st"));
+  out.pgRedrawOnState = await redrawn(D({ can_take_turn: true, conversation: [], topic_steps: [STEP({ job: "jP", state: "AGENT_RUNNING", act: null, sha12: undefined, text: "The agent writes.", progress: { line: "Writing the code. 1 s so far: 0 edits, tests run 0 times, 0 model calls." } })] }));
+  run("__st = stream.children[0];");
+  out.pgRedrawOnDone = await redrawn(D({ can_take_turn: true, conversation: [], topic_steps: [STEP({ job: "jP", state: "AWAITING_APPROVAL", sha12: "61e2d8a4e71f" })] }));
+  out.pgNoTimerWhenDone = run("timers.filter(function (x) { return x === 5000; }).length");
+  run("document.hidden = true;"); await load(PS("x")); out.pgNoTimerHidden = run("timers.filter(function (x) { return x === 5000; }).length"); run("document.hidden = false;");
+  run("mgr.sig = null;");
+  const WR = { say: "ok", questions: [], can_reply: true };
+  const wsteps = [STEP({ job: "jI6", kind: "issue", state: "AWAITING_HUMAN", act: "issue_start", sha12: undefined, text: "x", writer: WR })];
+  draw2(wsteps);
+  run("var __ta1 = all(stream).filter(function (n) { return n.tag === 'textarea'; })[0]; __ta1.value = 'jawaban setengah jadi';");
+  draw2(wsteps);
+  out.replyKept = [run("all(stream).filter(function (n) { return n.tag === 'textarea'; })[0] === __ta1"), run("all(stream).filter(function (n) { return n.tag === 'textarea'; })[0].value")];
+  draw2([STEP({ job: "jI6", kind: "issue", state: "AWAITING_HUMAN", act: "issue_start", sha12: undefined, text: "x", writer: WR }), STEP({ job: "jZ", kind: "issue", state: "WRITE_FAILED", act: "reply", sha12: undefined, text: "y", writer: WR })]);
+  out.replyTwoBoxes = run("all(stream).filter(function (n) { return n.tag === 'textarea'; }).length");
+  run("dropInstall();"); draw2(wsteps);
+  out.replyDroppedOnLeave = run("all(stream).filter(function (n) { return n.tag === 'textarea'; })[0] !== __ta1");
+  run("mgr.sig = null; timers.length = 0;");
   // F49: the step's own button sits beside "Prepare reply"; the labels name what the card does; a model's reply is laid out neatly and every character stays a text node
   const W2 = { say: "ok", questions: [], can_reply: true };
   out.sideBySide = draw2([STEP({ job: "jI5", kind: "issue", state: "AWAITING_HUMAN", act: "issue_start", sha12: undefined, text: "x", writer: W2 })]);

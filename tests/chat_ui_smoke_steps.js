@@ -20,7 +20,7 @@ function usd(n) { return typeof n === "number" ? "$" + n.toFixed(4) : "-"; }
 var prepared = [];
 function prepare(b) { prepared.push(b); }
 `;
-const code = helpers + grab("stepActions") + "\n" + grabVar(/var LABELS = [\s\S]*?\];\n/) + grabVar(/var USD_KEYS = .*;\n/) + grabVar(/var PLAIN = \{[\s\S]*?\};\n/) + grab("fact") + grab("who") + grab("say") + grab("renderCard") + `
+const code = helpers + grab("stepActions") + "\n" + grabVar(/var LABELS = [\s\S]*?\];\n/) + grabVar(/var USD_KEYS = .*;\n/) + grabVar(/var PLAIN = \{[\s\S]*?\};\n/) + grabVar(/var CAP_KEY = .*;\n/) + grab("fact") + grab("who") + grab("say") + grab("renderCard") + `
 function removeCard() {} function post() { return { then: function () { return { catch: function () {} }; } }; }
 var slot = el("div"), pending = null, busy = false;
 `;
@@ -48,6 +48,7 @@ const cards = [
     refs: [{ name: "ledger-cli", commit12: "abcdef123456" }, { name: "athena", commit12: "123456abcdef" }], summary: "ringkasan <b>penulis</b>", issues: [], queue_usd: 1, folder_sha: "a".repeat(64), commit: "abc", money: "m" },
   { action: "prd_approve", title: "Approve the plan", job: "j1", repo: "athena", flags: [], request: "dari terminal", request_cut: false, request_by: "tidak_tercatat", request_count: 1,
     refs: "unreadable", summary: null, issues: [], queue_usd: 1, folder_sha: "b".repeat(64), commit: "abc", money: "m" },
+  { action: "issue_start", title: "Start a code job", job: "j9", repo: "ledger-cli", state: "AWAITING_HUMAN", turn: 2, sha12: "abcabcabcabc", issue_title: "Tambah <b>opsi</b>", issue_text: "Tambah opsi.\n\nIsi panjang issue.", commit: "9e78ed13b03f", environment: "ledger_py312", job_cap_usd: 0.5, flags: [] },
 ];
 let n = 0;
 for (const c of cards) {
