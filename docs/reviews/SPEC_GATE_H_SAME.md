@@ -39,3 +39,17 @@ Job `j20261129_092151_9e49` (ledger-cli `--min-amount`): both patch readers said
 1. Is any other consumer of `item["defects"]` or of check (h) (the control UI, `argus status`, the CLI apply, the replay tools) affected?
 2. Is a `same` example the right line, or can a `same` example hide a defect worth blocking (for example a failing audit)?
 3. Should the suffix text sit in `why` of (h) or in a separate field?
+
+---
+
+# Rev 1 (2026-11-29): after the Opus review (GO on the condition that findings 1 and 2 are in the text; all seven accepted)
+
+1. **Fact (section 1, correction).** The stdlib import is only the first grammar violation: `import sys` trips `NOT_REPO` (card_numbers.py:144); without it the example still fails ("an argument is not a literal": nested calls such as `Transaction(...)`, `datetime.date(...)`, `Decimal(...)`, and `sys.path.insert` as a non-import statement). Widening the grammar would not have helped; relaxing the gate is the right lever. The grammar's repo-only imports (SPEC_KARTU_SETUJU 37) stop hidden name shadowing and constant patching and are not touched.
+2. **Only a `same` card is excused (finding 1).** `bad` = the unshowable cards whose tier is NOT exactly `same` (a card with tier `None` or any other tier counts); `same_bad` = the unshowable cards whose tier is exactly `same`.
+3. **No new item field (finding 2).** `approve_cards.py` is not changed. Check (h) computes both counts in `approve_code` from `item["examples"]` when it is a list (`isinstance(e, dict)` and `not e.get("showable")`). `item["defects"]` and the plan card stay as they are. The early returns of `_item` (text None, withheld) have no list of cards, so both counts are 0 there as before (`unreadable` and the withheld branch are unchanged).
+4. **Wording (finding 3).** The suffix uses the page's word for the tier ("What must not change"): "; {n} contoh 'yang tidak boleh berubah' tidak bisa ditampilkan sebagai angka (bukan bukti perilaku baru; hasil audit mesinnya ada di kartu)". A count only, no ids or example text (`withhold_keys` runs after (h)).
+5. **Location (finding 4).** The suffix is in the `why` of (h), appended to the True, the not-applicable and the queue-item False branches (after "tidak ada contoh ..."); never when `same_bad == 0`.
+6. **Known difference (finding 5, section 3.4).** The plan card still counts the example ("N examples cannot be shown as numbers (defective card)"); (h) no longer closes on it.
+7. **Docs and comments (finding 7).** SPEC_KARTU_SETUJU.md (the grammar line and the (h) line), the `card_numbers.py` docstring, the `approve_code.py` comment and SPEC_STANDALONE_H.md name the exception. A `same` example whose audit proof failed or did not run still closes the card through (b) (`eg.failing`), not through (h); no `proof.status` condition is added to (h) (it would duplicate (b)); a test pins that.
+
+Through the new rule the real job `j20261129_092151_9e49` gives (h) `None` ("tidak berlaku: ...") with the suffix; (b) stays True; with the job in REVIEW_READY the card would have been open.

@@ -28,12 +28,12 @@ Keduanya hanya baca di spek ini; tombol adalah T4 (T4a dibangun 2026-11-21, `SPE
  (e) draf tes disetujui (`approved`): tercatat sebagai tahap Claude;
  (f) **pembaca patch tercatat**, `ok`, untuk sha ini (bagian 5);
  (g) **satu sha**: kunci audit, `review.patch_sha256`, sha di `provenance.json` dan sha di `patch_read_<sid>.json` sama; bila tidak, C tertutup;
- (h) issue punya sedikitnya satu contoh `after` atau `whatif` **atau** pernyataan terpisah dan tegas "perubahan ini tidak punya angka yang diperiksa mesin" yang Atha setujui di kartu rencana; tanpa itu C tertutup (kasus nyata: issue 1 PRD athena hanya punya contoh `same`);
+ (h) issue punya sedikitnya satu contoh `after` atau `whatif` **atau** pernyataan terpisah dan tegas "perubahan ini tidak punya angka yang diperiksa mesin" yang Atha setujui di kartu rencana; tanpa itu C tertutup (kasus nyata: issue 1 PRD athena hanya punya contoh `same`); sejak F52 contoh `same` yang tidak bisa ditampilkan tidak menutup (h) lagi, ia hanya dicatat di `why`;
  (i) **angka domain dibaca**: catatan `examples_read` dengan verdict `ok` untuk issue ini, terikat pada digest contoh yang dijalankan (bagian 5); `concerns`, tanpa catatan atau basi menutup C.
 Atha menyetujui tujuan, biaya dan cakupan; C hanya terbuka bila (a) sampai (i) benar. Bila ada yang kurang, kartu menulis apa yang kurang. Daftar file yang disentuh patch (`provenance.patch.files`, mesin) tampil di kartu pasang supaya cakupan di luar contoh terlihat. Tidak pernah ada kata "aman".
 
 ## 4. Contoh sebagai angka (penurunan mekanis, tanpa model, tanpa menjalankan apa pun)
-Tata bahasa yang dapat ditampilkan (di luarnya: "contoh ini tidak bisa ditampilkan sebagai angka", dihitung sebagai cacat kartu, C tertutup, dan tidak pernah diganti parafrase model):
+Tata bahasa yang dapat ditampilkan (di luarnya: "contoh ini tidak bisa ditampilkan sebagai angka", dihitung sebagai cacat kartu; C tertutup, KECUALI untuk contoh tier tepat `same` (F52, SPEC_GATE_H_SAME: contoh itu bukan bukti perilaku baru, dan apakah ia benar pada kode akhir dijaga syarat (b)); tidak pernah diganti parafrase model):
 - **setup**: hanya `import X` dan `from X import f [as g]` dari modul repo. Pernyataan lain apa pun = tidak bisa ditampilkan (menutup bayangan nama dan penambalan konstanta tersembunyi di setup).
 - **run**: tepat salah satu dari: (i) `CALL` diikuti rantai `.atribut` atau `[konstanta]`; (ii) `(lambda r: {kunci_teks: r.atribut | r[konstanta], ...})(CALL)`; (iii) `(lambda r: (r.a, r.b))(CALL)`.
 - **CALL**: nama atau `modul.nama` yang terpecahkan lewat impor di setup (nama tampilan = nama terpecahkan, bukan alias). Setiap argumen lolos `ast.literal_eval` (negatif, `1_000_000`, teks, bool, `None`, daftar dan dict literal). Tidak didukung: panggilan bersarang di argumen, variabel, komprehensi, metode pada objek yang dibangun di setup.

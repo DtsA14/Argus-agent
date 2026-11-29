@@ -9,7 +9,7 @@ Pure: it parses text and, to name a positional argument, reads the text of the m
 caller gives (`source_of`; `tree_source_of` is the reader of a frozen tree). It runs nothing, it executes no text, it writes nothing, it has
 no network and no model. What it shows is only what the example's own text says; the number a card shows is the number in that text.
 
-The grammar (anything else is "not showable", which closes the card; it is never paraphrased):
+The grammar (anything else is "not showable", which closes the card, except an example of tier exactly `same`: F52, SPEC_GATE_H_SAME; it is never paraphrased):
 - setup: only `import X [as Y]` and `from X import f [as g]` (absolute); any other statement hides what the example really sets up.
 - run: one of (i) CALL followed by a chain of `.attribute` and `[constant]`, (ii) `(lambda r: {"text key": r.attribute | r[constant], ...})(CALL)`,
   (iii) `(lambda r: (r.a, r.b))(CALL)`.

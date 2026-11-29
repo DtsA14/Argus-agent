@@ -710,3 +710,84 @@ def test_an_error_other_than_missing_on_the_queues_directory_is_not_standalone(s
         raise PermissionError(13, "denied")
     monkeypatch.setattr(er.os, "lstat", deny)
     assert "standalone" not in er.chain(job, svc.jobs, svc.queues)
+
+
+# ---- F52 (SPEC_GATE_H_SAME): an unshowable example of tier `same` no longer closes (h) ----------------------------------------------------
+
+ODD_SAME = {"id": "e5", "tier": "same", "says": "odd same", "setup": "x = 1", "run": "x", "expect": 1}
+ODD_AFTER = {"id": "e4", "tier": "after", "says": "odd", "setup": "x = 1", "run": "x", "expect": 1}
+ODD_WHATIF = {"id": "e6", "tier": "whatif", "says": "odd whatif", "setup": "x = 1", "run": "x", "expect": 1, "overrides": {"m.N": 1}}
+SUFFIX = "contoh 'yang tidak boleh berubah' tidak bisa ditampilkan sebagai angka (bukan bukti perilaku baru; hasil audit mesinnya ada di kartu)"
+
+
+def test_an_unshowable_same_example_next_to_a_showable_after_example_keeps_h_true_with_the_suffix(svc):
+    c = good(svc, examples=(SAME, AFTER, ODD_SAME))
+    h = checks(c)["h"]
+    assert h["ok"] is True and h["why"] == "ada contoh perilaku baru; 1 " + SUFFIX
+
+
+def test_an_unshowable_same_example_alone_is_not_applicable_for_a_standalone_job_and_keeps_the_card_open(svc):
+    c = good(svc, examples=(ODD_SAME,))
+    k = checks(c)
+    assert k["h"]["ok"] is None and "bukan item antrean PRD" in k["h"]["why"] and k["h"]["why"].endswith("1 " + SUFFIX) and c["open"] is True
+
+
+def test_the_real_jobs_shape_only_unshowable_same_gives_h_not_applicable(svc):          # j20261129_092151_9e49: one `same` example, not showable, its audit passed
+    c = good(svc, examples=(ODD_SAME,))
+    assert checks(c)["h"]["ok"] is None and checks(c)["b"]["ok"] is True
+
+
+def test_two_unshowable_same_examples_are_counted(svc):
+    second = dict(ODD_SAME, id="e7", says="another")
+    c = good(svc, examples=(SAME, AFTER, ODD_SAME, second))
+    assert checks(c)["h"]["why"].endswith("2 " + SUFFIX)
+
+
+@pytest.mark.parametrize("bad", [ODD_AFTER, ODD_WHATIF])
+def test_an_unshowable_after_or_whatif_still_closes_h_even_next_to_an_unshowable_same(svc, bad):
+    c = good(svc, examples=(SAME, AFTER, ODD_SAME, bad))
+    h = checks(c)["h"]
+    assert h["ok"] is False and h["why"] == "ada contoh yang tidak bisa ditampilkan sebagai angka: kartu cacat" and c["open"] is False
+
+
+def test_a_queue_item_with_only_an_unshowable_same_example_keeps_h_closed_with_the_suffix(svc):
+    make(svc, examples=(ODD_SAME,))
+    _queue_without_prd(svc)
+    h = checks(get(svc)[1])["h"]
+    assert h["ok"] is False and "tidak ada contoh" in h["why"] and h["why"].endswith("1 " + SUFFIX)
+
+
+def test_a_showable_same_example_gets_no_suffix(svc):
+    c = good(svc, examples=(SAME, AFTER))
+    assert checks(c)["h"]["why"] == "ada contoh perilaku baru"
+
+
+def test_an_example_of_an_unknown_tier_that_cannot_be_shown_still_closes_h(svc, monkeypatch):
+    from router import approve_cards as ac
+    real = ac.Approve._item
+
+    def with_odd_tier(self, *a, **kw):
+        item = real(self, *a, **kw)
+        if isinstance(item.get("examples"), list) and item["examples"]:
+            item["examples"][0] = dict(item["examples"][0], tier=None, showable=False)
+        return item
+    monkeypatch.setattr(ac.Approve, "_item", with_odd_tier)
+    c = good(svc, examples=(SAME, AFTER))
+    assert checks(c)["h"]["ok"] is False
+
+
+def test_the_plan_cards_defect_count_and_the_items_still_count_an_unshowable_same_example(svc):
+    c = good(svc, examples=(SAME, AFTER, ODD_SAME))
+    assert c["item"]["defects"] == 1 and c["item"]["counts"]["same"] == 2
+
+
+def test_a_failing_unshowable_same_example_still_closes_the_card_through_the_audit_and_base_conditions(svc):
+    d = make(svc, examples=(SAME, AFTER, ODD_SAME))
+    f = d / "examples_audit_a1.json"
+    doc = json.loads(f.read_text())
+    for r in doc["results"]:
+        if r["id"] == "e5":
+            r["status"] = "fail"                                        # the unshowable `same` example fails on the final code
+    f.write_text(json.dumps(doc))
+    c = get(svc)[1]
+    assert checks(c)["b"]["ok"] is False and c["open"] is False
