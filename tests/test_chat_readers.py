@@ -57,8 +57,11 @@ def test_the_cap_is_the_harnesss_and_a_client_cannot_type_one(svc):
 def test_the_cap_follows_the_config_and_the_remaining_money_the_ledger(svc, monkeypatch):
     svc.actions.cfg.setdefault("chat", {})["patch_read_cap_usd"] = 0.5
     monkeypatch.setattr(cap.ApplyReply, "_billed", lambda self, j: (0.1, True))
-    r = card(svc)["card"]["readers"]
+    out = card(svc)
+    r = out["card"]["readers"]
     assert r["auto"] is True and r["cap_usd"] == 0.5 and r["remaining_usd"] == pytest.approx(0.4)
+    svc.confirm(out["token"])
+    assert flag(svc.spawner.calls[0]["argv"]) == "0.5"                      # the TOTAL cap goes to the command (it counts the ledger itself), the remaining money only to the exposure
 
 
 @pytest.mark.parametrize("billed, why", [((0.25, True), "spent"), ((0.2, True), "spent"), ((0.05, False), "ledger")])
