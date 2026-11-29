@@ -234,16 +234,22 @@ class Install:
                                "sha patch tidak sama di review (job.json), provenance dan berkas patch, atau salah satunya tidak terbaca")
 
             res = er.chain(SimpleNamespace(id=job_id, data=data), c.jobs_dir, c.queues_dir)
-            # (h) at least one example of the new behaviour (a stated "no numbers checked by the machine" is not recorded anywhere yet)
-            if item.get("unreadable") or item.get("defects"):
+            # (h) at least one example of the new behaviour (a stated "no numbers checked by the machine" is not recorded anywhere yet). F52 (SPEC_GATE_H_SAME): an example that cannot be
+            # shown as numbers closes the card, EXCEPT one of tier exactly `same` (behaviour that must not change: it is no evidence of the new behaviour, and whether it holds on the final
+            # code is condition (b)'s, not this one's); every other tier, an unknown tier and an unreadable block still close it.
+            shown = item.get("examples") if isinstance(item.get("examples"), list) else []
+            bad = sum(1 for e in shown if isinstance(e, dict) and not e.get("showable") and e.get("tier") != "same")
+            same_bad = sum(1 for e in shown if isinstance(e, dict) and not e.get("showable") and e.get("tier") == "same")
+            extra = (f"; {same_bad} contoh 'yang tidak boleh berubah' tidak bisa ditampilkan sebagai angka (bukan bukti perilaku baru; hasil audit mesinnya ada di kartu)" if same_bad else "")
+            if item.get("unreadable") or bad:
                 checks["h"] = _chk("h", False, "ada contoh yang tidak bisa ditampilkan sebagai angka: kartu cacat")
             elif counts["after"] + counts["whatif"] >= 1:
-                checks["h"] = _chk("h", True, "ada contoh perilaku baru")
+                checks["h"] = _chk("h", True, "ada contoh perilaku baru" + extra)
             elif res.get("standalone") is True:
                 checks["h"] = _chk("h", None, "tidak berlaku: job ini bukan item antrean PRD, tidak ada kartu rencana yang bisa memuat contoh; "
-                                              "yang menjaga: dua pembaca patch dan Anda membaca seluruh patch")
+                                              "yang menjaga: dua pembaca patch dan Anda membaca seluruh patch" + extra)
             else:
-                checks["h"] = _chk("h", False, "tidak ada contoh untuk perilaku yang baru; pernyataan 'tanpa angka yang diperiksa mesin' belum tercatat di kartu rencana")
+                checks["h"] = _chk("h", False, "tidak ada contoh untuk perilaku yang baru; pernyataan 'tanpa angka yang diperiksa mesin' belum tercatat di kartu rencana" + extra)
 
             # (i) the domain reader, through the queue
             if not res["applicable"]:

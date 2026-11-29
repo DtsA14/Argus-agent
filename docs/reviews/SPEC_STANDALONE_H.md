@@ -29,7 +29,7 @@ incl. must_pass), (e) approved draft, (f) two readers ok, (g) one sha, human rea
 which has no examples by construction. Fail closed: any error in `chain` is `applicable True` -> (h) false as today.
 
 ## Tests / mutants
-- standalone job, readers ok, no examples -> (h) null, open True; with defects -> (h) false; queue item without examples -> (h) false (unchanged);
+- standalone job, readers ok, no examples -> (h) null, open True; with defects -> (h) false (since F52 an unshowable example of tier `same` is no defect for (h): SPEC_GATE_H_SAME); queue item without examples -> (h) false (unchanged);
   unusable queue file naming the job -> (h) false; both standalone returns carry the key; no other return does.
 - Mutants: key missing on either return; key on applicable result; `standalone` truthiness not `is True`; null placed before the defects check;
   null placed before the counts>=1 true branch (loses nothing, but check why text); chain moved after (h) not applied; (i) using stale res.
