@@ -208,3 +208,5 @@ progress.pbar.warn::-webkit-progress-value{background:var(--warn)}progress.pbar.
 .banner{font-weight:600}
 .step-title{font-weight:600;margin:.5rem 0 .1rem}.step .more{margin-top:.3rem}.plain{font-size:1rem}.tech .fact{font-size:.85rem}
 .say ul,.say ol,.step ul,.step ol{margin:.3rem 0 .3rem 1.2rem;padding:0}.say strong,.step strong{font-weight:600}.say code{font-size:.9em}
+.progress{font-size:.95rem;margin:.2rem 0;color:var(--muted)}.progress::before{content:"";display:inline-block;width:.55rem;height:.55rem;margin-right:.5rem;border-radius:50%;background:currentColor;animation:pulse 1.2s ease-in-out infinite}
+@keyframes pulse{0%,100%{opacity:.25}50%{opacity:1}}@media (prefers-reduced-motion:reduce){.progress::before{animation:none}}

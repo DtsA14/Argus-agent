@@ -403,3 +403,32 @@ def test_the_formatter_builds_elements_only_and_the_replies_go_through_it():
     fmt = JS.split("var LIST_ITEM")[1].split("function proposalBody")[0]
     assert "innerHTML" not in fmt and "insertAdjacentHTML" not in fmt and "createTextNode" in fmt and fmt.count("el(") >= 6
     assert 'formatText(c, e.say, "say foreman");' in JS and "c.done = true;" in JS
+
+
+# ---- F50: the live progress line, the reply box that keeps what was typed ------------------------------------------------------------
+
+@needs_node
+def test_the_progress_line_is_changed_in_place_while_only_the_numbers_change_and_the_view_is_drawn_again_for_a_real_change(out):
+    assert out["pgFirst"] is True and out["pgTimer"] == 1
+    assert out["pgInPlace"] == [True, True, True, True]                                                         # the same node, the same view element, the new text, no old text
+    assert out["pgRedrawOnState"] is True and out["pgRedrawOnDone"] is True
+
+
+@needs_node
+def test_the_steps_are_read_every_five_seconds_only_while_something_runs_and_the_tab_is_shown(out):
+    assert out["pgNoTimerWhenDone"] == 0 and out["pgNoTimerHidden"] == 0
+
+
+@needs_node
+def test_a_reply_that_was_being_typed_survives_a_redraw_and_is_dropped_on_a_leave_or_when_the_step_moves_on(out):
+    assert out["replyKept"] == [True, "jawaban setengah jadi"] and out["replyTwoBoxes"] == 2 and out["replyDroppedOnLeave"] is True
+    assert out["replyBothKept"] == [True, True] and out["replyLetGo"] is True
+
+
+def test_the_progress_code_derives_nothing_and_only_changes_text_nodes():
+    box = JS.split("var progressNodes")[1].split("var STEP_LABEL")[0]
+    assert "innerHTML" not in box and "prepare(" not in box and "post(" not in box and "[st.job, st.kind, st.state, st.act, st.text, st.sha12, st.writer, st.issue, !!st.progress]" in box
+    assert 'document.createTextNode(String(st.progress.line))' in box
+    sched = JS.split("function scheduleProgress")[1].split("function mgrStop")[0]
+    assert "5000" in sched and "!document.hidden" in sched and 'mode === "manager"' in sched and "!(pending && pending.sent)" in sched
+    assert "if (mgr.prog) { clearTimeout(mgr.prog); mgr.prog = null; }" in JS.split("function mgrStop() {")[1].split("\n  }\n")[0]

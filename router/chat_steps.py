@@ -13,6 +13,7 @@ import os
 from router import issue as ri
 from router import job as rj
 from router.cards import UI_ID
+from router.chat_progress import Progress
 from router.manager_route import STATE_SHAPE
 
 TOPIC_STEPS_MAX = 12
@@ -70,6 +71,7 @@ def _usd(x):
 class TopicSteps:
     def __init__(self, a):
         self.a = a
+        self.prog = Progress(a)
 
     def issue_jobs(self, sessions):
         """The issue jobs (newest first, at most TOPIC_STEPS_MAX, each once) confirmed from one of `sessions`, read from the last 1 MiB of the chat's own audit."""
@@ -151,6 +153,10 @@ class TopicSteps:
         state = d.get("state")
         state = state if isinstance(state, str) and STATE_SHAPE.fullmatch(state) else "UNKNOWN"
         step = {"job": issue_id, "kind": "issue", "state": state, "usd": _usd(usd), "text": ISSUE_SENTENCE.get(state, UNKNOWN), "act": ACT_ISSUE.get(state)}
+        if state == ri.WRITING:
+            pr = self.prog.writer(issue_id, d)
+            if pr:
+                step["progress"] = pr                                     # F50: counted from the run's events, no model text
         title, writer = self._issue_facts(issue_id, state)
         step["title"] = title
         if writer:
@@ -172,7 +178,15 @@ class TopicSteps:
         cgot = a._read_data(code.id, ledgers=False)
         cstep = {"job": code.id, "kind": "code", "state": cstate, "usd": _usd(cgot[1]) if cgot else None, "issue": issue_id, "title": step["title"],
                  "text": CODE_SENTENCE.get(cstate, UNKNOWN), "act": ACT_CODE.get(cstate)}
+        if cstate in (rj.DRAFTING, rj.AGENT_RUNNING):
+            pr = self.prog.code(code.id, cd, cstate)
+            if pr:
+                cstep["progress"] = pr
         self._readers_text(code.id, cstate, cstep)
+        if cstate == rj.REVIEW_READY and cstep["text"] == READERS_READING:
+            pr = self.prog.readers(code.id)
+            if pr:
+                cstep["progress"] = pr
         if cstep["act"] == "job_approve":
             sha = a._sha(code.id, cd)                                     # the draft's sha12, taken from the draft by the same reader the card uses
             if isinstance(sha, str) and len(sha) == SHA12_LEN:

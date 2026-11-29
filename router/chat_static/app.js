@@ -336,6 +336,7 @@
                 queue_step: "Start the next issue of the queue: the drafter writes the tests and a plan. Nothing is changed in the repository yet.",
                 draft_approve: "Let the agent write the code from this draft of the queue. It only prepares a patch; nothing is installed.", patch_read_run: "Have two models read the patch. They only read.",
                 code_apply: "Install the patch into the repository as one commit on this machine. Nothing is pushed." };
+  var CAP_KEY = { issue_new: "turn_cap_usd", issue_start: "job_cap_usd", job_approve: "agent_cap_usd", patch_read_run: "remaining_usd" };
   function renderCard(prep, done) {
     var card = prep.card;
     var applies = card.action === "prd_reply" || card.action === "patch_read_run" || card.action === "code_apply";      // SPEC_CHAT_APPLY_REPLY: the plan page's reply and the install card's two buttons
@@ -343,6 +344,8 @@
     var tech = el("div", "tech");                       // F48: the technical rows go in a fold; the plain sentence, the flags, the blocks of the draft and the money stay on top
     c.appendChild(el("h2", null, card.title));
     if (PLAIN[card.action]) { c.appendChild(el("p", "note plain", PLAIN[card.action])); }
+    var capv = card[CAP_KEY[card.action]];
+    if (typeof capv === "number" && isFinite(capv) && capv > 0) { c.appendChild(el("p", "note plain", "At most " + usd(capv) + " can be spent on this step.")); }       // the one number that matters, outside the fold
     (card.flags || []).forEach(function (f) { say(c, "mesin", "machine flag", f, "say warn"); });      // the machine's marks come first, above every green line (T3 light)
     if (card.change_view) { changeView(c, card.change_view); }
     if (card.readers) { fact(c, "Then, by itself", String(card.readers.note)); if (card.readers.auto === true) { fact(c, "Readers' money, at most", usd(card.readers.remaining_usd)); } }       // SPEC_AUTO_PATCH_READERS: the server's words, as text       // SPEC_FOREMAN_STEPS D3: the draft in plain blocks, to compare with what you asked for
@@ -352,7 +355,7 @@
       fact(tech, kv[1], USD_KEYS[kv[0]] ? usd(v) : v);
     });
     if (card.source) { fact(tech, "Started from", "the foreman's proposal" + (card.source.edited ? ", edited by you" : ", as written")); }
-    if (card.issue_title) { fact(c, "Issue title", card.issue_title); }
+    if (card.issue_title) { fact(tech, "Issue title", card.issue_title); }
     if (card.folder_sha) { fact(tech, "Folder sha", String(card.folder_sha).slice(0, 12)); }
     if (card.draft_sha) { fact(tech, "Draft sha", String(card.draft_sha).slice(0, 12)); }
     if (card.writable) { fact(tech, "Files it may touch (written by a model)", card.writable.join(", ")); }
@@ -374,7 +377,7 @@
       say(c, card.request_by === "chat" ? "atha" : "tak", card.request_by === "chat" ? "first request, started from the chat (recorded via the UI)" : "first request, from the terminal (a person or a Claude session, not recorded)", card.request + (card.request_cut ? " … (cut)" : ""), "say");
       if (card.request_count > 1) { c.appendChild(el("p", "note", (card.request_count - 1) + " replies from the terminal are not shown on this card.")); }
     }
-    if (card.item_text) { say(c, "model", card.action === "job_approve" ? "issue text (written by a model, from the issue writer)" : "issue text (written by a model, from the PRD writer)", card.item_text, "say"); }
+    if (card.item_text) { var it = el("details", "more"); it.appendChild(el("summary", null, "The issue text (written by a model)")); say(it, "model", card.action === "job_approve" ? "issue text (written by a model, from the issue writer)" : "issue text (written by a model, from the PRD writer)", card.item_text, "say"); c.appendChild(it); }
     if (card.summary) {
       var sum = el("details", "more");
       sum.appendChild(el("summary", null, "Writer's summary (written by a model, not proof)"));
@@ -389,7 +392,7 @@
       if (card.declaration) { c.appendChild(el("p", "note", card.declaration + ".")); }
     }
     if (card.message) { c.appendChild(el("p", "msg human", card.message)); }
-    if (card.issue_text) { c.appendChild(el("p", "msg", card.issue_text)); }
+    if (card.issue_text) { var ix = el("details", "more"); ix.appendChild(el("summary", null, "The full issue text (written by a model)")); ix.appendChild(el("p", "msg", card.issue_text)); c.appendChild(ix); }
     if (tech.children.length) { var td = el("details", "more"); td.appendChild(el("summary", null, "Technical details")); td.appendChild(tech); c.appendChild(td); }
     c.appendChild(el("p", "note", "Cost exposure counted: " + usd(prep.exposure_usd) + ". Nothing runs before Confirm."));
     var row = el("div", "actions");
@@ -1684,7 +1687,13 @@
   // PREPARES (the same card, the same Confirm as a typed form), and says where the text came from.
   var mgr = { job: null, data: null, seq: 0, epoch: 0, sending: false, stuck: false, timer: null, left: 0, before: 0, expect: 0, retry: null, topic: null, want: null, newTopic: false };      // topic: the topic shown; want: the session just confirmed, to pick when it appears
   var fromProposal = null;                              // {job, turn}: the form was filled from a proposal; every move of the mode clears it
+  function scheduleProgress(m) {                         // F50: while a step runs, read the steps every 5 s (only while the tab is shown and the Foreman view is open)
+    if (mgr.prog) { clearTimeout(mgr.prog); mgr.prog = null; }
+    if (anyProgress(m) && mode === "manager" && !document.hidden) { mgr.prog = setTimeout(function () { mgr.prog = null; if (mode === "manager" && !(pending && pending.sent)) { loadManager(); } }, 5000); }
+  }
   function mgrStop() {
+    if (mgr.prog) { clearTimeout(mgr.prog); mgr.prog = null; }
+    mgr.sig = null;
     dropInstall();
     mgr.seq++;
     mgr.epoch++;
@@ -1773,8 +1782,12 @@
       mgr.job = pick.latest.id;
       return get("/api/manager/" + encodeURIComponent(pick.latest.id)).then(function (m) {
         if (mode !== "manager" || my !== mgr.seq) { return; }
+        var sig = progressSig(m);
+        if (sig !== null && sig === mgr.sig && anyProgress(m) && updateProgress(m)) { mgr.data = m; scheduleProgress(m); return; }       // F50: only the live numbers changed: no redraw (scroll, typed text and open folds stay)
+        mgr.sig = sig;
         mgr.data = m;
         renderManager();
+        scheduleProgress(m);
       });
     }).catch(function () { if (mode === "manager" && my === mgr.seq) { clear(stream); stream.appendChild(el("p", "muted", "Cannot read the foreman session.")); } });
   }
@@ -1891,7 +1904,7 @@
   function stepKey(st) { return st.job + "|" + st.act + "|" + st.state; }
   function showStepCard(st) { var f = STEP_BODY[st.act]; var body = f ? f(st) : null; if (body) { stepSeen[stepKey(st)] = true; prepare(body); } }
   var installNode = null, installJob = null, installState = null, installTok = 0, installWanted = null;     // F47 phase E: the one install card drawn under a step; kept across redraws of the view
-  function dropInstall() { installNode = null; installJob = null; installState = null; installTok++; }
+  function dropInstall() { installNode = null; installJob = null; installState = null; installTok++; replyNodes = {}; }
   function fastReload() {                                // after a confirm: read the steps now and again a few times while the new job gets going (a poll is 30 s)
     mgr.seq++;
     loadManager();
@@ -1928,7 +1941,26 @@
     });
     return det;
   }
+  var progressNodes = {};                                 // F50: job -> the progress line on screen, so a poll can change its text without drawing the view again
+  function progressSig(m) {                               // everything that makes the view different except the live numbers (progress lines, cost, time left)
+    try {
+      return JSON.stringify([m.state, m.busy, m.can_take_turn, m.conversation, (m.topic_steps || []).map(function (st) { return [st.job, st.kind, st.state, st.act, st.text, st.sha12, st.writer, st.issue, !!st.progress]; })]);
+    } catch (e) { return null; }
+  }
+  function updateProgress(m) {                            // true when every progress line on the new data has its node and was changed in place
+    var ok = true;
+    (m.topic_steps || []).forEach(function (st) {
+      if (!st.progress) { return; }
+      var node = progressNodes[st.job];
+      if (!node) { ok = false; return; }
+      clear(node);
+      node.appendChild(document.createTextNode(String(st.progress.line)));
+    });
+    return ok;
+  }
+  function anyProgress(m) { return (m.topic_steps || []).some(function (st) { return !!st.progress; }); }
   var STEP_LABEL = { issue_start: "Start the code job", job_approve: "Send the draft to the agent", patch_read_run: "Read the patch with two models" };
+  var replyNodes = {};                                    // F50: job|state|act -> its reply box, re-attached at a redraw so what was typed stays
   function issueReplyBox(job, extra) {                          // F48: the reply to the issue writer, inside the topic; it only asks for the card of `issue_reply` (a typed message), the card is confirmed as before
     var box = el("div", "nav");
     var ta = el("textarea", "reply");
@@ -1952,17 +1984,25 @@
     box.appendChild(el("h3", null, "Steps of this topic"));
     if (banner) { box.appendChild(el("p", "note banner", banner)); }
     var instJob = pickInstall(items);
+    progressNodes = {};
+    var keepReply = {};
     items.forEach(function (st) {
       var row = el("div", "step");
       row.appendChild(el("p", "step-title", st.kind === "code" ? "Code job" : "Issue writer"));        // F49: who it is; the model's words below carry no label of their own
       row.appendChild(el("p", "note", st.text));
+      if (st.progress) { var pl = el("p", "progress", String(st.progress.line)); progressNodes[st.job] = pl; row.appendChild(pl); }          // F50: what the run is doing now
       if (st.writer) {
         if (st.writer.say) { formatText(row, st.writer.say, "say"); }
         (st.writer.questions || []).forEach(function (q) { formatText(row, q, "say"); });
       }
       var goBtn = null;
       if (STEP_BODY[st.act]) { goBtn = el("button", "go", STEP_LABEL[st.act]); goBtn.type = "button"; goBtn.addEventListener("click", function () { showStepCard(st); }); }
-      if (st.writer && st.writer.can_reply) { row.appendChild(issueReplyBox(st.job, goBtn)); }
+      if (st.writer && st.writer.can_reply) {
+        var rk = st.job + "|" + st.state + "|" + st.act;
+        keepReply[rk] = true;
+        if (!replyNodes[rk]) { replyNodes[rk] = issueReplyBox(st.job, goBtn); }
+        row.appendChild(replyNodes[rk]);
+      }
       else if (goBtn) { var arow = el("div", "actions"); arow.appendChild(goBtn); row.appendChild(arow); }
       if (st.act === "install") {
         if (st.job === instJob) { row.appendChild(installBox(st)); }
@@ -1974,6 +2014,7 @@
       row.appendChild(det);
       box.appendChild(row);
     });
+    Object.keys(replyNodes).forEach(function (k) { if (!keepReply[k]) { delete replyNodes[k]; } });      // a reply box of a step that is gone or has moved on is let go
     return box;
   }
   function stepsAfterRender(items) {                      // the banner and the one automatic card; only while the tab is visible and nothing else is on screen

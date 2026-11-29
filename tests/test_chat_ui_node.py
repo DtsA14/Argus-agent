@@ -240,3 +240,16 @@ def test_a_card_shows_one_plain_sentence_on_top_and_the_technical_rows_in_a_fold
     assert "Draft sha" not in h.split("Technical details")[0] and "Job: </b>" not in h.split("Technical details")[0]
     assert h.index("machine flag") < h.index("Technical details")                                                             # the machine's marks stay above the fold
     assert "<p.note plain>Let the agent write the code from this draft of the queue. It only prepares a patch; nothing is installed.</p>" in h and h.index("plain") < h.index("machine flag")     # the plain sentence comes first
+
+
+def test_the_start_card_shows_the_plain_sentence_the_one_cap_that_matters_and_keeps_the_long_issue_and_the_codes_in_folds():          # F50
+    out = json.loads(node(HERE / "chat_ui_smoke_steps.js", APP))
+    h = out["card:issue_start:7"]
+    top = h.split("<details.more>")[0]
+    assert "Start the code job: the drafter writes the tests and a plan." in top and "At most $0.5000 can be spent on this step." in top
+    assert "Tambah" not in top and "Isi panjang issue" not in top and "j9" not in top and "ledger_py312" not in top and "abcabcabcabc" not in top
+    assert "<summary>The full issue text (written by a model)</summary><p.msg>Tambah opsi.\n\nIsi panjang issue.</p></details>" in h
+    assert h.count("Isi panjang issue") == 1
+    assert "Issue title: </b>Tambah <b>opsi</b>" in h.split("Technical details")[1]                                          # the title is a technical row now
+    d = out["card:draft_approve"]
+    assert "<summary>The issue text (written by a model)</summary>" in d and "issue text (written by a model, from the PRD writer)" in d.split("The issue text (written by a model)")[1]
