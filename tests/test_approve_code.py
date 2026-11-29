@@ -791,3 +791,24 @@ def test_a_failing_unshowable_same_example_still_closes_the_card_through_the_aud
     f.write_text(json.dumps(doc))
     c = get(svc)[1]
     assert checks(c)["b"]["ok"] is False and c["open"] is False
+
+
+def test_a_broken_examples_block_still_closes_h_even_with_nothing_else_wrong(svc):                          # the unreadable guard of (h) is untouched by F52
+    text = issue_text(SAME, AFTER).replace("```argus-examples", "```argus-examples json")
+    c = good(svc, text=text)
+    h = checks(c)["h"]
+    assert h["ok"] is False and h["why"] == "ada contoh yang tidak bisa ditampilkan sebagai angka: kartu cacat" and c["open"] is False
+
+
+def test_a_card_that_does_not_say_whether_it_is_showable_counts_as_not_showable(svc, monkeypatch):
+    from router import approve_cards as ac
+    real = ac.Approve._item
+
+    def without_the_key(self, *a, **kw):
+        item = real(self, *a, **kw)
+        if isinstance(item.get("examples"), list) and item["examples"]:
+            item["examples"][0] = {k: v for k, v in item["examples"][0].items() if k != "showable"}
+        return item
+    monkeypatch.setattr(ac.Approve, "_item", without_the_key)
+    c = good(svc, examples=(SAME, AFTER))
+    assert checks(c)["h"]["ok"] is False
