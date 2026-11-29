@@ -206,3 +206,4 @@ progress.pbar.warn::-webkit-progress-value{background:var(--warn)}progress.pbar.
 #panel .sec-title{padding:.6rem 1rem 0;margin:0}
 .change .note{margin:.15rem 0}.block h3{font-size:.85rem;letter-spacing:.04em;margin:.6rem 0 .2rem}
 .banner{font-weight:600}
+.step-title{font-weight:600;margin:.5rem 0 .1rem}.step .more{margin-top:.3rem}.plain{font-size:1rem}.tech .fact{font-size:.85rem}

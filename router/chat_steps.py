@@ -55,6 +55,14 @@ ACT_ISSUE = {ri.AWAITING_HUMAN: "issue_start", ri.WRITE_FAILED: "reply"}
 ACT_CODE = {rj.AWAITING_APPROVAL: "job_approve", rj.REVIEW_READY: "patch_read_run"}
 
 
+TITLE_MAX, WRITER_MAX, QUESTIONS_MAX, QUESTION_MAX = 80, 1200, 5, 300
+
+
+def _scrub(text, n):
+    from router.chat_actions import scrub
+    return scrub(str(text))[:n]
+
+
 def _usd(x):
     return x if isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) and x >= 0 else None
 
@@ -143,6 +151,10 @@ class TopicSteps:
         state = d.get("state")
         state = state if isinstance(state, str) and STATE_SHAPE.fullmatch(state) else "UNKNOWN"
         step = {"job": issue_id, "kind": "issue", "state": state, "usd": _usd(usd), "text": ISSUE_SENTENCE.get(state, UNKNOWN), "act": ACT_ISSUE.get(state)}
+        title, writer = self._issue_facts(issue_id, state)
+        step["title"] = title
+        if writer:
+            step["writer"] = writer                                       # F48: the writer's last message and questions (a model's words, shown as text and labelled by the page)
         if state not in (ri.AWAITING_HUMAN, ri.HANDED_OFF) or not d.get("handoff"):
             return [step]
         # a recorded handoff: the issue moves to HANDED_OFF only when `issue start` ends, which is after the code job's draft is written, so an issue that still says AWAITING_HUMAN
@@ -158,7 +170,7 @@ class TopicSteps:
         cstate = cd.get("state")
         cstate = cstate if isinstance(cstate, str) and STATE_SHAPE.fullmatch(cstate) else "UNKNOWN"
         cgot = a._read_data(code.id, ledgers=False)
-        cstep = {"job": code.id, "kind": "code", "state": cstate, "usd": _usd(cgot[1]) if cgot else None, "issue": issue_id,
+        cstep = {"job": code.id, "kind": "code", "state": cstate, "usd": _usd(cgot[1]) if cgot else None, "issue": issue_id, "title": step["title"],
                  "text": CODE_SENTENCE.get(cstate, UNKNOWN), "act": ACT_CODE.get(cstate)}
         self._readers_text(code.id, cstate, cstep)
         if cstep["act"] == "job_approve":
@@ -168,6 +180,25 @@ class TopicSteps:
             else:
                 cstep["act"] = None
         return [cstep]
+
+    def _issue_facts(self, issue_id, state):
+        """F48: (title, writer) of an issue job for the plain summary: the title is the first line of its issue text (a model's words, scrubbed and cut; None when there is none) and `writer` is
+        the writer's last message with its questions while the issue waits for the person (`can_reply`: the job takes a reply). Never raises."""
+        try:
+            v = self.a.read_issue(issue_id)
+            if v is None:
+                return None, None
+            text = v.issue_text or ""
+            first = next((ln.strip() for ln in text.splitlines() if ln.strip()), "")
+            title = _scrub(first.lstrip("# ").strip(), TITLE_MAX) or None
+            if state not in (ri.AWAITING_HUMAN, ri.WRITE_FAILED):
+                return title, None
+            last = next((e for e in reversed(v.data.get("conversation") or []) if isinstance(e, dict) and e.get("from") == "writer"), None)
+            qs = [_scrub(q, QUESTION_MAX) for q in ((last or {}).get("questions") or []) if isinstance(q, str)][:QUESTIONS_MAX]
+            say = _scrub((last or {}).get("text") or "", WRITER_MAX) if last else ""
+            return title, {"say": say, "questions": qs, "can_reply": True}
+        except Exception:
+            return None, None
 
     def _readers_text(self, code_id, cstate, cstep):
         """SPEC_AUTO_PATCH_READERS 3.7: the sentence of a step while the readers follow the agent by themselves, and once they are done. The flag is the running child's own (a restart kills the

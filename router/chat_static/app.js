@@ -330,25 +330,33 @@
     if (v.for_human) { say(c, "model", "in plain words (written by the drafter, a model)", v.for_human, "say"); }
     c.appendChild(el("p", "note", "If this adds something you did not ask for (a new screen, a new option), say no and write it in the topic instead."));
   }
+  var PLAIN = { manager_new: "Open a chat session with the foreman.", issue_new: "Start the issue writer: it reads the repository (read only) and writes the issue for you to check.",
+                issue_start: "Start the code job: the drafter writes the tests and a plan. Nothing is changed in the repository yet.",
+                job_approve: "Let the agent write the code from this draft. It only prepares a patch; nothing is installed.",
+                queue_step: "Start the next issue of the queue: the drafter writes the tests and a plan. Nothing is changed in the repository yet.",
+                draft_approve: "Let the agent write the code from this draft of the queue. It only prepares a patch; nothing is installed.", patch_read_run: "Have two models read the patch. They only read.",
+                code_apply: "Install the patch into the repository as one commit on this machine. Nothing is pushed." };
   function renderCard(prep, done) {
     var card = prep.card;
     var applies = card.action === "prd_reply" || card.action === "patch_read_run" || card.action === "code_apply";      // SPEC_CHAT_APPLY_REPLY: the plan page's reply and the install card's two buttons
     var c = el("article", "card");
+    var tech = el("div", "tech");                       // F48: the technical rows go in a fold; the plain sentence, the flags, the blocks of the draft and the money stay on top
     c.appendChild(el("h2", null, card.title));
+    if (PLAIN[card.action]) { c.appendChild(el("p", "note plain", PLAIN[card.action])); }
     (card.flags || []).forEach(function (f) { say(c, "mesin", "machine flag", f, "say warn"); });      // the machine's marks come first, above every green line (T3 light)
     if (card.change_view) { changeView(c, card.change_view); }
     if (card.readers) { fact(c, "Then, by itself", String(card.readers.note)); if (card.readers.auto === true) { fact(c, "Readers' money, at most", usd(card.readers.remaining_usd)); } }       // SPEC_AUTO_PATCH_READERS: the server's words, as text       // SPEC_FOREMAN_STEPS D3: the draft in plain blocks, to compare with what you asked for
     LABELS.forEach(function (kv) {
       var v = card[kv[0]];
       if (v === undefined || v === null || v === "") { return; }
-      fact(c, kv[1], USD_KEYS[kv[0]] ? usd(v) : v);
+      fact(tech, kv[1], USD_KEYS[kv[0]] ? usd(v) : v);
     });
-    if (card.source) { fact(c, "Started from", "the foreman's proposal" + (card.source.edited ? ", edited by you" : ", as written")); }
+    if (card.source) { fact(tech, "Started from", "the foreman's proposal" + (card.source.edited ? ", edited by you" : ", as written")); }
     if (card.issue_title) { fact(c, "Issue title", card.issue_title); }
-    if (card.folder_sha) { fact(c, "Folder sha", String(card.folder_sha).slice(0, 12)); }
-    if (card.draft_sha) { fact(c, "Draft sha", String(card.draft_sha).slice(0, 12)); }
-    if (card.writable) { fact(c, "Files it may touch (written by a model)", card.writable.join(", ")); }
-    (card.validations || []).forEach(function (v) { fact(c, "Check " + v.id + " (written by a model)", (v.must_pass || []).join(", ") || "no test name"); });
+    if (card.folder_sha) { fact(tech, "Folder sha", String(card.folder_sha).slice(0, 12)); }
+    if (card.draft_sha) { fact(tech, "Draft sha", String(card.draft_sha).slice(0, 12)); }
+    if (card.writable) { fact(tech, "Files it may touch (written by a model)", card.writable.join(", ")); }
+    (card.validations || []).forEach(function (v) { fact(tech, "Check " + v.id + " (written by a model)", (v.must_pass || []).join(", ") || "no test name"); });
     if (card.changed_tests_n) { say(c, "mesin", "machine flag", "This draft changes existing tests: " + card.changed_tests.join(", ") + (card.changed_tests_n > card.changed_tests.length ? " and " + (card.changed_tests_n - card.changed_tests.length) + " more" : ""), "say warn"); }
     if (card.summary_note) { say(c, "mesin", "machine flag", "The plan summary is not available for this draft; its content can be read in the terminal (DRAFT_REVIEW.md).", "say warn"); }
     if (card.plan) {
@@ -373,15 +381,16 @@
       say(sum, "model", "writer's summary (written by a model)", card.summary, "say");
       c.appendChild(sum);
     }
-    (card.issues || []).forEach(function (i) { fact(c, "Issue " + i.n, i.title + (i.warning ? " (no example of new behaviour)" : "")); });
+    (card.issues || []).forEach(function (i) { fact(tech, "Issue " + i.n, i.title + (i.warning ? " (no example of new behaviour)" : "")); });
     if (applies) {
-      (card.files || []).forEach(function (f) { fact(c, "File", f.path + ((f.marks || []).length ? " (machine flag: " + f.marks.join("; ") + ")" : "")); });
+      (card.files || []).forEach(function (f) { fact(tech, "File", f.path + ((f.marks || []).length ? " (machine flag: " + f.marks.join("; ") + ")" : "")); });
       if (card.detached_note) { say(c, "mesin", "machine flag", card.detached_note, "say warn"); }
       if (card.note) { c.appendChild(el("p", "note", card.note)); }
       if (card.declaration) { c.appendChild(el("p", "note", card.declaration + ".")); }
     }
     if (card.message) { c.appendChild(el("p", "msg human", card.message)); }
     if (card.issue_text) { c.appendChild(el("p", "msg", card.issue_text)); }
+    if (tech.children.length) { var td = el("details", "more"); td.appendChild(el("summary", null, "Technical details")); td.appendChild(tech); c.appendChild(td); }
     c.appendChild(el("p", "note", "Cost exposure counted: " + usd(prep.exposure_usd) + ". Nothing runs before Confirm."));
     var row = el("div", "actions");
     var ok = el("button", "go", "Confirm");
@@ -469,8 +478,8 @@
         fromProposal = null;                            // the source belongs to the one form it filled: a later form is the person's own
         if (mode === "manager") {
           if (body.action === "manager_new") { mgr.expect = 12; mgr.want = r.job || null; mgr.newTopic = false; loadManager(); }
-          else if (body.action === "issue_new" && r.job) { var keepCard = pending; pending = null; setMode("issue"); pending = keepCard; loadIssues(); showIssue(r.job, true); }       // the writer is working on it: go and watch it; the Started card stays on screen (setMode would drop it)
-          if (body.action === "issue_start" || body.action === "job_approve" || body.action === "patch_read_run" || body.action === "code_apply") { dropInstall(); mgr.seq++; loadManager(); }          // the step moved on: read the steps again (the next card comes by itself)
+          else if (body.action === "issue_new" && r.job) { fastReload(); }                    // F48: stay in the chat: the writer's steps come under the conversation       // the writer is working on it: go and watch it; the Started card stays on screen (setMode would drop it)
+          if (body.action === "issue_start" || body.action === "job_approve" || body.action === "patch_read_run" || body.action === "code_apply" || body.action === "issue_reply") { dropInstall(); fastReload(); }          // the step moved on: read the steps again (the next card comes by itself)
           return;                                         // research and PRD: the Started card says where it went
         }
         if (mode === "research") { loadResearch(); if (r.job) { showResearch(r.job); } return; }
@@ -1767,6 +1776,17 @@
       });
     }).catch(function () { if (mode === "manager" && my === mgr.seq) { clear(stream); stream.appendChild(el("p", "muted", "Cannot read the foreman session.")); } });
   }
+  function proposalBody(e) {                            // F48: the one body a proposal's Prepare sends (a button, or by itself for the newest proposal); null when the page may not prepare it
+    var p = e.propose, body;
+    if (!p) { return null; }
+    if (p.route === "issue" && p.repo) { body = { action: "issue_new", repo: p.repo, message: p.text }; }
+    else if (p.route === "prd" && p.repo) { body = { action: "prd_new", repo: p.repo, message: p.text }; }
+    else if (p.route === "research") { body = { action: "research_new", message: p.text }; }
+    else { return null; }
+    body.source_job = mgr.job;
+    body.source_turn = String(e.n);
+    return body;
+  }
   function proposalBox(e) {
     var p = e.propose;
     var b = el("div", "proposal");
@@ -1787,7 +1807,7 @@
       var igo = el("button", "go", "Prepare");
       igo.type = "button";
       igo.disabled = !p.repo;
-      igo.addEventListener("click", function () { prepare({ action: "issue_new", repo: p.repo, message: p.text, source_job: mgr.job, source_turn: String(e.n) }); });
+      igo.addEventListener("click", function () { var pb = proposalBody(e); if (pb) { prepare(pb); } });
       var fill = el("button", null, "Edit first");
       fill.type = "button";
       fill.addEventListener("click", function () {
@@ -1810,12 +1830,7 @@
     var go = el("button", "go", "Prepare");
     go.type = "button";
     go.disabled = !ready;
-    go.addEventListener("click", function () {
-      var body = p.route === "prd" ? { action: "prd_new", repo: p.repo, message: p.text } : { action: "research_new", message: p.text };
-      body.source_job = mgr.job;
-      body.source_turn = String(e.n);
-      prepare(body);
-    });
+    go.addEventListener("click", function () { var pb = proposalBody(e); if (pb) { prepare(pb); } });
     var edit = el("button", null, "Edit first");
     edit.type = "button";
     edit.addEventListener("click", function () {
@@ -1831,7 +1846,8 @@
     b.appendChild(row);
     return b;
   }
-  var stepSeen = {};                                      // job|act|state already shown as a card by itself: once per state, never again by itself (each prepare is an audit line)
+  var stepSeen = {};
+  var proposalSeen = {};                                  // session:turn already shown as a card by itself (each prepare is an audit line): once, never again by itself                                      // job|act|state already shown as a card by itself: once per state, never again by itself (each prepare is an audit line)
   var stepStates = {};                                    // job -> the state last seen, for the banner
   var STEP_BODY = { issue_start: function (st) { return { action: "issue_start", job: st.job }; }, patch_read_run: function (st) { return { action: "patch_read_run", job: st.job }; },
                     job_approve: function (st) { return st.sha12 ? { action: "job_approve", job: st.job, sha: st.sha12 } : null; } };
@@ -1839,6 +1855,11 @@
   function showStepCard(st) { var f = STEP_BODY[st.act]; var body = f ? f(st) : null; if (body) { stepSeen[stepKey(st)] = true; prepare(body); } }
   var installNode = null, installJob = null, installState = null, installTok = 0, installWanted = null;     // F47 phase E: the one install card drawn under a step; kept across redraws of the view
   function dropInstall() { installNode = null; installJob = null; installState = null; installTok++; }
+  function fastReload() {                                // after a confirm: read the steps now and again a few times while the new job gets going (a poll is 30 s)
+    mgr.seq++;
+    loadManager();
+    [3000, 9000, 20000].forEach(function (ms) { setTimeout(function () { if (mode === "manager" && !(pending && pending.sent)) { loadManager(); } }, ms); });
+  }
   function pickInstall(items) {                         // the install step shown inline: the one the person asked for, else the first
     var inst = items.filter(function (st) { return st.act === "install"; });
     var want = inst.filter(function (st) { return st.job === installWanted; })[0];
@@ -1870,20 +1891,44 @@
     });
     return det;
   }
-  function topicStepsBox(items, banner) {                 // SPEC_FOREMAN_STEPS D1: the issue and code steps of this topic, fixed sentences from the server; a button only asks for the card of the step
+  function issueReplyBox(job) {                          // F48: the reply to the issue writer, inside the topic; it only asks for the card of `issue_reply` (a typed message), the card is confirmed as before
+    var box = el("div", "nav");
+    var ta = el("textarea", "reply");
+    ta.rows = 3;
+    ta.placeholder = "Answer or correct the writer";
+    ta.setAttribute("aria-label", "Reply to the issue writer");
+    var b = el("button", null, "Prepare reply");
+    b.type = "button";
+    b.disabled = true;
+    ta.addEventListener("input", function () { b.disabled = ta.value.trim().length === 0; });
+    b.addEventListener("click", function () { if (!b.disabled) { prepare({ action: "issue_reply", job: job, message: ta.value }); } });
+    box.appendChild(ta);
+    box.appendChild(b);
+    return box;
+  }
+  function topicStepsBox(items, banner) {                 // SPEC_FOREMAN_STEPS D1 and F48: the issue and code steps of this topic as plain summaries (a title, one sentence, what the writer said); the codes and the cost are in a fold
     var box = el("div", "nextsteps");
     box.appendChild(el("h3", null, "Steps of this topic"));
     if (banner) { box.appendChild(el("p", "note banner", banner)); }
     var instJob = pickInstall(items);
     items.forEach(function (st) {
       var row = el("div", "step");
-      row.appendChild(el("p", "note", (st.kind === "code" ? "Code job" : "Issue") + " " + st.state + (typeof st.usd === "number" ? " · " + usd(st.usd) : "") + ": " + st.text));
+      row.appendChild(el("p", "step-title", st.title || (st.kind === "code" ? "Code job" : "Issue")));
+      row.appendChild(el("p", "note", st.text));
+      if (st.writer) {
+        if (st.writer.say) { say(row, "model", "the issue writer (a model) says", st.writer.say, "say"); }
+        (st.writer.questions || []).forEach(function (q) { say(row, "model", "the writer asks", q, "say"); });
+      }
       if (STEP_BODY[st.act]) { var b = el("button", null, "Show the card"); b.type = "button"; b.addEventListener("click", function () { showStepCard(st); }); row.appendChild(b); }
       else if (st.act === "install") {
         if (st.job === instJob) { row.appendChild(installBox(st)); }
         else { var ib = el("button", null, "Show the install card"); ib.type = "button"; ib.addEventListener("click", function () { installWanted = st.job; dropInstall(); renderManager(); }); row.appendChild(ib); }
       }
-      else if (st.act === "reply") { var r = el("button", null, "Open the issue to reply"); r.type = "button"; r.addEventListener("click", function () { setMode("issue"); loadIssues(); showIssue(st.job, true); }); row.appendChild(r); }
+      if (st.writer && st.writer.can_reply) { row.appendChild(issueReplyBox(st.job)); }
+      var det = el("details", "more");
+      det.appendChild(el("summary", null, "Details"));
+      det.appendChild(el("p", "small", (st.kind === "code" ? "Code job " : "Issue job ") + st.job + " · " + st.state + (typeof st.usd === "number" ? " · cost so far " + usd(st.usd) : "")));
+      row.appendChild(det);
       box.appendChild(row);
     });
     return box;
@@ -1998,7 +2043,10 @@
     if (d.can_take_turn === null || d.can_take_turn === undefined) { c.appendChild(el("p", "note", "The page cannot tell whether this session can take another turn.")); }
     if (over && !d.busy) { c.appendChild(continueCard(d)); }                          // the topic stays: one confirmation opens a new session in it, with the earlier one carried over
     stream.appendChild(c);
-    if (auto && mode === "manager" && !document.hidden && !stepSeen[stepKey(auto)] && !pending && !busy) { showStepCard(auto); }       // the card of the first waiting step, once per state, only while the tab is shown
+    if (auto && mode === "manager" && !document.hidden && !stepSeen[stepKey(auto)] && !pending && !busy) { showStepCard(auto); }
+    var lastE = (d.conversation || [])[(d.conversation || []).length - 1];       // F48: the newest proposal (and only that one, and only while it is the last thing said) gets its card by itself, once
+    var pbody = lastE && lastE.from === "manager" && !lastE.used ? proposalBody(lastE) : null;
+    if (pbody && mode === "manager" && !document.hidden && !proposalSeen[mgr.job + ":" + lastE.n] && !pending && !busy && !d.busy) { proposalSeen[mgr.job + ":" + lastE.n] = true; prepare(pbody); }       // the card of the first waiting step, once per state, only while the tab is shown
   }
   function pollManager() {                              // after a turn is sent: read the session every 2 s until the answer is in, or 2 minutes
     var answered = (mgr.data && mgr.data.conversation ? mgr.data.conversation : []).some(function (e) { return e.from === "manager" && e.n >= mgr.before; });       // a turn adds two entries, or three after a summary: wait for the foreman's own

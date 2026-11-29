@@ -46,7 +46,7 @@ def test_the_confirm_button_is_never_focused_or_a_default():
 
 
 def test_the_card_is_the_servers_card_shown_field_by_field_as_text():
-    assert "fact(c, kv[1]" in JS and "LABELS.forEach" in JS
+    assert "fact(tech, kv[1]" in JS and "LABELS.forEach" in JS
     assert "document.createTextNode(String(value))" in JS
     assert "Object.keys(card)" not in JS and "for (var" not in JS.split("function renderCard")[1].split("function prepare")[0]
 
@@ -72,7 +72,7 @@ def test_a_reply_or_discard_is_prepared_from_a_button_not_from_the_card():
     for a in ("issue_reply", "issue_start", "issue_abandon", "issue_new"):
         assert f'action: "{a}"' in JS
     assert 'action: "prd_new"' in JS                                # the PRD chip prepares prd_new from the composer, with the repo and the message only
-    assert JS.count("action:") == 24                                # (P3: + manager_new twice, the proposal buttons; F44: + the issue proposal's Prepare; F47-C2: the new topic and the continue cards instead of the two session buttons; F47-D: the three step bodies) (SPEC_CHAT_T4B: + the queue card's one prepare, `action: t4b.action`) the reply is prepared from a button and from the composer; research_new and prd_new from the composer; prd_approve from the plan card
+    assert JS.count("action:") == 25                                # (P3: + manager_new twice, the proposal buttons; F44: + the issue proposal's Prepare; F47-C2: the new topic and the continue cards instead of the two session buttons; F47-D: the three step bodies) (SPEC_CHAT_T4B: + the queue card's one prepare, `action: t4b.action`) the reply is prepared from a button and from the composer; research_new and prd_new from the composer; prd_approve from the plan card
 
 
 def test_the_one_viewer_link_is_still_the_only_link_and_the_handoff_goes_through_its_guard():
@@ -266,12 +266,15 @@ def test_the_decisions_chip_is_on_and_the_only_approve_in_the_page_is_the_plan_b
     blk = 'if (r.allowed.indexOf("approve") !== -1) {' + js.split('if (r.allowed.indexOf("approve") !== -1) {')[1].split('if (r.allowed.indexOf("reject")')[0]
     assert blk.count("prepare(") == 1 and 'prepare({ action: "job_approve", job: r.id, sha: r.sha12 })' in blk and "reason" not in blk and blk.count("Approve draft") == 1
     js = js.replace(blk, "")
+    plain = "var PLAIN = {" + js.split("var PLAIN = {")[1].split("};\n")[0] + "};\n"                  # F48: the one plain sentence of each card, by action: fixed text, no field of the card
+    assert re.findall(r'(\w+): "', plain) == ["manager_new", "issue_new", "issue_start", "job_approve", "queue_step", "draft_approve", "patch_read_run", "code_apply"] and "card." not in plain
+    js = js.replace(plain, "")
     # SPEC_FOREMAN_STEPS: the topic's steps ask for the cards of three existing actions (the job, and for the draft approval the sha the server gave; no reason, no amount, no queue); cut out and pinned
     sb = "var STEP_BODY = {" + js.split("var STEP_BODY = {")[1].split("function stepKey")[0]
     assert sb.count('action: "job_approve", job: st.job, sha: st.sha12') == 1 and sb.count('action: "issue_start", job: st.job') == 1 and sb.count('action: "patch_read_run", job: st.job') == 1
     assert "reason" not in sb and "usd" not in sb and "queue" not in sb and "message" not in sb and sb.count("action:") == 3
     js = js.replace(sb, "")
-    cb = 'if (body.action === "issue_start" || body.action === "job_approve" || body.action === "patch_read_run" || body.action === "code_apply") { dropInstall(); mgr.seq++; loadManager(); }'
+    cb = 'if (body.action === "issue_start" || body.action === "job_approve" || body.action === "patch_read_run" || body.action === "code_apply" || body.action === "issue_reply") { dropInstall(); fastReload(); }'
     assert js.count(cb) == 1
     js = js.replace(cb, "")
     js = js.replace('"The code agent is running (5 to 17 minutes). Nothing is applied. When it finishes, the job shows in Decisions with an Open install card button."', '""').replace('card.action === "job_approve"', 'card.action === ""')       # its confirm card's text and label
