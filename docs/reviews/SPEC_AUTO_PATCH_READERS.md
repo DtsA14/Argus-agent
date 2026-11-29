@@ -50,3 +50,18 @@ CLI (`scripts/argus.py`, `tests/test_cli_*`): the flag runs the reader after REV
 2. Does `rj.approve` return with the job lock released and the review package final, so the reader's lock and REVIEW_READY check cannot race?
 3. Which daily-cap scans read `job_approve` lines and must add `C` (chat_t4b.py:451-476, chat.py:490)?
 4. What else reads `reads_today` or the readers' ledger and could double count?
+
+---
+
+# Rev 1 (2026-11-29): after the Opus review (NO-GO on Rev 0, eight findings accepted; the design stands)
+
+1. **Cap semantics (High).** `patch_read_run.run` treats `cap_usd` as the TOTAL cap against the job's readings ledger. So the argv carries `--then-read-cap-usd <read_cap()>` (the total, as the manual card's `--cap-usd`); the card shows and the exposure counts `remaining = read_cap - billed` (`readers.remaining_usd`); `auto` is false when `remaining <= 1e-9`.
+2. **Key (High).** The approve child has one `--key-file` (`key_file(False)`); the readers' key is `READER_KEY_ENV or KEY_ENV`. `auto` only when both are the same path (else `auto: false`, reason "the readers have their own key"). No second key flag.
+3. **Wrapper (Medium).** `_readers_after_approve` runs right after `rj.approve` returns (a refusal or BLOCKED raise and never reach it), only when the job reopened from disk is REVIEW_READY; it catches `Exception` and `KeyboardInterrupt`; it prints one stderr line, `readers: <final> (billed $x)` or `readers: not run (<exception class>)`, never starting with `refused:` (the service shows the last `refused:` line as the run's reason); `rj.status` follows as before and the exit code stays the approve's. BLOCKED is not an end state `rj.approve` returns.
+4. **Steps (Medium).** `Spawner.spawn(..., readers_auto=True)` keeps the flag on the run record (`Spawner.readers_running(job)`); AGENT_RUNNING while that child runs: "The agent is writing the code. The two patch readers follow by themselves."; REVIEW_READY while it runs: "The two patch readers are reading the patch (about 1.5 minutes)." with no card; not running: the old sentences; REVIEW_READY whose readings are final (decided by the install card's own `final_readings`, for at most 3 jobs per list, any trouble keeps the plain sentence): "The readers have read the patch: open it in Decisions, then apply it or not." with no card (E brings Apply in). After a service restart the child and its flag are gone, which is correct.
+5. **Limit (Medium).** `reads_today` also counts each confirmed `job_approve` line with `readers_auto: true` of the job in 24 hours as one reading, whether or not the readers ran; `build_job_approve` uses the same count (`auto` false when it reaches `READS_PER_DAY`).
+6. **Queue items (Low).** `draft_approve` and `queue_step` are unchanged: only the standalone `job_approve` card has a `readers` block.
+7. **Busy (Low).** The child is busy about 1.5 minutes longer; a manual `patch_read_run` from the terminal during that time fails on the readers' own lock and a chat confirm is refused as `busy`. Accepted.
+8. **Money (checked).** Only `Steps.exposure_of` changes: `job_approve` = (agent cap when outside the booking, else 0) + `readers.remaining_usd` when `auto`; the confirm line's `usd` and `Steps.audited` carry it unchanged; the handoff booking holds only the code cap, so nothing is counted twice; a manual re-run after an automatic one books `cap - billed` again (at most the unspent part is over-counted for 24 hours, safe).
+
+Restart note (Opus): a service restart kills the child (default control-group kill), so the job stays AGENT_RUNNING or the readers stop half way; a manual run continues with the second reader. The `usd` on the audit line stays counted.

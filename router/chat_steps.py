@@ -41,6 +41,10 @@ CODE_SENTENCE = {
     rj.ABANDONED: "This job was abandoned.",
     rj.BLOCKED: "This job is blocked.",
 }
+AGENT_WITH_READERS = "The agent is writing the code. The two patch readers follow by themselves."
+READERS_READING = "The two patch readers are reading the patch (about 1.5 minutes)."
+READ_DONE = "The readers have read the patch: open it in Decisions, then apply it or not."
+FINALS_MAX = 3                                      # install cards read per list (each reads the patch file): the rest keep the plain sentence
 CUT_OFF = "The start of the code job was cut off. Start it again from the terminal or abandon the issue."
 STARTING = "The issue is starting."
 UNKNOWN = "This step is in a state this page does not know."
@@ -89,6 +93,7 @@ class TopicSteps:
         a = self.a
         sessions = [x["id"] for x in a.topic_sessions(session)] or [session]
         out, listed = [], set()
+        self.finals = 0
         for issue_id in self.issue_jobs(sessions):
             try:
                 step = self._one(issue_id, listed)
@@ -126,6 +131,7 @@ class TopicSteps:
         cgot = a._read_data(code.id, ledgers=False)
         cstep = {"job": code.id, "kind": "code", "state": cstate, "usd": _usd(cgot[1]) if cgot else None, "issue": issue_id,
                  "text": CODE_SENTENCE.get(cstate, UNKNOWN), "act": ACT_CODE.get(cstate)}
+        self._readers_text(code.id, cstate, cstep)
         if cstep["act"] == "job_approve":
             sha = a._sha(code.id, cd)                                     # the draft's sha12, taken from the draft by the same reader the card uses
             if isinstance(sha, str) and len(sha) == SHA12_LEN:
@@ -133,3 +139,21 @@ class TopicSteps:
             else:
                 cstep["act"] = None
         return [cstep]
+
+    def _readers_text(self, code_id, cstate, cstep):
+        """SPEC_AUTO_PATCH_READERS 3.7: the sentence of a step while the readers follow the agent by themselves, and once they are done. The flag is the running child's own (a restart kills the
+        child and the flag with it, which is correct); the final readings are decided by the card's own rule, for at most FINALS_MAX jobs per list; any trouble keeps the plain sentence."""
+        a = self.a
+        try:
+            running = a.spawner.readers_running(code_id)
+            if cstate == rj.AGENT_RUNNING and running:
+                cstep["text"] = AGENT_WITH_READERS
+            elif cstate == rj.REVIEW_READY and running:
+                cstep["text"], cstep["act"] = READERS_READING, None
+            elif cstate == rj.REVIEW_READY and self.finals < FINALS_MAX:
+                self.finals += 1
+                card, _raw, _disk = a.apply_reply._install(code_id)
+                if a.apply_reply.final_readings(card):
+                    cstep["text"], cstep["act"] = READ_DONE, None
+        except Exception:
+            pass

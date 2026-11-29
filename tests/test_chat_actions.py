@@ -34,10 +34,17 @@ class Clock:
 
 class FakeSpawner:
     def __init__(self, state):
-        self.state, self.calls, self.busy_ids = Path(state), [], set()
+        self.state, self.calls, self.busy_ids, self.readers_ids = Path(state), [], set(), set()
 
-    def spawn(self, job_id, argv, message=None, action="", text=None):
-        self.calls.append({"job": job_id, "argv": argv, "message": message, "action": action, "text": text})
+    def spawn(self, job_id, argv, message=None, action="", text=None, readers_auto=False):
+        self.calls.append({"job": job_id, "argv": argv, "message": message, "action": action, "text": text, "readers_auto": readers_auto})
+        if readers_auto:
+            self.readers_ids.add(job_id)
+        else:
+            self.readers_ids.discard(job_id)
+
+    def readers_running(self, job_id):
+        return job_id in self.busy_ids and job_id in self.readers_ids
 
     def busy(self, job_id):
         return job_id in self.busy_ids

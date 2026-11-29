@@ -44,7 +44,7 @@ STATIC_TYPES = {"index.html": "text/html; charset=utf-8", "app.js": "text/javasc
 # The shipped files are pinned (like the viewer's sw.js): changing one means changing this line in the same change.
 STATIC_SHA256 = {
     "index.html": "9f3bbac5cd1afcd3a3833dc77642aa4a304b3e216c007ffd13b895b3d75d5894",
-    "app.js": "ff7c3e3b48f3059a76c1206ea1d8820060fe62eca53fa9d256a96958882876f6",
+    "app.js": "273eb74fb4fbd4802a82569c673daab3711d551dded3d6873329ecb5c19e3303",
     "app.css": "6ad5c885498362804fdff3841763ff361084942cd0e0e2b31e1b0adbf7f30d70",
 }
 
@@ -489,6 +489,9 @@ class Handler(BaseHTTPRequestHandler):
                 rec["sha"] = card["draft_sha"][:12]
         if action == "job_approve":                                       # SPEC_CHAT_JOB_APPROVE rev 1: the audit net of the daily cap reads usd (non-zero only for a start the cap does not book)
             rec.update(usd=a.exposure_of(card))
+            r = card.get("readers") if isinstance(card.get("readers"), dict) else {}
+            if r.get("auto") is True:                                     # SPEC_AUTO_PATCH_READERS 3.4/3.6: the readers' money is in usd above; this says why
+                rec.update(readers_auto=True, readers_cap_usd=r.get("cap_usd"))
         if action in ("prd_reply", "patch_read_run", "code_apply"):          # SPEC_CHAT_APPLY_REPLY 12 F3: the audit net of the daily cap reads usd of a reply or a reading; the reason only as a hash
             rec.update(usd=a.exposure_of(card))
             if card.get("reason"):

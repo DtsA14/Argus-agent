@@ -447,6 +447,21 @@ def test_via_ui_is_written_in_the_job_log_and_a_terminal_run_says_terminal(world
     assert len(notes) == 1 and notes[0]["actor"] == "ui" and notes[0]["sha12"] == sha[:12] and notes[0]["cap_usd"] == 0.20
 
 
+def test_an_automatic_run_after_an_approval_says_auto_in_the_job_log_and_a_plain_run_does_not(world, monkeypatch):      # SPEC_AUTO_PATCH_READERS 3.6
+    monkeypatch.delenv("CLAUDECODE", raising=False)
+    env, sha = world
+    go(env, models(reply(), reply()), via="ui", auto=True)
+    [n] = [e for e in env.job().data["log"] if e.get("what") == "patch_read_run"]
+    assert n["auto"] is True and n["via"] == "ui" and n["actor"] == "ui"
+
+
+def test_a_plain_run_writes_no_auto_key(world):
+    env, sha = world
+    go(env, models(reply(), reply()), via="ui")
+    [n] = [e for e in env.job().data["log"] if e.get("what") == "patch_read_run"]
+    assert "auto" not in n
+
+
 def test_a_run_that_stops_at_a_final_reading_writes_no_note(world):
     env, sha = world
     go(env, models(reply(), reply()))
