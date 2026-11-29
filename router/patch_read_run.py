@@ -94,16 +94,16 @@ def _one_run_at_a_time(job_id, jobs_dir):
         os.close(fd)
 
 
-def run(job_id, *, cfg, deps, jobs_dir=rj.JOBS, cap_usd=0.20, max_output=100000, first=FIRST, second=SECOND, models=None, via=None):
+def run(job_id, *, cfg, deps, jobs_dir=rj.JOBS, cap_usd=0.20, max_output=100000, first=FIRST, second=SECOND, models=None, via=None, auto=False):
     """Read the patch of the job with the pair; returns a summary dict. `models` is for tests: {name: scripted chat model}. via: where it was started ("ui": the chat);
     the job log says who ran it."""
     if via is not None and via not in rj.VIA:
         raise rj.Refused(f"via {via!r} is not one of {', '.join(rj.VIA)}; nothing was started")
     with _one_run_at_a_time(job_id, jobs_dir):
-        return _run(job_id, cfg=cfg, deps=deps, jobs_dir=jobs_dir, cap_usd=cap_usd, max_output=max_output, first=first, second=second, models=models, via=via)
+        return _run(job_id, cfg=cfg, deps=deps, jobs_dir=jobs_dir, cap_usd=cap_usd, max_output=max_output, first=first, second=second, models=models, via=via, auto=auto)
 
 
-def _run(job_id, *, cfg, deps, jobs_dir, cap_usd, max_output, first, second, models, via):
+def _run(job_id, *, cfg, deps, jobs_dir, cap_usd, max_output, first, second, models, via, auto=False):
     if not (isinstance(cap_usd, (int, float)) and 0 < cap_usd <= 2) or not (isinstance(max_output, int) and 500 <= max_output <= 100000):
         raise rj.Refused("--cap-usd is above 0 and at most 2; --max-output is 500 to 100000")
     cinfo = {}
@@ -132,7 +132,7 @@ def _run(job_id, *, cfg, deps, jobs_dir, cap_usd, max_output, first, second, mod
         with job.lock():                                      # who started this reading, in the job log: written only once the run is confirmed (`live` can still refuse or be answered N); the readings are notes written under the lock, one by one
             if job.data["state"] != rj.REVIEW_READY:
                 raise rj.Refused(f"job {job_id} is {job.data['state']}: only a REVIEW_READY job's patch is read; nothing was read")
-            job.note(deps, "patch_read_run", sha12=sha[:12], cap_usd=cap_usd, actor=rj.actor(via), **({"via": via} if via else {}))
+            job.note(deps, "patch_read_run", sha12=sha[:12], cap_usd=cap_usd, actor=rj.actor(via), **({"via": via} if via else {}), **({"auto": True} if auto else {}))
         log = EventLog(job.dir / LEDGER)
         log.emit("patch_context", sha12=sha[:12], **cinfo)            # SPEC_READER_CONTEXT: what the readers were shown beside the diff (a failure shows as `failed`)
         verdicts = []

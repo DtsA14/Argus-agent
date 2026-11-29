@@ -15,6 +15,14 @@ from router import job as rj  # noqa: E402
 
 svc = t4.svc
 J1, TEXT, QID = t4.J1, t4.TEXT, t4.QID
+
+
+@pytest.fixture(autouse=True)
+def _readers_do_not_follow(request):                      # these tests are about the approval itself: SPEC_AUTO_PATCH_READERS has its own file (tests/test_chat_readers.py)
+    if "svc" in request.fixturenames:
+        svc = request.getfixturevalue("svc")
+        svc.actions.environ = {**svc.actions.environ, ca.READER_KEY_ENV: "/keys/other-reader.key"}
+    yield
 GOLDEN_CARD = {"action": "draft_approve", "agent_cap_usd": 0.5, "agent_max_usd_config": 0.5, "attempt_usd": 0.018, "changed_tests": [], "changed_tests_n": 0,
                "draft_run": "d1-run", "flags": ["budget profile: default"], "item": 1, "job": J1,
                "item_text": "One\n\nA discount larger than the sum gives 0.\n\nNothing else changes: x\n\nTests: y\n\nEnvironment: pyenv",

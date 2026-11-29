@@ -23,6 +23,9 @@ AUDIT_NET_BYTES = 1 << 20
 ACTIONS = ("queue_step", "draft_approve", "job_approve")
 
 
+from router.chat_apply import READS_PER_DAY  # noqa: E402
+
+
 class Steps:
     """The two actions for one Actions (router.chat_actions): `a` gives the cards, the jobs and queues directories, the clock, the spawner, the config and the audit."""
 
@@ -286,7 +289,37 @@ class Steps:
                          "Nothing is applied, pushed, merged or deployed",
                 **df["extra"]}
         card["change_view"] = self.change_view(df["draft"], df["extra"])         # SPEC_FOREMAN_STEPS D3: the draft in three plain blocks, for this card only (the queue card is unchanged)
-        return card, {"job": job_id, "sha": df["seen"]}
+        card["readers"] = readers = self.readers_plan(job_id)                      # SPEC_AUTO_PATCH_READERS 3.3: what runs by itself after the agent, and its money
+        return card, {"job": job_id, "sha": df["seen"], "readers_cap": readers["cap_usd"] if readers["auto"] else None}
+
+    def readers_plan(self, job_id):
+        """SPEC_AUTO_PATCH_READERS 3.3: whether the two patch readers will follow the agent by themselves, with the TOTAL cap the manual card would pass (`read_cap()`) and the money they can
+        still spend (`remaining_usd` = cap minus what the job's readings ledger billed). `auto` is false, with a fixed reason, when there is no reader key or it is not the approve's own key
+        (the child has one `--key-file`), when the ledger cannot be read or the cap is spent, or when the job's readings of the last 24 hours reached the limit (an automatic run counts one)."""
+        ar = self.a.apply_reply
+        out = {"auto": False, "cap_usd": None, "remaining_usd": 0.0, "reason": None}
+        try:
+            cap = ar.read_cap()
+            rk, ck = ar.reader_key(), self.a.key_file(False)
+            if not rk:
+                out["reason"] = "the readers have no key"
+            elif str(rk) != str(ck):
+                out["reason"] = "the readers have their own key, so they cannot run inside the approval"
+            elif ar.reads_today(job_id, self.a.clock()) >= READS_PER_DAY:
+                out["reason"] = "the readers were already run twice for this job in the last 24 hours"
+            else:
+                billed, complete = ar._billed(job_id)
+                if not complete:
+                    out["reason"] = "the readings' ledger is not complete"
+                elif cap - billed <= 1e-9:
+                    out["reason"] = "the cap of this job's patch readings is spent"
+                else:
+                    out.update(auto=True, cap_usd=cap, remaining_usd=round(cap - billed, 6))
+        except Exception:                                        # a card that cannot say it will run them says they will not
+            out.update(auto=False, cap_usd=None, remaining_usd=0.0, reason="the readers' cap cannot be computed")
+        out["note"] = ("after the agent finishes with a valid review package the two patch readers run by themselves (they only read; applying stays yours)" if out["auto"]
+                       else "the patch readers do not run by themselves: " + (out["reason"] or "") + "; run them from the install card")
+        return out
 
     CHANGE_FILES_MAX, FOR_HUMAN_CHARS = 50, 600
 
@@ -320,7 +353,9 @@ class Steps:
         key = a.key_file(False)
         base = [sys.executable, str(ARGUS), "--jobs-dir", str(a.jobs_dir), "--queues-dir", str(a.cards.queues_dir)]
         tail = ["approve", rp["job"], "--sha", rp["sha"], "--via", "ui", "--key-file", str(key), "--yes"]
-        a.spawner.spawn(rp["job"], a.with_config(base + tail), None, action="job_approve")
+        if rp.get("readers_cap"):                              # SPEC_AUTO_PATCH_READERS: only the cap the card showed, never a client's
+            tail += ["--then-read-cap-usd", repr(float(rp["readers_cap"]))]
+        a.spawner.spawn(rp["job"], a.with_config(base + tail), None, action="job_approve", readers_auto=bool(rp.get("readers_cap")))
         return {"job": rp["job"], "started": True}
 
     SUMMARY_MAX = 1_000_000
@@ -474,8 +509,10 @@ class Steps:
     def exposure_of(self, card):
         if card["action"] == "queue_step" and card.get("outside_window"):
             return float(card["job_cap_usd"])
-        if card["action"] == "job_approve" and card.get("outside_window"):
-            return float(card["agent_cap_usd"])
+        if card["action"] == "job_approve":
+            agent = float(card["agent_cap_usd"]) if card.get("outside_window") else 0.0
+            r = card.get("readers") if isinstance(card.get("readers"), dict) else {}
+            return agent + (float(r.get("remaining_usd") or 0.0) if r.get("auto") is True else 0.0)      # SPEC_AUTO_PATCH_READERS 3.4: the readers' money counts whatever the booking says
         return 0.0
 
     def audited(self, now):

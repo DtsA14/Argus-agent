@@ -176,6 +176,8 @@ class ApplyReply:
             try:
                 if r.get("action") == "patch_read_run" and r.get("attempt") == "confirm" and r.get("job") == job_id and parse_time(r["at"]) >= now - DAY:
                     n += 1
+                elif r.get("action") == "job_approve" and r.get("attempt") == "confirm" and r.get("readers_auto") is True and r.get("job") == job_id and parse_time(r["at"]) >= now - DAY:
+                    n += 1                                     # SPEC_AUTO_PATCH_READERS 3.5: an approval that started the readers by itself counts as one reading, whether or not they ran
             except (KeyError, TypeError, ValueError, AttributeError):
                 continue
         return n

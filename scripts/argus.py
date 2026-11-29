@@ -136,6 +136,8 @@ def main(argv=None, deps=None):
     a.add_argument("--web", action="store_true", help="grant the agent ReadDocs (documentation pages from the hosts in "
                    "config web.hosts); refused for an environment off web.environments")
     a.add_argument("--via", choices=rj.VIA, help="where the approval was decided (SPEC_CHAT_T4B 6: recorded as the actor)")
+    a.add_argument("--then-read-cap-usd", type=float, help="SPEC_AUTO_PATCH_READERS: after the agent, when the job is REVIEW_READY, run the two patch readers in this same process (the TOTAL cap "
+                   "of the job's patch readings, as `patch-read-run --cap-usd`); only with --via ui, --key-file and --yes")
     jg = sub.add_parser("judge", help="advice on a finished code job: PASS or BLOCK from another model; the job is not "
                         "changed (docs/reviews/SPEC_JUDGE.md)")
     jg.add_argument("job")
@@ -385,6 +387,11 @@ def main(argv=None, deps=None):
                                 "keys of more than one provider, repeat it as --key-file PROVIDER=PATH")
             p.add_argument("--yes", action="store_true", help="only with --key-file: the run was approved in chat")
     o = ap.parse_args(argv)
+    if o.cmd == "approve" and o.then_read_cap_usd is not None:           # SPEC_AUTO_PATCH_READERS 3.1: refused before anything runs
+        c = o.then_read_cap_usd
+        if o.via != "ui" or not o.yes or not o.key_file or not (0 < c <= 2):
+            print("refused: --then-read-cap-usd needs --via ui, --key-file, --yes and a cap above 0 and at most 2; nothing was started", file=sys.stderr)
+            return 2
     deps = deps or rj.Deps()
     if o.cmd == "control":
         from router import control as rc
@@ -752,6 +759,8 @@ def main(argv=None, deps=None):
             job, _ = rj.approve(o.job, sha=o.sha, cfg=cfg, deps=deps, sandbox_cfg=cfg["sandbox"], max_usd=o.max_usd,
                                 max_iterations=o.max_iterations, reference_patch=o.reference_patch, jobs_dir=o.jobs_dir,
                                 web=o.web, via=o.via)
+            if o.then_read_cap_usd is not None:
+                _readers_after_approve(o, cfg, deps)
         elif o.cmd == "retry":
             job, _ = rj.retry(o.job, cfg=cfg, deps=deps, sandbox_cfg=cfg["sandbox"], max_usd=o.max_usd,
                               jobs_dir=o.jobs_dir, not_a_conflict=o.not_a_conflict)
@@ -775,6 +784,20 @@ def main(argv=None, deps=None):
     from router.research import REPORT_READY              # a resumed research job
     return 0 if job.data["state"] in (rj.AWAITING_APPROVAL, rj.REVIEW_READY, rj.AWAITING_RESEARCH_REVIEW,
                                       REPORT_READY) else 1
+
+
+def _readers_after_approve(o, cfg, deps):
+    """SPEC_AUTO_PATCH_READERS 3.1/3.2: only when the job on disk is REVIEW_READY (a valid review package) after an approve that returned; nothing here raises, changes the job's state or the
+    exit code of the approve, and the line it prints never starts with `refused:` (the service shows the last such line as the run's reason)."""
+    try:
+        if rj.open_job(o.job, o.jobs_dir).data.get("state") != rj.REVIEW_READY:
+            print("readers: not run (the job is not REVIEW_READY)", file=sys.stderr)
+            return
+        from router import patch_read_run
+        summary = patch_read_run.run(o.job, cfg=cfg, deps=deps, jobs_dir=o.jobs_dir, cap_usd=o.then_read_cap_usd, via="ui", auto=True)
+        print(f"readers: {summary.get('final') or 'no final reading'} (billed ${float(summary.get('billed_usd') or 0):.4f})", file=sys.stderr)
+    except (Exception, KeyboardInterrupt) as e:        # the approve stands whatever the readers do
+        print(f"readers: not run ({type(e).__name__})", file=sys.stderr)
 
 
 if __name__ == "__main__":

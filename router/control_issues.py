@@ -86,6 +86,12 @@ class Spawner:
         self.reap()
         return job_id in self.runs
 
+    def readers_running(self, job_id):
+        """Whether the run in progress for this job is an approval that started the two patch readers by itself (SPEC_AUTO_PATCH_READERS 3.7)."""
+        self.reap()
+        run = self.runs.get(job_id)
+        return bool(run and run.get("readers_auto"))
+
     def outcome(self, job_id):
         self.reap()
         return None if job_id in self.runs else self.ended.get(job_id)
@@ -99,7 +105,7 @@ class Spawner:
             f.write(text)
         return p
 
-    def spawn(self, job_id, argv, message=None, action="", text=None):
+    def spawn(self, job_id, argv, message=None, action="", text=None, readers_auto=False):
         logs = self.state / "runs"
         logs.mkdir(parents=True, exist_ok=True)
         path = logs / f"{job_id}-{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}.log"
@@ -110,7 +116,7 @@ class Spawner:
         finally:
             log.close()
         self.ended.pop(job_id, None)
-        self.runs[job_id] = {"popen": p, "message": message, "log": path, "action": action, "text": text}
+        self.runs[job_id] = {"popen": p, "message": message, "log": path, "action": action, "text": text, "readers_auto": readers_auto}
 
 
 def last_line(path):

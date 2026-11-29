@@ -276,3 +276,9 @@ def test_the_step_code_builds_no_body_of_its_own_and_reads_nothing_it_derives():
     box = JS.split("var stepSeen")[1].split("function nextStepsBox")[0]
     assert "innerHTML" not in box and "/api/confirm" not in box and "token" not in box and box.count("prepare(") == 1
     assert "sha12" in box and "usd" not in box.split("function topicStepsBox")[0]
+
+
+def test_the_card_shows_the_readers_line_and_money_as_facts_from_the_server_and_builds_no_text_of_its_own():       # F47-D2
+    line = [ln for ln in JS.splitlines() if "card.readers" in ln]
+    assert len(line) == 1 and 'fact(c, "Then, by itself", String(card.readers.note))' in line[0] and "card.readers.auto === true" in line[0] and "usd(card.readers.remaining_usd)" in line[0]
+    assert "innerHTML" not in line[0] and "readers.reason" not in line[0]

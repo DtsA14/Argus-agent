@@ -43,7 +43,7 @@ class Spawned:
     def message_file(self, text):
         return self.real.message_file(text)
 
-    def spawn(self, job_id, argv, message=None, action="", text=None):
+    def spawn(self, job_id, argv, message=None, action="", text=None, readers_auto=False):
         self.calls.append((job_id, argv, message))
         self.texts = getattr(self, "texts", []) + [(action, text)]
 

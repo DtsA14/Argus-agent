@@ -336,7 +336,8 @@
     var c = el("article", "card");
     c.appendChild(el("h2", null, card.title));
     (card.flags || []).forEach(function (f) { say(c, "mesin", "machine flag", f, "say warn"); });      // the machine's marks come first, above every green line (T3 light)
-    if (card.change_view) { changeView(c, card.change_view); }       // SPEC_FOREMAN_STEPS D3: the draft in plain blocks, to compare with what you asked for
+    if (card.change_view) { changeView(c, card.change_view); }
+    if (card.readers) { fact(c, "Then, by itself", String(card.readers.note)); if (card.readers.auto === true) { fact(c, "Readers' money, at most", usd(card.readers.remaining_usd)); } }       // SPEC_AUTO_PATCH_READERS: the server's words, as text       // SPEC_FOREMAN_STEPS D3: the draft in plain blocks, to compare with what you asked for
     LABELS.forEach(function (kv) {
       var v = card[kv[0]];
       if (v === undefined || v === null || v === "") { return; }
