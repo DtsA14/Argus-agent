@@ -416,3 +416,15 @@ def test_set_mode_shows_one_page_and_hides_the_stream_for_topics_and_jobs():
     assert 'stream.hidden = m === "topics" || m === "jobs";' in sm and 'getElementById("topics-page").hidden = m !== "topics";' in sm and 'getElementById("jobs-page").hidden = m !== "jobs";' in sm
     assert 'else if (m === "topics") { drawTopics(); loadTopics(); }' in sm and 'else if (m === "jobs") { load(); }' in sm
     assert "function closePanel() { }" in JS and "panel.classList" not in JS and "scrim" not in JS
+
+
+# ---- F55: an element with the hidden attribute is hidden whatever display a class gave it -----------------------------------------------------
+
+CSS_TEXT = (Path(__file__).resolve().parent.parent / "router" / "chat_static" / "app.css").read_text()
+
+
+def test_the_hidden_attribute_always_wins_over_a_class_display():            # the proposal editor's box (class nav, display flex) was shown although it was hidden
+    assert "[hidden]{display:none !important}" in CSS_TEXT
+    assert re.search(r"\.nav\{display:flex", CSS_TEXT)                      # the class that made it visible is still there: the rule above is what keeps the hidden ones hidden
+    box = JS.split("function proposalEditor")[1].split("function proposalBox")[0]
+    assert "box.hidden = true;" in box
