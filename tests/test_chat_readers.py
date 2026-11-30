@@ -257,3 +257,103 @@ def test_an_install_card_that_cannot_be_read_keeps_the_plain_sentence(ssvc, monk
         raise RuntimeError("x")
     monkeypatch.setattr(cap.ApplyReply, "_install", boom)
     assert step_of(ssvc)["text"] == cs.CODE_SENTENCE["REVIEW_READY"]
+
+
+# ---- F57: a reading run in which no model call succeeded does not use up the day's reads ---------------------------------------------------------------
+
+def ledger_runs(svc, runs, ts0=None):
+    """A readings ledger of runs: each run is a list of llm_call statuses; one patch_context starts it. ts0: the time of the first run (default: a minute before the service's clock)."""
+    ts = (t.NOW - 60) if ts0 is None else ts0
+    lines = []
+    for statuses in runs:
+        lines.append(json.dumps({"event": "patch_context", "ts": ts}))
+        for st_ in statuses:
+            lines.append(json.dumps({"event": "llm_call", "ts": ts + 1, "status": st_}))
+        ts += 120
+    (svc.jobs / J1 / "patch_read_ledger.jsonl").write_text("\n".join(lines) + "\n")
+
+
+def attempts(svc, n, action="patch_read_run"):
+    for _ in range(n):
+        audit_line(svc, action=action)
+
+
+def test_two_failed_runs_leave_the_reads_of_the_day_untouched(svc):                       # the real case: 404 "No endpoints found that satisfy the max price", twice
+    ja.standalone(svc)
+    attempts(svc, 2)
+    ledger_runs(svc, [["error"], ["error"]])
+    assert svc.actions.apply_reply.reads_today(J1, t.NOW) == 0
+
+
+def test_a_run_with_one_good_call_counts_even_when_the_other_call_failed(svc):
+    ja.standalone(svc)
+    attempts(svc, 2)
+    ledger_runs(svc, [["ok", "error"], ["error"]])
+    assert svc.actions.apply_reply.reads_today(J1, t.NOW) == 1
+
+
+def test_good_runs_count_as_before(svc):
+    ja.standalone(svc)
+    attempts(svc, 2)
+    ledger_runs(svc, [["ok", "ok"], ["ok", "ok"]])
+    assert svc.actions.apply_reply.reads_today(J1, t.NOW) == 2
+
+
+def test_a_failed_run_older_than_a_day_is_not_taken_off(svc):
+    ja.standalone(svc)
+    attempts(svc, 1)
+    ledger_runs(svc, [["error"]], ts0=t.NOW - 25 * 3600)
+    assert svc.actions.apply_reply.reads_today(J1, t.NOW) == 1
+
+
+def test_a_run_that_produced_no_model_call_at_all_counts_as_failed(svc):
+    ja.standalone(svc)
+    attempts(svc, 1)
+    ledger_runs(svc, [[]])
+    assert svc.actions.apply_reply.reads_today(J1, t.NOW) == 0
+
+
+def test_the_count_never_goes_below_zero(svc):
+    ja.standalone(svc)
+    ledger_runs(svc, [["error"], ["error"], ["error"]])                                     # no audit lines (runs from the terminal): the audit says 0
+    assert svc.actions.apply_reply.reads_today(J1, t.NOW) == 0
+
+
+@pytest.mark.parametrize("content", [None, "{not json\n", "[1,2]\nnull\n"])
+def test_a_ledger_that_is_missing_or_hostile_takes_nothing_off(svc, content):
+    ja.standalone(svc)
+    attempts(svc, 2)
+    p = svc.jobs / J1 / "patch_read_ledger.jsonl"
+    if content is not None:
+        p.write_text(content)
+    assert svc.actions.apply_reply.reads_today(J1, t.NOW) == 2
+
+
+def test_a_ledger_that_is_a_link_takes_nothing_off(svc, tmp_path):
+    import os
+    ja.standalone(svc)
+    attempts(svc, 2)
+    other = tmp_path / "elsewhere.jsonl"
+    other.write_text(json.dumps({"event": "patch_context", "ts": t.NOW - 60}) + "\n")
+    os.symlink(other, svc.jobs / J1 / "patch_read_ledger.jsonl")
+    assert svc.actions.apply_reply.reads_today(J1, t.NOW) == 2
+
+
+def test_after_two_failed_runs_the_readers_card_is_built_again_and_the_automatic_run_is_offered(svc, monkeypatch):
+    monkeypatch.setattr(cap.ApplyReply, "_billed", lambda self, j: (0.0, True))                 # the money side is not what is tested here
+    ja.standalone(svc)
+    attempts(svc, 2)
+    ledger_runs(svc, [["error"], ["error"]])
+    assert ja.approve(svc)[1]["card"]["readers"]["auto"] is True
+    attempts(svc, 2)
+    ledger_runs(svc, [["ok", "ok"], ["ok", "ok"], ["error"], ["error"]])
+    assert ja.approve(svc)[1]["card"]["readers"]["auto"] is False                             # four attempts, two failed: two good reads: the day's limit
+
+
+def test_the_hy4_flash_price_pin_is_the_endpoints_current_price_and_reaches_the_request():
+    from router import patch_trial as pt
+    from runner import load_config
+    ref, price, upstream = pt.MODELS["hy4flash"]
+    assert ref == "openrouter:tencent/hy4-flash" and price == {"input": 0.07, "output": 0.281} and upstream == ["tencent/fp8"]
+    cfg, _r = pt._prepare(load_config(), "hy4flash", 0.2, 5000, None)
+    assert cfg["prices"][ref] == {"input": 0.07, "output": 0.281} and cfg["gateway_models"][ref] == {"upstream": ["tencent/fp8"]}

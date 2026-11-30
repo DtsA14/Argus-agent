@@ -180,7 +180,38 @@ class ApplyReply:
                     n += 1                                     # SPEC_AUTO_PATCH_READERS 3.5: an approval that started the readers by itself counts as one reading, whether or not they ran
             except (KeyError, TypeError, ValueError, AttributeError):
                 continue
-        return n
+        return max(0, n - self._failed_runs(job_id, now))              # F57: a run in which no model call succeeded read nothing and does not use up the day's reads
+
+    def _failed_runs(self, job_id, now):
+        """How many readings runs of the last 24 hours produced no reading at all, from the job's own readings ledger: a run starts with a `patch_context` event and is failed when none of its model
+        calls ended `ok` (a provider error such as a refused price, a refused key, a timeout). Never raises: a ledger that cannot be read counts nothing as failed (the day's reads then stay as the audit says)."""
+        from router.patch_read_run import LEDGER
+        try:
+            sfd = os.open(self.a.jobs_dir, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                jfd = sd._open_dir(job_id, sfd)
+                try:
+                    raw = sd._read_at(jfd, LEDGER, limit=LEDGER_MAX)
+                finally:
+                    os.close(jfd)
+            finally:
+                os.close(sfd)
+            runs, cur = [], None
+            for line in raw.decode("utf-8", "replace").splitlines():
+                try:
+                    e = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(e, dict):
+                    continue
+                if e.get("event") == "patch_context":
+                    cur = {"ts": e.get("ts"), "ok": False}
+                    runs.append(cur)
+                elif e.get("event") == "llm_call" and cur is not None and e.get("status") == "ok":
+                    cur["ok"] = True
+            return sum(1 for r in runs if not r["ok"] and isinstance(r["ts"], (int, float)) and not isinstance(r["ts"], bool) and r["ts"] >= now - DAY)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            return 0
 
     def _audit_lines(self):
         try:
