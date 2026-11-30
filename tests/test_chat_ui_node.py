@@ -253,3 +253,16 @@ def test_the_start_card_shows_the_plain_sentence_the_one_cap_that_matters_and_ke
     assert "Issue title: </b>Tambah <b>opsi</b>" in h.split("Technical details")[1]                                          # the title is a technical row now
     d = out["card:draft_approve"]
     assert "<summary>The issue text (written by a model)</summary>" in d and "issue text (written by a model, from the PRD writer)" in d.split("The issue text (written by a model)")[1]
+
+
+def test_the_topics_page_draws_one_row_per_topic_with_a_label_a_time_and_the_sessions_and_a_tap_opens_the_topic():          # F53
+    out = json.loads(node(HERE / "chat_ui_smoke_topics.js", APP))
+    assert out["when"][0] == out["todayExpected"] and out["when"][1] == out["earlierExpected"] and out["when"][2:] == ["", "", ""]
+    assert out["states"] == [["Open", "ok"], ["Ended: continue", "warn"], ["State unknown", ""], ["State unknown", ""], ["State unknown", ""]]
+    assert out["beforeLoad"] == [0, True] and out["none"] == [0, False]                                              # nothing is said before the answer; an empty list says so
+    assert out["rows"][0] == 3 and out["rows"][1] is True
+    h = out["rows"][2]
+    assert "<span.jt>Tambah <b>opsi</b> yang panjang sekali dan terpotong…</span>" in h                              # the title is a text node (the fake DOM prints it raw)
+    assert "<span.state ok>Open</span><span> · 29 Nov " in h and "<span> · 3 sessions</span>" in h and "<span.state warn>Ended: continue</span><span> · today " in h
+    assert h.count("sessions") == 1                                                                                  # one session is not announced
+    assert out["opened"] == ["jT1", "jT2"]

@@ -59,7 +59,7 @@ def test_the_page_does_not_build_the_action_from_the_card():
 
 
 def test_the_issue_chip_is_on_and_the_composer_starts_hidden():
-    assert re.search(r'data-mode="issue"[^>]*>New issue<', HTML) and not re.search(r'data-mode="issue"[^>]*disabled', HTML)
+    assert 'data-mode="issue"' not in HTML and "New issue" not in HTML                                     # F53: the New issue type left the "+" menu (the foreman proposes the issue)
     assert re.search(r'<form id="issue-form" hidden[ >]', HTML)
     assert re.search(r'data-mode="research"[^>]*>Research<', HTML) and not re.search(r'data-mode="research"[^>]*disabled', HTML)   # C3
 
@@ -183,7 +183,7 @@ def test_the_report_goes_on_the_page_as_text_under_the_servers_banner_and_the_la
 
 def test_research_mode_prepares_the_question_and_nothing_else():
     assert 'prepare({ action: "research_new", message: message.value })' in JS
-    assert re.findall(r'\{ action: "research_new"[^}]*\}', JS) == ['{ action: "research_new", message: message.value }', '{ action: "research_new", message: p.text }']      # the composer, and the foreman's proposal button (P3, with its source)
+    assert re.findall(r'\{ action: "research_new"[^}]*\}', JS) == ['{ action: "research_new", message: message.value }', '{ action: "research_new", message: text }']      # the composer, and the foreman's proposal button (P3, with its source)
     assert "profile:" not in JS and "job: openResearch" not in JS
 
 
@@ -246,8 +246,7 @@ def decide_part():
 
 
 def test_the_decisions_chip_is_on_and_the_only_approve_in_the_page_is_the_plan_button():
-    assert re.search(r'data-tab="decide"[^>]*>Decisions<', HTML)             # UI-3a: the chip became a tab of the bottom bar
-    assert not re.search(r'data-tab="decide"[^>]*disabled', HTML)
+    assert re.search(r'data-tab="jobs"[^>]*>Jobs<', HTML) and 'id="decide-badge"' in HTML and 'id="menu-decide"' in HTML          # F53: the waiting badge is on Jobs, the old Decisions view is in the "..." menu
     # the addresses of the READ-ONLY plan and install cards (SPEC_KARTU_SETUJU 6), fetched with get() and nothing else   # the two more are the summary routes (SPEC_JOB_SUMMARY), read by get() in loadSummary
     assert JS.count("/api/approve/") == 5 and 'get("/api/approve/prd/" + encodeURIComponent(id))' in JS
     assert 'get("/api/approve/code/" + encodeURIComponent(id))' in JS
@@ -380,3 +379,40 @@ def test_the_empty_hint_of_a_decision_card_is_a_status_region():
 def test_the_prd_form_fills_the_repository_list_and_hides_nothing():
     assert 'else if (m === "prd") { openIssue = null; formState(); loadIssues();' in JS      # the list is filled in this mode, not only in Issue mode
     assert 'prepare({ action: "prd_new", repo: repoSel.value, message: message.value })' in JS
+
+
+# ---- F53: the bottom bar is Chat | Topics | Jobs | Cost, the two pages, no side panel ---------------------------------------------------------
+
+def test_the_bottom_bar_is_chat_topics_jobs_cost_and_the_waiting_badge_is_on_jobs():
+    tabs = re.findall(r'data-tab="(\w+)"', HTML)
+    assert tabs == ["chat", "topics", "jobs", "cost"]
+    assert re.search(r'data-tab="jobs"[^>]*>Jobs<svg.*?<span id="decide-badge" class="badge" hidden></span></button>', HTML, re.S)
+
+
+def test_the_side_panel_is_gone_and_the_job_list_and_the_topic_list_are_pages_of_the_main_column():
+    for gone in ('id="panel"', 'id="scrim"', 'id="open-panel"', 'id="close-panel"', 'id="new-request-panel"', 'id="topics-block"', "All jobs"):
+        assert gone not in HTML
+    main = HTML.split("<main>")[1]
+    topics = main.split('<section id="topics-page"')[1].split("</section>")[0]
+    jobs = main.split('<section id="jobs-page"')[1].split("</section>")[0]
+    assert 'id="new-topic"' in topics and 'id="topics"' in topics and 'id="topics-empty"' in topics and " hidden" in main.split('<section id="topics-page"')[1].split(">")[0]
+    for need in ('id="composer"', 'id="query"', 'id="filters"', 'id="threads"', 'id="skipped"', 'id="panel-cost"', 'id="viewer-link"'):
+        assert need in jobs
+
+
+def test_queue_and_the_old_decisions_view_are_in_the_more_menu_and_nothing_moves_the_money_from_there():
+    menu = HTML.split('id="more-menu"')[1].split("</div>")[0]
+    assert 'id="menu-queue"' in menu and "Queue (PRD)" in menu and 'id="menu-decide"' in menu and "Decisions (older jobs)" in menu
+    assert 'getElementById("menu-queue").addEventListener("click", function () { setMode("cards"); });' in JS and 'getElementById("menu-decide").addEventListener("click", function () { setMode("decide"); });' in JS
+
+
+def test_the_plus_menu_has_no_new_issue_but_keeps_the_foreman_prd_and_research():
+    menu = HTML.split('id="plus-menu"')[1].split("</div>")[0]
+    assert 'data-mode="manager"' in menu and 'data-mode="prd"' in menu and 'data-mode="research"' in menu and 'data-mode="issue"' not in menu
+
+
+def test_set_mode_shows_one_page_and_hides_the_stream_for_topics_and_jobs():
+    sm = JS.split("function setMode(m)")[1].split("\n  }\n")[0]
+    assert 'stream.hidden = m === "topics" || m === "jobs";' in sm and 'getElementById("topics-page").hidden = m !== "topics";' in sm and 'getElementById("jobs-page").hidden = m !== "jobs";' in sm
+    assert 'else if (m === "topics") { drawTopics(); loadTopics(); }' in sm and 'else if (m === "jobs") { load(); }' in sm
+    assert "function closePanel() { }" in JS and "panel.classList" not in JS and "scrim" not in JS

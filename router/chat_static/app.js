@@ -7,7 +7,6 @@
   var list = document.getElementById("threads");
   var summary = document.getElementById("summary");
   var skipped = document.getElementById("skipped");
-  var panel = document.getElementById("panel");
   var query = document.getElementById("query");
   var threads = [];
   var current = null;
@@ -1458,11 +1457,7 @@
     document.getElementById("more-menu").hidden = true;
     document.getElementById("more").setAttribute("aria-expanded", "false");
   }
-  function openNew() {                                // the panel's New request: the Chat tab, writing a new issue
-    closePanel();
-    setMode("issue");
-  }
-  function closePanel() { panel.classList.remove("open"); document.getElementById("scrim").hidden = true; }
+  function closePanel() { }                           // F53: no side panel any more; the calls stay, there is nothing to close
   function updateBadge() {                              // the number of jobs that wait for a decision, from the same list the Keputusan tab shows
     var b = document.getElementById("decide-badge"), n = needCount();
     b.hidden = n === 0;
@@ -1620,6 +1615,9 @@
       b.setAttribute("aria-pressed", (inChat ? t === "chat" : t === m) ? "true" : "false");
     });
     issueForm.hidden = !inChat;
+    stream.hidden = m === "topics" || m === "jobs";       // F53: Topics and Jobs are pages of their own
+    document.getElementById("topics-page").hidden = m !== "topics";
+    document.getElementById("jobs-page").hidden = m !== "jobs";
     setChrome();
     researchSeq++;
     openCard = null;
@@ -1633,6 +1631,8 @@
     else if (m === "decide") { loadDecisions(); renderDecisions(); }
     else if (m === "cards") { loadCards(); renderCards(); }
     else if (m === "cost") { capInfo = null; renderCost(); loadCap(); }
+    else if (m === "topics") { drawTopics(); loadTopics(); }
+    else if (m === "jobs") { load(); }
     else { renderOverview(); }
   }
   Array.prototype.forEach.call(document.querySelectorAll("#plus-menu button[data-mode]"), function (b) {
@@ -1677,10 +1677,8 @@
   });
   query.addEventListener("input", function () { renderList(); if (current === null) { renderOverview(); } });
   document.getElementById("composer").addEventListener("submit", function (e) { e.preventDefault(); });
-  document.getElementById("open-panel").addEventListener("click", function () { panel.classList.add("open"); document.getElementById("scrim").hidden = false; });
-  document.getElementById("close-panel").addEventListener("click", closePanel);
-  document.getElementById("scrim").addEventListener("click", closePanel);
-  document.getElementById("new-request-panel").addEventListener("click", openNew);
+  document.getElementById("menu-queue").addEventListener("click", function () { setMode("cards"); });
+  document.getElementById("menu-decide").addEventListener("click", function () { setMode("decide"); });
   document.getElementById("new-topic").addEventListener("click", openNewTopic);
   // ---- P3: the foreman (SPEC_CHAT_MANAGER_P1, P2b). A session is one confirmation; its turns are POST /api/manager/turn with the session and the message, nothing else.
   // The foreman's words and its proposals are text from a model: put on the page as text, labelled, never as a card. A proposal is not a start: its button only
@@ -1734,19 +1732,29 @@
     mgr.data = null;
     if (mode === "manager") { renderManager(); } else { setMode("manager"); }
   }
-  function drawTopics() {
-    var ul = document.getElementById("topics"), blk = document.getElementById("topics-block");
+  var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  function whenText(iso) {                               // F53: "today 16:23" or "29 Nov 16:23" from the server's own timestamp; "" when it cannot be read
+    var d = new Date(String(iso || ""));
+    if (isNaN(d.getTime())) { return ""; }
+    var hh = ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2), now = new Date();
+    if (d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate()) { return "today " + hh; }
+    return d.getDate() + " " + MONTHS[d.getMonth()] + " " + hh;
+  }
+  function drawTopics() {                                // the Topics page: one row per topic, newest first; a title is whole words (the server cuts it), the state is a label, the time says which one it is
+    var ul = document.getElementById("topics"), empty = document.getElementById("topics-empty");
     clear(ul);
-    blk.hidden = !topicsInfo;
-    ((topicsInfo && topicsInfo.topics) || []).slice(0, 12).forEach(function (t) {
+    var rows = (topicsInfo && topicsInfo.topics) || [];
+    empty.hidden = !topicsInfo || rows.length > 0;
+    rows.forEach(function (t) {
       var li = el("li"), b = el("button", "job");
       b.type = "button";
       b.appendChild(el("span", "jt", String(t.title)));
       var sub = el("span", "js"), st = topicState(t);
       sub.appendChild(el("span", "state " + st[1], st[0]));
+      var w = whenText(t.updated_at);
+      if (w) { sub.appendChild(el("span", null, " · " + w)); }
       if (typeof t.sessions === "number" && t.sessions > 1) { sub.appendChild(el("span", null, " · " + t.sessions + " sessions")); }
       b.appendChild(sub);
-      if (mode === "manager" && mgr.topic === t.id) { b.setAttribute("aria-current", "true"); }
       b.addEventListener("click", function () { openTopic(t.id); });
       li.appendChild(b);
       ul.appendChild(li);
@@ -1826,16 +1834,50 @@
       });
     });
   }
-  function proposalBody(e) {                            // F48: the one body a proposal's Prepare sends (a button, or by itself for the newest proposal); null when the page may not prepare it
+  function proposalBody(e, over) {                      // F48: the one body a proposal's Prepare sends (a button, or by itself for the newest proposal); null when the page may not prepare it. over: the repository and the text the person chose in the editor
     var p = e.propose, body;
     if (!p) { return null; }
-    if (p.route === "issue" && p.repo) { body = { action: "issue_new", repo: p.repo, message: p.text }; }
-    else if (p.route === "prd" && p.repo) { body = { action: "prd_new", repo: p.repo, message: p.text }; }
-    else if (p.route === "research") { body = { action: "research_new", message: p.text }; }
+    var repo = over && over.repo ? over.repo : p.repo, text = over && typeof over.message === "string" ? over.message : p.text;
+    if (p.route === "issue" && repo) { body = { action: "issue_new", repo: repo, message: text }; }
+    else if (p.route === "prd" && repo) { body = { action: "prd_new", repo: repo, message: text }; }
+    else if (p.route === "research") { body = { action: "research_new", message: text }; }
     else { return null; }
     body.source_job = mgr.job;
     body.source_turn = String(e.n);
     return body;
+  }
+  function proposalEditor(e) {                           // F53: "Edit first" inside the topic: the proposal's text in a box; "Prepare with my changes" asks for the same card with your text (the server sees the change)
+    var box = el("div", "nav");
+    box.hidden = true;
+    var ta = el("textarea", "reply");
+    ta.rows = 7;
+    ta.maxLength = 6000;
+    ta.value = String(e.propose.text);
+    ta.setAttribute("aria-label", "The request, to change");
+    var sel = null;
+    if ((e.propose.route === "issue" || e.propose.route === "prd") && !e.propose.repo) {           // the foreman named no repository: choose one here
+      sel = el("select", "repo-pick");
+      sel.setAttribute("aria-label", "Repository");
+      var ph = el("option", null, "Choose the repository");
+      ph.value = "";
+      sel.appendChild(ph);
+      Array.prototype.forEach.call(repoSel.options, function (o) { var op = el("option", null, o.value); op.value = o.value; sel.appendChild(op); });
+      box.appendChild(sel);
+    }
+    var go = el("button", "go", "Prepare with my changes");
+    go.type = "button";
+    var ready = function () { go.disabled = ta.value.trim().length === 0 || (sel !== null && !sel.value); };
+    ta.addEventListener("input", ready);
+    if (sel) { sel.addEventListener("change", ready); }
+    ready();
+    go.addEventListener("click", function () {
+      if (go.disabled) { return; }
+      var pb = proposalBody(e, { repo: sel ? sel.value : null, message: ta.value });
+      if (pb) { prepare(pb); }
+    });
+    box.appendChild(ta);
+    box.appendChild(go);
+    return box;
   }
   function proposalBox(e) {
     var p = e.propose;
@@ -1852,7 +1894,7 @@
     b.appendChild(el("p", "msg", p.text));
     say(b, "model", "reason (written by the model)", p.why, "say");
     if (p.route === "issue") {                          // SPEC_FOREMAN_ISSUE_PREPARE: Prepare asks for the card of issue_new, with the source; the person reads it and confirms it
-      b.appendChild(el("p", "note", "Nothing is started. Prepare shows a card; you read it and confirm it yourself. Edit first fills the New issue form so you can change the text."));
+      b.appendChild(el("p", "note", "Nothing is started. Prepare shows a card; you read it and confirm it yourself. Edit first lets you change the text here."));
       var irow = el("div", "actions");
       var igo = el("button", "go", "Prepare");
       igo.type = "button";
@@ -1860,18 +1902,12 @@
       igo.addEventListener("click", function () { var pb = proposalBody(e); if (pb) { prepare(pb); } });
       var fill = el("button", null, "Edit first");
       fill.type = "button";
-      fill.addEventListener("click", function () {
-        var job = mgr.job;
-        setMode("issue");                                // clears fromProposal; the form is then filled, and its submit carries the source
-        message.value = p.text;
-        grow();
-        var listed = Array.prototype.some.call(repoSel.options, function (o) { return o.value === p.repo; });
-        if (listed) { repoSel.value = p.repo; } else { showNote("The proposed repository " + String(p.repo) + " is not in the list: choose one."); }
-        fromProposal = { job: job, turn: e.n };
-      });
+      var ied = proposalEditor(e);
+      fill.addEventListener("click", function () { ied.hidden = !ied.hidden; });
       irow.appendChild(igo);
       irow.appendChild(fill);
       b.appendChild(irow);
+      b.appendChild(ied);
       return b;
     }
     b.appendChild(el("p", "note", "Nothing is started. Prepare shows a card; you read it and confirm it yourself."));
@@ -1883,17 +1919,12 @@
     go.addEventListener("click", function () { var pb = proposalBody(e); if (pb) { prepare(pb); } });
     var edit = el("button", null, "Edit first");
     edit.type = "button";
-    edit.addEventListener("click", function () {
-      var job = mgr.job;
-      setMode(p.route);                                // clears fromProposal; the form is then filled, and its submit carries the source
-      message.value = p.text;
-      grow();
-      if (p.route === "prd" && p.repo) { repoSel.value = p.repo; }
-      fromProposal = { job: job, turn: e.n };
-    });
+    var red = proposalEditor(e);
+    edit.addEventListener("click", function () { red.hidden = !red.hidden; });
     row.appendChild(go);
     row.appendChild(edit);
     b.appendChild(row);
+    b.appendChild(red);
     return b;
   }
   var stepSeen = {};

@@ -38,13 +38,13 @@ def test_nothing_of_a_proposal_goes_to_confirm_and_the_proposal_text_is_only_eve
     box = JS.split("function proposalBox")[1].split("var stepSeen")[0]
     assert "/api/confirm" not in box and "token" not in box and "innerHTML" not in JS
     assert box.count("var pb = proposalBody(e); if (pb) { prepare(pb); }") == 2 and box.count("prepare(") == 2                      # F48: both Prepare buttons send the one body
-    body = JS.split("function proposalBody")[1].split("function proposalBox")[0]
+    body = JS.split("function proposalBody")[1].split("function proposalEditor")[0]
     assert re.findall(r'\{ action: "(\w+)"', body) == ["issue_new", "prd_new", "research_new"]
-    assert "body.source_job = mgr.job" in body and "body.source_turn = String(e.n)" in body and 'p.route === "issue" && p.repo' in body and 'p.route === "prd" && p.repo' in body
+    assert "body.source_job = mgr.job" in body and "body.source_turn = String(e.n)" in body and 'p.route === "issue" && repo' in body and 'p.route === "prd" && repo' in body and "over.repo" in body
 
 
 def test_the_source_is_added_to_a_form_only_from_a_proposal_and_every_move_clears_it():
-    assert JS.count("fromProposal = null;") >= 2 and "fromProposal = { job: job, turn: e.n }" in JS
+    assert JS.count("fromProposal = null;") >= 2 and "fromProposal = { job: job, turn: e.n }" not in JS            # F53: nothing sets it any more (Edit first is in the topic); the clearing stays harmless
     prep = JS.split("function prepare(body)")[1].split("var ctx")[0]
     assert 'body.action === "research_new" || body.action === "prd_new" || body.action === "issue_new"' in prep and "body.source_job === undefined" in prep
     assert "issue_reply" not in prep and "issue_*" not in prep and 'indexOf("issue' not in prep
@@ -72,17 +72,25 @@ def test_the_foreman_view_is_text_with_its_speaker_and_the_budget_and_time_left(
 
 @needs_node
 def test_a_proposal_button_prepares_the_form_with_its_source_and_starts_nothing(out):
-    assert out["buttons"] == ["Prepare", "Edit first", "Prepare", "Edit first"]
+    assert out["buttons"] == ["Prepare", "Edit first", "Prepare with my changes", "Prepare", "Edit first", "Prepare with my changes"]
     assert [json.loads(x) for x in out["prepared"]] == [
         {"action": "prd_new", "repo": "ledger-cli", "message": "Tambah <b>ringkasan</b>", "source_job": "j20261126_023857_708b", "source_turn": "1"},
         {"action": "research_new", "message": "Bandingkan dua pustaka", "source_job": "j20261126_023857_708b", "source_turn": "4"}]
-    assert out["norepo"] == ["Prepare[off]", "Edit first"]
+    assert out["norepo"] == ["Prepare[off]", "Edit first", "Prepare with my changes[off]"]
 
 
 @needs_node
-def test_edit_first_opens_the_form_filled_and_remembers_the_source(out):
-    modes, text, repo, src = json.loads(out["edit"])
-    assert modes == ["prd"] and text == "Tambah <b>ringkasan</b>" and repo == "ledger-cli" and src == {"job": "j20261126_023857_708b", "turn": 1}
+def test_edit_first_opens_an_editor_in_the_topic_and_prepares_the_same_card_with_the_changed_text_and_the_source(out):          # F53
+    assert out["editClosed"] is True and out["editOpen"] is False and out["editStart"] == ["Tambah <b>ringkasan</b>", False, 6000]
+    assert out["editBlank"] is True and out["editBlankSent"] == 0                                                   # a blank text sends nothing
+    assert [json.loads(x) for x in out["editSent"]] == [{"action": "prd_new", "repo": "ledger-cli", "message": "Teks <b>yang diubah</b>", "source_job": "j20261126_023857_708b", "source_turn": "1"}]
+    assert out["editNoMove"] == [0, None]                                                                           # no move to another view, no form filled
+
+
+@needs_node
+def test_a_proposal_without_a_repository_gets_a_repository_box_in_its_editor_and_stays_off_until_one_is_chosen(out):       # F53
+    assert out["pickOptions"] == ["Choose the repository", "ledger-cli", "athena"] and out["pickOff"] is True and out["pickOn"] is False
+    assert [json.loads(x) for x in out["pickSent"]] == [{"action": "issue_new", "repo": "athena", "message": "Tambah opsi --month <b>x</b>", "source_job": "j20261126_023857_708b", "source_turn": "1"}]
 
 
 @needs_node
@@ -184,28 +192,23 @@ def test_a_next_steps_value_that_is_not_a_list_draws_no_box():
 
 
 @needs_node
-def test_an_issue_proposal_has_prepare_with_its_source_and_edit_first_that_keeps_it(out):                 # F44: SPEC_FOREMAN_ISSUE_PREPARE
-    assert out["issueButtons"] == ["Prepare", "Edit first"] and out["issuePrepared"] == 0
+def test_an_issue_proposal_has_prepare_with_its_source_and_an_editor_in_the_topic(out):                 # F44: SPEC_FOREMAN_ISSUE_PREPARE
+    assert out["issueButtons"] == ["Prepare", "Edit first", "Prepare with my changes"] and out["issuePrepared"] == 0
     assert "The foreman proposes: an issue" in out["issueHtml"] and "Repo: ledger-cli" in out["issueHtml"] and "Nothing is started." in out["issueHtml"]
     assert [json.loads(x) for x in out["issueBodies"]] == [{"action": "issue_new", "repo": "ledger-cli", "message": "Tambah opsi --month <b>x</b>",
                                                              "source_job": "j20261126_023857_708b", "source_turn": "1"}]
-    modes, text, repo, src, notes, prepared = json.loads(out["issueEdit"])
-    assert modes == ["issue"] and text == "Tambah opsi --month <b>x</b>" and repo == "ledger-cli" and src == {"job": "j20261126_023857_708b", "turn": 1} and notes == [] and prepared == 0
-    modes, text, repo, notes, src = json.loads(out["issueUnlisted"])
-    assert modes == ["issue"] and repo == "" and notes == ["The proposed repository bulking-app is not in the list: choose one."] and src == {"job": "j20261126_023857_708b", "turn": 1}
-    assert out["issueNoRepo"] == ["Prepare[off]", "Edit first"] and "Repo: none named: use Edit first" in out["issueNoRepoHtml"]
+    assert out["issueNoRepo"] == ["Prepare[off]", "Edit first", "Prepare with my changes[off]"] and "Repo: none named: use Edit first" in out["issueNoRepoHtml"]
 
 
-def test_the_issue_proposal_code_is_text_only_saves_the_session_before_the_mode_move_and_never_sends_a_reply_with_a_source():
+def test_the_issue_proposal_code_is_text_only_and_never_moves_to_another_view():       # F53: Edit first is in the topic
     box = JS.split("function proposalBox")[1].split("function nextStepsBox")[0]
     issue = box.split('if (p.route === "issue") {')[1].split("return b;")[0]
-    assert "innerHTML" not in issue and issue.count('el("button"') == 2 and 'igo.disabled = !p.repo' in issue
-    assert issue.index("var job = mgr.job;") < issue.index('setMode("issue");') < issue.index("fromProposal = { job: job, turn: e.n };")
-    assert 'repoSel.options' in issue and "repoSel.value" in issue
-    assert "var pb = proposalBody(e); if (pb) { prepare(pb); }" in issue
+    assert "innerHTML" not in issue and issue.count('el("button"') == 2 and 'igo.disabled = !p.repo' in issue and 'setMode(' not in issue and "fromProposal" not in issue
+    assert "var pb = proposalBody(e); if (pb) { prepare(pb); }" in issue and "ied.hidden = !ied.hidden" in issue
+    editor = JS.split("function proposalEditor")[1].split("function proposalBox")[0]
+    assert "innerHTML" not in editor and editor.count("prepare(") == 1 and "proposalBody(e, { repo: sel ? sel.value : null, message: ta.value })" in editor and "setMode" not in editor
     show = JS.split("function showIssue")[1].split("get(")[0]
     assert "if (!keep) { fromProposal = null; }" in show
-    assert "openIssue = null; fromProposal = null; formState(); renderIssues();" in JS
 
 
 def test_a_confirmed_issue_card_from_the_foreman_stays_in_the_chat_and_keeps_the_started_card():       # F46

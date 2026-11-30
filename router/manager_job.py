@@ -229,13 +229,27 @@ def can_take_turn(data, spent_nano, m, now_s, size=None):
 
 
 def derived_title(data):
-    """The title of a session that has none: the first 40 characters of the person's first message, cleaned, else "Foreman chat of <date>"."""
+    """The title of a session that has none: the beginning of the person's first message, cleaned, in whole words (at most TITLE_WORDS_MAX characters, an ellipsis when it was cut), else "Foreman chat of <date>"."""
     for e in data.get("conversation") or []:
         if isinstance(e, dict) and e.get("from") == "human" and isinstance(e.get("text"), str):
-            t = "".join(c for c in e["text"] if unicodedata.category(c)[0] != "C" and unicodedata.category(c) not in ("Zl", "Zp")).strip()
+            t = " ".join("".join(c for c in e["text"].replace("\n", " ").replace("\r", " ").replace("\t", " ") if unicodedata.category(c)[0] != "C"
+                                 and unicodedata.category(c) not in ("Zl", "Zp")).split())             # a line break or a tab is a space, any other control character is dropped
             if t:
-                return t[:40]
+                return _whole_words(t, TITLE_WORDS_MAX)
     return "Foreman chat of " + str(data.get("created_at") or "")[:10]
+
+
+TITLE_WORDS_MAX = 48
+
+
+def _whole_words(text, n):
+    """`text` when it fits in n characters, else its first whole words that fit, without a trailing mark, then an ellipsis (a single very long word is cut at n)."""
+    if len(text) <= n:
+        return text
+    cut = text[:n + 1]
+    space = cut.rfind(" ")
+    base = cut[:space] if space >= n // 2 else text[:n]
+    return base.rstrip(" ,.;:-") + "\u2026"
 
 
 def topic_of(data, job_id):

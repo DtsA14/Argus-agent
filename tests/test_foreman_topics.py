@@ -68,10 +68,23 @@ def test_a_session_without_a_topic_gets_its_own_id_and_a_title_from_its_first_me
     fill(tmp_path, j, [{"from": "human", "at": "x", "text": "  \x07Bikin\nfitur   ekspor " + "z" * 80}])
     d = data(tmp_path, j)
     t = mj.topic_of(d, j.id)
-    assert t["id"] == j.id and t["legacy"] is True and t["title"] == ("Bikinfitur   ekspor " + "z" * 80)[:40].strip() or t["title"].startswith("Bikin")
-    assert "\x07" not in t["title"] and "\n" not in t["title"] and len(t["title"]) <= 40
+    assert t["id"] == j.id and t["legacy"] is True and t["title"].startswith("Bikin fitur ekspor z")                 # F53: the whitespace is collapsed (the line break is a space, the bell is dropped)
+    assert "\x07" not in t["title"] and "\n" not in t["title"] and "  " not in t["title"] and len(t["title"]) <= mj.TITLE_WORDS_MAX + 1 and t["title"].endswith("\u2026")
     empty = data(tmp_path, make(tmp_path))
     assert mj.topic_of(empty, "jx")["title"].startswith("Foreman chat of ")
+
+
+# ---- F53: a title in whole words -----------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("text, want", [("pendek", "pendek"), ("a" * 48, "a" * 48), ("satu dua tiga empat lima enam tujuh delapan sembilan sepuluh sebelas", "satu dua tiga empat lima enam tujuh delapan\u2026"),
+                                        ("x" * 80, "x" * 48 + "\u2026"), ("kata " + "y" * 60, "kata " + "y" * 43 + "\u2026"), ("satu dua tiga empat lima enam tujuh delapan, sembilan sepuluh", "satu dua tiga empat lima enam tujuh delapan\u2026")])
+def test_a_title_is_cut_at_a_word_with_an_ellipsis_and_never_in_the_middle_of_one(text, want):
+    assert mj._whole_words(text, mj.TITLE_WORDS_MAX) == want
+
+
+def test_a_text_that_fits_is_not_marked_and_the_mark_never_follows_a_comma_or_a_dash():
+    assert mj._whole_words("tidak dipotong", 48) == "tidak dipotong"
+    assert not mj._whole_words("aaaa bbbb, cccc - dddd eeee ffff gggg hhhh iiii jjjj kkkk llll mmmm nnnn", 20).endswith((",\u2026", "-\u2026", " \u2026"))
 
 
 # ---- can_take_turn ------------------------------------------------------------------------------------------------

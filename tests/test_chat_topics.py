@@ -172,7 +172,7 @@ def test_read_manager_names_the_topic_and_gives_the_servers_answer_to_can_a_turn
 def test_a_session_from_before_topics_is_its_own_topic_with_a_title_from_its_first_message(svc):
     sess(svc, S1, conv=[{"from": "human", "at": t.iso(t.NOW), "text": "Bikin laporan bulanan ledger-cli yang panjang sekali judulnya"}])
     s, out = svc.request("GET", f"/api/manager/{S1}")
-    assert out["topic"]["legacy"] is True and out["topic"]["id"] == S1 and out["topic"]["title"] == "Bikin laporan bulanan ledger-cli yang pa"
+    assert out["topic"]["legacy"] is True and out["topic"]["id"] == S1 and out["topic"]["title"] == "Bikin laporan bulanan ledger-cli yang panjang\u2026"
     top = svc.request("GET", "/api/topics")[1]["topics"][0]
     assert top["legacy"] is True and top["title"] == out["topic"]["title"]
 

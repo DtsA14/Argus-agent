@@ -113,10 +113,10 @@ pre.code{white-space:pre-wrap;overflow-wrap:anywhere;font:.8rem ui-monospace,Men
 #scrim[hidden]{display:none}
 #panel{display:flex;flex-direction:column}
 #panel header{flex:none}
-#panel #threads{flex:1;overflow:auto}
+#jobs-page #threads{flex:1;overflow:auto}
 .cta{margin:.75rem .75rem 0;min-height:2.9rem;border:0;border-radius:999px;background:var(--accent);color:var(--on-accent);font:inherit;font-weight:600}
-#panel #composer{padding:.6rem .75rem 0}
-#panel #query{min-height:2.6rem}
+#jobs-page #composer{padding:.1rem 0 .4rem}
+#jobs-page #query{min-height:2.6rem}
 #panel-cost{margin:.25rem 0 .1rem;font-variant-numeric:tabular-nums}
 .card.compact{padding:.75rem 1rem;margin-bottom:.6rem}
 .card.compact h2{font-size:.95rem;font-weight:600;margin:0 0 .3rem}
@@ -210,3 +210,11 @@ progress.pbar.warn::-webkit-progress-value{background:var(--warn)}progress.pbar.
 .say ul,.say ol,.step ul,.step ol{margin:.3rem 0 .3rem 1.2rem;padding:0}.say strong,.step strong{font-weight:600}.say code{font-size:.9em}
 .progress{font-size:.95rem;margin:.2rem 0;color:var(--muted)}.progress::before{content:"";display:inline-block;width:.55rem;height:.55rem;margin-right:.5rem;border-radius:50%;background:currentColor;animation:pulse 1.2s ease-in-out infinite}
 @keyframes pulse{0%,100%{opacity:.25}50%{opacity:1}}@media (prefers-reduced-motion:reduce){.progress::before{animation:none}}
+
+/* F53: Topics and Jobs are pages of the main column (no side panel) */
+.page{flex:1;overflow:auto;padding:1rem;max-width:48rem;width:100%;margin:0 auto}.page[hidden]{display:none}
+#topics{list-style:none;margin:.75rem 0 0;padding:0;display:flex;flex-direction:column;gap:.55rem}
+#topics button{width:100%;text-align:left;background:var(--card);border:1px solid var(--line);color:inherit;font:inherit;padding:.8rem 1rem;border-radius:1rem;min-height:3.5rem;display:flex;flex-direction:column;gap:.25rem}
+#topics .jt{font-weight:600;overflow-wrap:anywhere}#topics .js{font-size:.85rem;color:var(--muted);display:flex;flex-wrap:wrap;gap:.1rem .2rem;align-items:center}
+.cta.wide{display:block;box-sizing:border-box;width:100%;margin:0;min-height:3rem;border-radius:1.5rem;font-size:1rem}
+#jobs-page #viewer-link{display:inline-flex;align-items:center;min-height:2.75rem;margin-top:.5rem}
