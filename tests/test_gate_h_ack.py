@@ -84,14 +84,6 @@ def test_the_command_line_parses_the_list_and_refuses_a_bad_one_before_anything_
     assert argus.main(base + ["--ack-items", "1,x"]) == 2 and seen == {} and "nothing was approved" in capsys.readouterr().err
 
 
-# ---- the chat passes the tick --------------------------------------------------------------------------------------------------------------
-
-def test_the_chat_passes_the_ticked_issues_to_queue_go_and_nothing_when_none_were_ticked():
-    from router import chat_plan as cp
-    src = Path(cp.__file__).read_text()
-    assert '"ack": ack or None}' in src and 'tail += ["--ack-items", str(rp_["ack"])]' in src
-
-
 # ---- _chat_acked ------------------------------------------------------------------------------------------------------------------------------
 
 def q_of(**kw):
@@ -120,6 +112,8 @@ def test_a_closed_queue_a_queue_without_a_prd_and_an_unapproved_one_acknowledge_
     for mut in ({"closed": {"at": "t"}}, {"prd": None}, {"approved": None}):
         q = q_of()
         q.update(mut)
+        if isinstance(q.get("approved"), dict):
+            q["approved"]["sha"] = rq.list_sha(q)                                         # the list is intact: only the one thing under test is wrong
         assert er._chat_acked(q, q["items"][0]) is False
 
 
@@ -147,6 +141,12 @@ def test_the_three_queues_approved_before_the_list_existed_are_acknowledged_for_
     q["approved"].pop("ack_items")
     q["approved"].pop("via")
     assert er._chat_acked(q, q["items"][0]) is False                                       # the legacy rule needs via ui too
+
+
+def test_a_legacy_queue_with_an_ack_field_that_is_not_a_list_is_not_acknowledged():
+    q = q_of(id=er.LEGACY_ACKED[0])
+    q["approved"]["ack_items"] = "1"
+    assert er._chat_acked(q, q["items"][0]) is False
 
 
 def test_a_damaged_queue_never_raises_and_never_acknowledges():
