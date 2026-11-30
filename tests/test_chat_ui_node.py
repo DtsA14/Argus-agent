@@ -266,3 +266,11 @@ def test_the_topics_page_draws_one_row_per_topic_with_a_label_a_time_and_the_ses
     assert "<span.state ok>Open</span><span> · 29 Nov " in h and "<span> · 3 sessions</span>" in h and "<span.state warn>Ended: continue</span><span> · today " in h
     assert h.count("sessions") == 1                                                                                  # one session is not announced
     assert out["opened"] == ["jT1", "jT2"]
+
+
+def test_a_writers_start_confirms_its_own_card_after_the_servers_delay_only_when_the_card_is_clean_and_one_turn_is_small():          # F56
+    out = json.loads(node(HERE / "chat_ui_smoke_onetap.js", APP))
+    assert out["safeSafe"] == [True, True, True] and not any(out["safeNot"])
+    assert out["tap"] == {"timers": [1400], "confirms": 0} and out["tapDelay"]["timers"] == [2900]                    # the delay is the server's (min_delay_s) plus 400 ms, then one confirm
+    assert out["noTap"]["timers"] == [] and out["flagged"]["timers"] == [] and out["big"]["timers"] == [] and out["research"]["timers"] == []
+    assert out["otherCard"] == 0 and out["sentAlready"] == 0 and out["fires"] == 1                                    # another card on screen, or a confirm on its way: nothing is confirmed twice or wrongly

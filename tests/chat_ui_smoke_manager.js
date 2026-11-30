@@ -28,7 +28,8 @@ var stream = new Node("section"), notes = [], prepared = [], posted = [], modes 
 function grow() {}
 var message = { value: "" }, repoSel = { value: "", hidden: false, options: [{ value: "ledger-cli" }, { value: "athena" }] };
 var mode = "manager", fromProposal = null, pending = null;
-function prepare(b) { prepared.push(JSON.stringify(b)); }
+var preparedOpts = [];
+function prepare(b, o) { prepared.push(JSON.stringify(b)); preparedOpts.push(o ? JSON.stringify(o) : null); }
 function showNote(t) { notes.push(t); }
 function setMode(m) { modes.push(m); fromProposal = null; }
 var shown = [], shownPlan = [], shownCard = [];
@@ -76,8 +77,9 @@ run("mgr.data = " + JSON.stringify(D({ conversation: CONV })) + "; renderManager
 const found = [];
 (function walk(n) { if (n.tag === "button") found.push(n); n.children.forEach(walk); })(run("stream"));
 out.buttons = found.map((b) => b.text + (b.disabled ? "[off]" : ""));
-found.filter((b) => b.text === "Prepare").forEach((b) => b.listeners.click());
+found.filter((b) => b.text === "Prepare" || b.text === "Start").forEach((b) => b.listeners.click());
 out.prepared = run("prepared");
+out.preparedOpts = run("JSON.stringify(preparedOpts)");
 // F53: Edit first opens the editor inside the topic (no move to a form); the changed text goes in the same card body, with the source
 const walkPred = (root, pred) => { const a = []; (function w(n) { if (pred(n)) a.push(n); (n.children || []).forEach(w); })(root); return a; };
 const prepE = run("prepared.length"), modesE = run("modes.length");
@@ -86,7 +88,7 @@ const editorBox = () => walkPred(run("stream"), (n) => n.tag === "div" && n.clas
 out.editClosed = editorBox().hidden;
 editBtn.listeners.click();
 out.editOpen = editorBox().hidden;
-const taE = walkPred(run("stream"), (n) => n.tag === "textarea")[0], goE = walkPred(run("stream"), (n) => n.tag === "button" && n.text === "Prepare with my changes")[0];
+const taE = walkPred(run("stream"), (n) => n.tag === "textarea")[0], goE = walkPred(run("stream"), (n) => n.tag === "button" && n.text === "Start with my changes")[0];
 out.editStart = [taE.value, goE.disabled, taE.maxLength];
 taE.value = "  "; taE.listeners.input(); out.editBlank = goE.disabled; goE.listeners.click(); out.editBlankSent = run("prepared.length") - prepE;
 taE.value = "Teks <b>yang diubah</b>"; taE.listeners.input(); goE.listeners.click();
@@ -103,13 +105,14 @@ const prepBefore = run("prepared.length");
 run("modes.length = 0; notes.length = 0; message.value = ''; repoSel.value = ''; fromProposal = null;");
 let ib = issueView(ISSUE);
 out.issueButtons = ib.map((b) => b.text + (b.disabled ? "[off]" : "")); out.issueHtml = run("html(stream)");
-ib.filter((b) => b.text === "Prepare")[0].listeners.click();
+ib.filter((b) => b.text === "Start")[0].listeners.click();
+out.issueOpts = run("JSON.stringify(preparedOpts.slice(-1))");
 out.issueBodies = run("prepared.slice(" + prepBefore + ")");
 run("prepared.length = " + prepBefore + ";");
 run("modes.length = 0; notes.length = 0; message.value = ''; repoSel.value = ''; fromProposal = null;");
 ib = issueView(Object.assign({}, ISSUE, { repo: null })); out.issueNoRepo = ib.map((b) => b.text + (b.disabled ? "[off]" : "")); out.issueNoRepoHtml = run("html(stream)");
 // no repository named: the editor has a repository box; Prepare with my changes stays off until one is chosen and there is text
-const selE = walkPred(run("stream"), (n) => n.tag === "select")[0], goN = walkPred(run("stream"), (n) => n.tag === "button" && n.text === "Prepare with my changes")[0];
+const selE = walkPred(run("stream"), (n) => n.tag === "select")[0], goN = walkPred(run("stream"), (n) => n.tag === "button" && n.text === "Start with my changes")[0];
 out.pickOptions = selE.children.map((o) => o.text); out.pickOff = goN.disabled;
 selE.value = "athena"; selE.listeners.change(); out.pickOn = goN.disabled;
 goN.listeners.click(); out.pickSent = run("prepared.slice(" + prepBefore + ")"); run("prepared.length = " + prepBefore + ";");
@@ -342,7 +345,7 @@ function stepScenarios() {
   run("__ta.value = '  '; __ta.listeners.input(); __bt.listeners.click();"); out.replyBlank = run("prepared.length") - prepR;
   run("__ta.value = 'pakai dua desimal'; __ta.listeners.input(); __bt.listeners.click();");
   out.replySent = run("prepared.slice(" + prepR + ")"); run("prepared.length = " + prepR + ";");
-  const P1 = { route: "issue", repo: "ledger-cli", text: "Tambah opsi", why: "kecil" };
+  const P1 = { route: "research", repo: null, text: "Bandingkan dua pustaka", why: "kecil" };       // F56: only research still gets its card by itself; a writer starts by the tap on Start
   const pconv = (extra) => [{ from: "human", n: 0, text: "halo" }, Object.assign({ from: "manager", n: 1, say: "oke", propose: P1, used: null }, extra || {})];
   const rend = (o) => { run("stream.children = []; mgr.job = 'jM'; mgr.data = " + JSON.stringify(D(Object.assign({ can_take_turn: true, topic_steps: [] }, o))) + "; renderManager();"); return run("prepared.length"); };
   run("proposalSeen = {}; stepSeen = {}; pending = null; busy = false; document.hidden = false; mode = 'manager';");
@@ -354,10 +357,11 @@ function stepScenarios() {
   run("busy = true;"); out.pBusy = rend({ conversation: pconv() }) - q0 - 1; run("busy = false;");
   out.pSessionBusy = rend({ busy: true, conversation: pconv() }) - q0 - 1;
   out.pUsed = rend({ conversation: pconv({ used: { action: "issue_new", job: "jI7" } }) }) - q0 - 1;
-  out.pNoRepo = rend({ conversation: pconv({ propose: Object.assign({}, P1, { repo: null }) }) }) - q0 - 1;
+  out.pNoRepo = rend({ conversation: pconv({ propose: { route: "issue", repo: null, text: "x", why: "y" } }) }) - q0 - 1;
   out.pNotLast = rend({ conversation: pconv().concat([{ from: "human", n: 2, text: "ubah" }]) }) - q0 - 1;
   run("proposalSeen = {};");
-  out.pResearch = rend({ conversation: pconv({ propose: { route: "research", repo: null, text: "cari", why: "x" } }) }) - q0 - 1;
+  out.pResearch = rend({ conversation: pconv({ propose: { route: "issue", repo: "ledger-cli", text: "cari", why: "x" } }) }) - q0 - 1;
+  out.pPrd = rend({ conversation: pconv({ propose: { route: "prd", repo: "ledger-cli", text: "rencana", why: "x" } }) }) - q0 - 1;
   out.pAsk = rend({ conversation: pconv({ propose: { route: "ask", repo: null, text: "?", why: "x" } }) }) - q0 - 1;
   run("prepared.length = " + q0 + "; proposalSeen = {}; document.hidden = true;");
   // fastReload: reads now and again later, never after the person left the mode
