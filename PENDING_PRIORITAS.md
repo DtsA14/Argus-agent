@@ -218,3 +218,5 @@ Syarat buka ulang dari `docs/reviews/FABLE_PLAN_2026-11-11.md` bagian 4, kecuali
 - F52 (2026-11-29): gerbang (h) kartu pasang: contoh tier same yang tidak bisa ditampilkan tidak lagi menutup kartu (#807). Sisa polesan: judul topik terpotong, bottom nav Topics/Jobs/Cost, sembunyikan Decisions/Queue; B2.
 
 - F53 (2026-11-30): bottom nav Chat|Topics|Jobs|Cost, halaman Topics dan Jobs, panel kiri dibuang, Queue dan Decisions lama di menu ..., New issue keluar dari menu +, Edit first di dalam topik, judul topik per kata (#808). Belum dicoba Atha di ponsel. Berikutnya F54: langkah PRD dan antrean di topik (spek + review Opus, jalur uang), lalu Queue dihapus dari menu; B2.
+
+- F54 tahap 1 (2026-11-30): PRD, antrean, dan issue antrean sebagai langkah topik, kartu uang tetap di tampilan Queue dan dibuka dari langkah (#809). Belum dicoba Atha di ponsel. Tahap 2: kartu rencana dan antrean inline dengan aturan node key, confirm hook, penjaga ketikan (spek Rev 1 butir 2); setelah itu Queue keluar dari menu. B2 tetap menunggu.
