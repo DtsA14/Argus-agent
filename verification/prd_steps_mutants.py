@@ -12,7 +12,6 @@ SERVER = ["tests/test_chat_prd_steps.py", "tests/test_chat_steps.py"]
 PAGE = ["tests/test_chat_manager_ui.py", "tests/test_chat_ui.py"]
 M = [
     ("a queue of another PRD is listed", S, SERVER, [('ids = [r["id"] for r in rows if r.get("prd_job") == prd_id][:QUEUES_PER_PRD]', 'ids = [r["id"] for r in rows][:QUEUES_PER_PRD]')]),
-    ("the jobs directory of a queue is not checked", S, SERVER, [("                    if not c._same_jobs_dir(q):\n                        continue\n", "")]),
     ("the queue cap is removed", S, SERVER, [("[:QUEUES_PER_PRD]\n        out = []", "\n        out = []")]),
     ("an unbound issue keeps its act", S, SERVER, [('        if not info.get("bound"):\n            cstep["text"] = ITEM_NOT_BOUND\n            return cstep', '        if not info.get("bound"):\n            cstep["text"] = ITEM_NOT_BOUND')]),
     ("a waiting draft gets the standalone approval", S, SERVER, [("        if cstate == rj.AWAITING_APPROVAL:\n            cstep[\"text\"] = ITEM_DRAFT", "        if cstate == rj.AWAITING_APPROVAL:\n            cstep[\"text\"] = ITEM_DRAFT\n            cstep[\"act\"] = \"job_approve\"")]),

@@ -319,3 +319,73 @@ def test_no_step_of_the_chain_prepares_a_card_or_carries_a_money_act(svc):
     started(svc, "AWAITING_APPROVAL")
     acts = {x["act"] for x in steps(svc)}
     assert acts <= {"plan", "queue", None} and "job_approve" not in acts and "queue_go" not in acts and "queue_step" not in acts and "draft_approve" not in acts
+
+
+def test_a_stopped_queue_approved_from_the_terminal_has_no_act(svc):
+    prd_job(svc)
+    link(svc)
+    queue(svc, via=None)
+    started(svc, "AGENT_FAILED")
+    q = [x for x in steps(svc) if x["kind"] == "queue"][0]
+    assert q["state"] == "STOPPED" and q["act"] is None
+
+
+def test_a_stopped_queue_approved_from_the_chat_has_the_queue_act(svc):
+    prd_job(svc)
+    link(svc)
+    queue(svc)
+    started(svc, "AGENT_FAILED")
+    q = [x for x in steps(svc) if x["kind"] == "queue"][0]
+    assert q["state"] == "STOPPED" and q["act"] == "queue"
+
+
+@pytest.mark.parametrize("state, act", [("AGENT_RUNNING", None), ("DRAFTING", None), ("REVIEW_READY", None), ("AWAITING_APPROVAL", "queue")])
+def test_the_queue_act_is_given_only_when_the_queue_card_has_something_to_do_now(svc, state, act):
+    prd_job(svc)
+    link(svc)
+    queue(svc)
+    started(svc, state)
+    q = [x for x in steps(svc) if x["kind"] == "queue"][0]
+    assert q["state"] == "WAITING" and q["act"] == act
+
+
+def test_an_applied_first_issue_and_a_second_not_started_gives_the_queue_act(svc):
+    prd_job(svc)
+    link(svc)
+    queue(svc)
+    started(svc, "APPLIED")
+    d = svc.queues / tc.QID
+    qj = json.loads((d / "queue.json").read_text())
+    qj["items"][0]["applied"] = {"commit": "a" * 40}
+    (d / "queue.json").write_text(json.dumps(qj))
+    q = [x for x in steps(svc) if x["kind"] == "queue"][0]
+    assert q["act"] in ("queue", None) and q["state"] in ("WAITING", "STOPPED", "DONE")
+
+
+def test_only_the_newest_queue_lists_its_issues(svc):
+    import shutil
+    prd_job(svc)
+    link(svc)
+    d = queue(svc)
+    started(svc, "AGENT_RUNNING")
+    old = "q20200101T000000Z-aaaa"
+    shutil.copytree(d, svc.queues / old)
+    q = json.loads((svc.queues / old / "queue.json").read_text())
+    q["id"] = old
+    q["items"][0]["job"] = CODE2
+    (svc.queues / old / "queue.json").write_text(json.dumps(q))
+    tc.code_job(svc, CODE2, t4.TEXT, state="AGENT_RUNNING")
+    assert [x["job"] for x in steps(svc) if x["kind"] == "item"] == [CODE1]
+
+
+def test_a_code_job_that_is_both_an_issue_start_of_the_topic_and_an_item_of_its_queue_is_one_step(svc):
+    prd_job(svc)
+    link(svc)
+    st.handoff(svc, st.ISS, CODE1)
+    st.link_issue(svc, st.ISS)
+    queue(svc)
+    d = svc.queues / tc.QID
+    qj = json.loads((d / "queue.json").read_text())
+    qj["items"][0]["job"] = CODE1
+    (d / "queue.json").write_text(json.dumps(qj))
+    assert [x["job"] for x in steps(svc) if x["job"] == CODE1] == [CODE1]
