@@ -1849,11 +1849,11 @@
   function proposalEditor(e) {                           // F53: "Edit first" inside the topic: the proposal's text in a box; "Prepare with my changes" asks for the same card with your text (the server sees the change)
     var box = el("div", "nav");
     box.hidden = true;
-    var ta = el("textarea", "reply");
-    ta.rows = 7;
-    ta.maxLength = 6000;
-    ta.value = String(e.propose.text);
-    ta.setAttribute("aria-label", "The request, to change");
+    var area = el("textarea", "reply");
+    area.rows = 7;
+    area.maxLength = 6000;
+    area.value = String(e.propose.text);
+    area.setAttribute("aria-label", "The request, to change");
     var sel = null;
     if ((e.propose.route === "issue" || e.propose.route === "prd") && !e.propose.repo) {           // the foreman named no repository: choose one here
       sel = el("select", "repo-pick");
@@ -1866,16 +1866,16 @@
     }
     var go = el("button", "go", "Prepare with my changes");
     go.type = "button";
-    var ready = function () { go.disabled = ta.value.trim().length === 0 || (sel !== null && !sel.value); };
-    ta.addEventListener("input", ready);
+    var ready = function () { go.disabled = area.value.trim().length === 0 || (sel !== null && !sel.value); };
+    area.addEventListener("input", ready);
     if (sel) { sel.addEventListener("change", ready); }
     ready();
     go.addEventListener("click", function () {
       if (go.disabled) { return; }
-      var pb = proposalBody(e, { repo: sel ? sel.value : null, message: ta.value });
+      var pb = proposalBody(e, { repo: sel ? sel.value : null, message: area.value });
       if (pb) { prepare(pb); }
     });
-    box.appendChild(ta);
+    box.appendChild(area);
     box.appendChild(go);
     return box;
   }

@@ -56,8 +56,8 @@ def test_the_repo_is_read_from_the_job_file_and_the_path_of_the_repo_is_never_li
 
 def test_the_bottom_bar_has_the_four_tabs_in_order_and_the_chips_only_the_chat_modes():
     tabs = re.findall(r'<button type="button" data-tab="(\w+)"[^>]*>([A-Za-z]+)<', HTML)
-    assert tabs == [("chat", "Chat"), ("cards", "Queue"), ("decide", "Decisions"), ("cost", "Cost")]
-    assert re.findall(r'data-mode="(\w+)"', HTML) == ["manager", "issue", "prd", "research"]               # the "+" menu of the one box: the foreman first, then New issue; PRD and Research sit behind "More types" (hidden at first); no chips, no Status (tapping the Chat tab again is the overview)
+    assert tabs == [("chat", "Chat"), ("topics", "Topics"), ("jobs", "Jobs"), ("cost", "Cost")]                 # F53: Topics and Jobs are pages; the Queue and the old Decisions are in the "..." menu
+    assert re.findall(r'data-mode="(\w+)"', HTML) == ["manager", "prd", "research"]               # the "+" menu of the one box: the foreman first, then New issue; PRD and Research sit behind "More types" (hidden at first); no chips, no Status (tapping the Chat tab again is the overview)
     assert 'id="tabs"' in HTML and 'aria-label="Main navigation"' in HTML
 
 
@@ -175,8 +175,7 @@ def test_the_chat_tab_opens_on_the_foreman_and_prd_and_research_start_folded():
     assert re.search(r'id="plus-more"[^>]*aria-expanded="false"', HTML)
     for m in ("prd", "research"):
         assert re.search(r'data-mode="%s" class="more-type" hidden' % m, HTML)
-    for m in ("manager", "issue"):
-        assert re.search(r'data-mode="%s"(?! class="more-type")(?![^>]*hidden)' % m, HTML)
+    assert re.search(r'data-mode="manager"(?! class="more-type")(?![^>]*hidden)', HTML) and 'data-mode="issue"' not in HTML          # F53: New issue left the menu
 
 
 def test_the_box_is_one_line_with_the_plus_inside_and_the_foreman_turns_are_bubbles():

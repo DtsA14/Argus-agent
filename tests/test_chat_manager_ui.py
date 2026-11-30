@@ -206,7 +206,7 @@ def test_the_issue_proposal_code_is_text_only_and_never_moves_to_another_view():
     assert "innerHTML" not in issue and issue.count('el("button"') == 2 and 'igo.disabled = !p.repo' in issue and 'setMode(' not in issue and "fromProposal" not in issue
     assert "var pb = proposalBody(e); if (pb) { prepare(pb); }" in issue and "ied.hidden = !ied.hidden" in issue
     editor = JS.split("function proposalEditor")[1].split("function proposalBox")[0]
-    assert "innerHTML" not in editor and editor.count("prepare(") == 1 and "proposalBody(e, { repo: sel ? sel.value : null, message: ta.value })" in editor and "setMode" not in editor
+    assert "innerHTML" not in editor and editor.count("prepare(") == 1 and "proposalBody(e, { repo: sel ? sel.value : null, message: area.value })" in editor and "setMode" not in editor
     show = JS.split("function showIssue")[1].split("get(")[0]
     assert "if (!keep) { fromProposal = null; }" in show
 
