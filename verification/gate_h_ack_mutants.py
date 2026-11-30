@@ -8,7 +8,7 @@ from pathlib import Path
 WT, PY = Path(sys.argv[1]), sys.argv[2]
 ONLY = sys.argv[3:]
 E, A, Q, G, P = "router/examples_read.py", "router/approve_code.py", "router/queue.py", "scripts/argus.py", "router/chat_plan.py"
-T = ["tests/test_gate_h_ack.py", "tests/test_approve_code.py", "tests/test_examples_read.py"]
+T = ["tests/test_gate_h_ack.py", "tests/test_approve_code.py", "tests/test_examples_read.py", "tests/test_chat_plan.py"]
 M = [
     ("the via is not checked", E, [('ap.get("via") == "ui" and ap.get("sha") == rq.list_sha(q)', 'ap.get("sha") == rq.list_sha(q)')]),
     ("the list sha is not checked", E, [('ap.get("via") == "ui" and ap.get("sha") == rq.list_sha(q) and not q.get("closed")', 'ap.get("via") == "ui" and not q.get("closed")')]),
