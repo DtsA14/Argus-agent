@@ -31,7 +31,9 @@ var mode = "manager", fromProposal = null, pending = null;
 function prepare(b) { prepared.push(JSON.stringify(b)); }
 function showNote(t) { notes.push(t); }
 function setMode(m) { modes.push(m); fromProposal = null; }
-var shown = [];
+var shown = [], shownPlan = [], shownCard = [];
+function showPlan(id) { shownPlan.push(id); }
+function showCard(k, id) { shownCard.push([k, id]); }
 function showResearch(id) { shown.push(id); }
 var postAnswer = null;
 function post(path, body) { posted.push(path + " " + JSON.stringify(body)); return postAnswer || Promise.resolve({ job: "x", started: true }); }
@@ -304,6 +306,24 @@ function stepScenarios() {
   run("dropInstall();"); draw2(wsteps);
   out.replyDroppedOnLeave = run("all(stream).filter(function (n) { return n.tag === 'textarea'; })[0] !== __ta1");
   run("mgr.sig = null; timers.length = 0;");
+  // F54, first stage: the PRD, its queue and the issues of the queue as steps; the money and approval forms stay on the Queue view's cards and the step only opens them
+  const WRP = { say: "Ini rencananya.", questions: ["Boleh?"], can_reply: true };
+  const prdSteps = [STEP({ job: "jPRD", kind: "prd", state: "AWAITING_HUMAN", act: "plan", sha12: undefined, text: "The plan is ready.", writer: WRP }),
+    STEP({ job: "qQ1", kind: "queue", state: "PENDING", act: "plan", prd: "jPRD", sha12: undefined, text: "The plan is accepted." }),
+    STEP({ job: "qQ1", kind: "queue", state: "WAITING", act: "queue", prd: "jPRD", sha12: undefined, text: "The queue is going." }),
+    STEP({ job: "jIT1", kind: "item", queue: "qQ1", n: 2, state: "AGENT_RUNNING", act: null, sha12: undefined, text: "The agent is writing the code.", progress: { line: "Writing the code." } })];
+  out.prdHtml = draw2(prdSteps);
+  const linkBtns = walkPred(run("stream"), (n) => n.tag === "button" && /^Open the (plan|queue) card$/.test(n.text));
+  out.prdLinks = linkBtns.map((b) => b.text);
+  const modesP = run("modes.length");
+  linkBtns[0].listeners.click(); linkBtns[1].listeners.click(); linkBtns[2].listeners.click();
+  out.prdOpened = [run("JSON.stringify(modes.slice(" + modesP + "))"), run("JSON.stringify(shownPlan)"), run("JSON.stringify(shownCard)")];
+  const prepP = run("prepared.length");
+  const rbox = walkPred(run("stream"), (n) => n.tag === "textarea")[0], rgo = walkPred(run("stream"), (n) => n.tag === "button" && n.text === "Prepare reply")[0];
+  rbox.value = "ya boleh"; rbox.listeners.input(); rgo.listeners.click();
+  out.prdReply = run("prepared.slice(" + prepP + ")"); run("prepared.length = " + prepP + ";");
+  out.prdNoAuto = run("prepared.length") - prepP;
+  run("modes.length = " + modesP + "; shownPlan.length = 0; shownCard.length = 0;");
   // F49: the step's own button sits beside "Prepare reply"; the labels name what the card does; a model's reply is laid out neatly and every character stays a text node
   const W2 = { say: "ok", questions: [], can_reply: true };
   out.sideBySide = draw2([STEP({ job: "jI5", kind: "issue", state: "AWAITING_HUMAN", act: "issue_start", sha12: undefined, text: "x", writer: W2 })]);

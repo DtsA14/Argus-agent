@@ -435,3 +435,28 @@ def test_the_progress_code_derives_nothing_and_only_changes_text_nodes():
     sched = JS.split("function scheduleProgress")[1].split("function mgrStop")[0]
     assert "5000" in sched and "!document.hidden" in sched and 'mode === "manager"' in sched and "!(pending && pending.sent)" in sched
     assert "if (mgr.prog) { clearTimeout(mgr.prog); mgr.prog = null; }" in JS.split("function mgrStop() {")[1].split("\n  }\n")[0]
+
+
+# ---- F54, first stage: the PRD, its queue and the issues of the queue as steps ---------------------------------------------------------
+
+@needs_node
+def test_the_prd_queue_and_item_steps_have_their_own_titles_and_open_the_queue_views_cards_for_the_money(out):
+    h = out["prdHtml"]
+    assert "<p.step-title>PRD writer</p>" in h and h.count("<p.step-title>Queue</p>") == 2 and "<p.step-title>Queue issue 2</p>" in h
+    assert out["prdLinks"] == ["Open the plan card", "Open the plan card", "Open the queue card"]
+    modes, plans, cards = (json.loads(x) for x in out["prdOpened"])
+    assert modes == ["cards", "cards", "cards"] and plans == ["jPRD", "jPRD"] and cards == [["queue", "qQ1"]]            # a queue step opens its PRD's plan card (the money is there), a queue card by its own id
+    assert "<p.progress>Writing the code.</p>" in h
+
+
+@needs_node
+def test_the_prd_writers_reply_is_the_prd_reply_body_and_no_money_card_comes_by_itself(out):
+    assert [json.loads(x) for x in out["prdReply"]] == [{"action": "prd_reply", "job": "jPRD", "message": "ya boleh"}]
+    assert out["prdNoAuto"] == 0
+
+
+def test_a_plan_or_queue_step_has_only_a_link_button_and_no_step_body():
+    box = JS.split("var STEP_BODY = {")[1].split("function stepKey")[0]
+    assert "plan" not in box and "queue" not in box and "prd_reply" not in box
+    row = JS.split('if (st.act === "plan" || st.act === "queue") {')[1].split('if (st.act === "install") {')[0]
+    assert "prepare(" not in row and "post(" not in row and 'setMode("cards")' in row and "showPlan(st.prd || st.job)" in row and 'showCard("queue", st.job)' in row
