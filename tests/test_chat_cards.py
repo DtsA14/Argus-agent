@@ -416,7 +416,7 @@ def test_the_cards_part_of_the_page_only_reads_and_only_writes_text():
         assert banned not in part, banned
     assert part.count('get("/api/cards') == 2 and "written by a model" in part and "that code is written by a model and can fake it" in part
     html = (Path(__file__).resolve().parent.parent / "router" / "chat_static" / "index.html").read_text()
-    assert 'data-tab="cards"' in html                      # UI-3a: the Kartu chip is the Antrean tab
+    assert 'id="menu-queue"' in html and 'data-tab="cards"' not in html           # F53: the Queue is in the "..." menu, no longer a tab
 
 
 # ---- the review of the T2 code (Opus) -------------------------------------------------------------------------------------------

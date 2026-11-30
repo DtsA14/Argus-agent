@@ -53,7 +53,7 @@ var mgr = { job: null, data: null, seq: 0, epoch: 0, sending: false, stuck: fals
 `;
 const listItem = src.match(/  var LIST_ITEM = .*;\n/)[0];
 const stepVars = src.slice(src.indexOf("  var stepSeen = {};"), src.indexOf("  function topicStepsBox("));      // the real state, the three bodies, stepKey and showStepCard
-const code = helpers + listItem + stepVars + ["topicStepsBox", "stepsAfterRender", "changeView", "showIssue", "loadIssues", "proposalBody", "issueReplyBox", "fastReload", "formatText", "inlineFmt", "cardOnScreen", "scheduleProgress", "progressSig", "updateProgress", "anyProgress"].map((n) => { try { return grab(n); } catch (e) { return "function " + n + "() {}"; } }).join("\n") + ["timeLeft", "proposalBox", "nextStepsBox", "continueCard", "newTopicCard", "renderManager", "sendTurn", "pollManager", "loadManager"].map(grab).join("\n");
+const code = helpers + listItem + stepVars + ["topicStepsBox", "stepsAfterRender", "changeView", "showIssue", "loadIssues", "proposalBody", "issueReplyBox", "fastReload", "formatText", "inlineFmt", "cardOnScreen", "proposalEditor", "scheduleProgress", "progressSig", "updateProgress", "anyProgress"].map((n) => { try { return grab(n); } catch (e) { return "function " + n + "() {}"; } }).join("\n") + ["timeLeft", "proposalBox", "nextStepsBox", "continueCard", "newTopicCard", "renderManager", "sendTurn", "pollManager", "loadManager"].map(grab).join("\n");
 const ctx = vm.createContext({ Math, String, Array, JSON, Object, Promise });
 vm.runInContext(code, ctx);
 const run = (s) => vm.runInContext(s, ctx);
@@ -76,8 +76,20 @@ const found = [];
 out.buttons = found.map((b) => b.text + (b.disabled ? "[off]" : ""));
 found.filter((b) => b.text === "Prepare").forEach((b) => b.listeners.click());
 out.prepared = run("prepared");
-found.filter((b) => b.text === "Edit first")[0].listeners.click();
-out.edit = run("JSON.stringify([modes, message.value, repoSel.value, fromProposal])");
+// F53: Edit first opens the editor inside the topic (no move to a form); the changed text goes in the same card body, with the source
+const walkPred = (root, pred) => { const a = []; (function w(n) { if (pred(n)) a.push(n); (n.children || []).forEach(w); })(root); return a; };
+const prepE = run("prepared.length"), modesE = run("modes.length");
+const editBtn = found.filter((b) => b.text === "Edit first")[0];
+const editorBox = () => walkPred(run("stream"), (n) => n.tag === "div" && n.className === "nav")[0];
+out.editClosed = editorBox().hidden;
+editBtn.listeners.click();
+out.editOpen = editorBox().hidden;
+const taE = walkPred(run("stream"), (n) => n.tag === "textarea")[0], goE = walkPred(run("stream"), (n) => n.tag === "button" && n.text === "Prepare with my changes")[0];
+out.editStart = [taE.value, goE.disabled, taE.maxLength];
+taE.value = "  "; taE.listeners.input(); out.editBlank = goE.disabled; goE.listeners.click(); out.editBlankSent = run("prepared.length") - prepE;
+taE.value = "Teks <b>yang diubah</b>"; taE.listeners.input(); goE.listeners.click();
+out.editSent = run("prepared.slice(" + prepE + ")"); out.editNoMove = [run("modes.length") - modesE, run("fromProposal")];
+run("prepared.length = " + prepE + ";");
 // the no-repo prd proposal has its Prepare off
 run("mgr.data = " + JSON.stringify(D({ conversation: [{ from: "manager", n: 1, say: "x", propose: Object.assign({}, P, { repo: null }) }] })) + "; renderManager();");
 const f2 = []; (function walk(n) { if (n.tag === "button") f2.push(n); n.children.forEach(walk); })(run("stream"));
@@ -92,13 +104,13 @@ out.issueButtons = ib.map((b) => b.text + (b.disabled ? "[off]" : "")); out.issu
 ib.filter((b) => b.text === "Prepare")[0].listeners.click();
 out.issueBodies = run("prepared.slice(" + prepBefore + ")");
 run("prepared.length = " + prepBefore + ";");
-ib.filter((b) => b.text === "Edit first")[0].listeners.click();
-out.issueEdit = run("JSON.stringify([modes, message.value, repoSel.value, fromProposal, notes, prepared.length - " + prepBefore + "])");
-run("modes.length = 0; notes.length = 0; message.value = ''; repoSel.value = ''; fromProposal = null;");
-ib = issueView(Object.assign({}, ISSUE, { repo: "bulking-app" })); ib.filter((b) => b.text === "Edit first")[0].listeners.click();
-out.issueUnlisted = run("JSON.stringify([modes, message.value, repoSel.value, notes, fromProposal])");
 run("modes.length = 0; notes.length = 0; message.value = ''; repoSel.value = ''; fromProposal = null;");
 ib = issueView(Object.assign({}, ISSUE, { repo: null })); out.issueNoRepo = ib.map((b) => b.text + (b.disabled ? "[off]" : "")); out.issueNoRepoHtml = run("html(stream)");
+// no repository named: the editor has a repository box; Prepare with my changes stays off until one is chosen and there is text
+const selE = walkPred(run("stream"), (n) => n.tag === "select")[0], goN = walkPred(run("stream"), (n) => n.tag === "button" && n.text === "Prepare with my changes")[0];
+out.pickOptions = selE.children.map((o) => o.text); out.pickOff = goN.disabled;
+selE.value = "athena"; selE.listeners.change(); out.pickOn = goN.disabled;
+goN.listeners.click(); out.pickSent = run("prepared.slice(" + prepBefore + ")"); run("prepared.length = " + prepBefore + ";");
 out.issuePrepared = run("prepared.length") - prepBefore;
 // P4: the next steps are the harness's sentences, as text, with a button that only moves the person
 const NS = [{ job: "j20261126_052522_fcc7", kind: "research", state: "REPORT_READY", usd: 0.105, hint: "research", text: "The research is done. Read the report in the Research view. <b>x</b>" },
