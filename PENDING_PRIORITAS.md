@@ -216,3 +216,5 @@ Syarat buka ulang dari `docs/reviews/FABLE_PLAN_2026-11-11.md` bagian 4, kecuali
 - F51 (2026-11-29): instruksi penulis issue: balasan awam, maksimal lima kalimat pendek, tanpa kata teknis, satu pertanyaan dengan asumsi (#806). Belum diukur pada model (replay berbayar menunggu izin Atha, ~$0.02). Job --min-amount dipasang dari terminal (commit 06e3c27 di ledger-cli) karena kartu menahan oleh cek (h): contoh tier same yang setup-nya mengimpor stdlib tidak bisa ditampilkan sebagai angka; usul perbaikan gerbang (contoh same tidak boleh membuat kartu cacat) menunggu spek.
 
 - F52 (2026-11-29): gerbang (h) kartu pasang: contoh tier same yang tidak bisa ditampilkan tidak lagi menutup kartu (#807). Sisa polesan: judul topik terpotong, bottom nav Topics/Jobs/Cost, sembunyikan Decisions/Queue; B2.
+
+- F53 (2026-11-30): bottom nav Chat|Topics|Jobs|Cost, halaman Topics dan Jobs, panel kiri dibuang, Queue dan Decisions lama di menu ..., New issue keluar dari menu +, Edit first di dalam topik, judul topik per kata (#808). Belum dicoba Atha di ponsel. Berikutnya F54: langkah PRD dan antrean di topik (spek + review Opus, jalur uang), lalu Queue dihapus dari menu; B2.
