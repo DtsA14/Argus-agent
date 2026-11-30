@@ -37,7 +37,7 @@ def test_the_turn_is_posted_with_the_session_and_the_message_and_nothing_else():
 def test_nothing_of_a_proposal_goes_to_confirm_and_the_proposal_text_is_only_ever_a_text_node():
     box = JS.split("function proposalBox")[1].split("var stepSeen")[0]
     assert "/api/confirm" not in box and "token" not in box and "innerHTML" not in JS
-    assert box.count("var pb = proposalBody(e); if (pb) { prepare(pb); }") == 2 and box.count("prepare(") == 2                      # F48: both Prepare buttons send the one body
+    assert box.count("var pb = proposalBody(e);") == 2 and box.count("prepare(") == 2 and box.count("{ oneTap: true }") == 2                      # F48/F56: both buttons send the one body; a writer's is one tap
     body = JS.split("function proposalBody")[1].split("function proposalEditor")[0]
     assert re.findall(r'\{ action: "(\w+)"', body) == ["issue_new", "prd_new", "research_new"]
     assert "body.source_job = mgr.job" in body and "body.source_turn = String(e.n)" in body and 'p.route === "issue" && repo' in body and 'p.route === "prd" && repo' in body and "over.repo" in body
@@ -45,7 +45,7 @@ def test_nothing_of_a_proposal_goes_to_confirm_and_the_proposal_text_is_only_eve
 
 def test_the_source_is_added_to_a_form_only_from_a_proposal_and_every_move_clears_it():
     assert JS.count("fromProposal = null;") >= 2 and "fromProposal = { job: job, turn: e.n }" not in JS            # F53: nothing sets it any more (Edit first is in the topic); the clearing stays harmless
-    prep = JS.split("function prepare(body)")[1].split("var ctx")[0]
+    prep = JS.split("function prepare(body, opts)")[1].split("var ctx")[0]
     assert 'body.action === "research_new" || body.action === "prd_new" || body.action === "issue_new"' in prep and "body.source_job === undefined" in prep
     assert "issue_reply" not in prep and "issue_*" not in prep and 'indexOf("issue' not in prep
     setmode = JS.split("function setMode(m)")[1].split("issueForm.hidden")[0]
@@ -72,11 +72,11 @@ def test_the_foreman_view_is_text_with_its_speaker_and_the_budget_and_time_left(
 
 @needs_node
 def test_a_proposal_button_prepares_the_form_with_its_source_and_starts_nothing(out):
-    assert out["buttons"] == ["Prepare", "Edit first", "Prepare with my changes", "Prepare", "Edit first", "Prepare with my changes"]
+    assert out["buttons"] == ["Start", "Edit first", "Start with my changes", "Prepare", "Edit first", "Prepare with my changes"]            # F56: writers start by one tap; research still prepares a card
     assert [json.loads(x) for x in out["prepared"]] == [
         {"action": "prd_new", "repo": "ledger-cli", "message": "Tambah <b>ringkasan</b>", "source_job": "j20261126_023857_708b", "source_turn": "1"},
         {"action": "research_new", "message": "Bandingkan dua pustaka", "source_job": "j20261126_023857_708b", "source_turn": "4"}]
-    assert out["norepo"] == ["Prepare[off]", "Edit first", "Prepare with my changes[off]"]
+    assert out["norepo"] == ["Start[off]", "Edit first", "Start with my changes[off]"]
 
 
 @needs_node
@@ -193,18 +193,19 @@ def test_a_next_steps_value_that_is_not_a_list_draws_no_box():
 
 @needs_node
 def test_an_issue_proposal_has_prepare_with_its_source_and_an_editor_in_the_topic(out):                 # F44: SPEC_FOREMAN_ISSUE_PREPARE
-    assert out["issueButtons"] == ["Prepare", "Edit first", "Prepare with my changes"] and out["issuePrepared"] == 0
-    assert "The foreman proposes: an issue" in out["issueHtml"] and "Repo: ledger-cli" in out["issueHtml"] and "Nothing is started." in out["issueHtml"]
+    assert out["issueButtons"] == ["Start", "Edit first", "Start with my changes"] and out["issuePrepared"] == 0
+    assert "The foreman proposes: an issue" in out["issueHtml"] and "Repo: ledger-cli" in out["issueHtml"] and "Start begins the writer at once." in out["issueHtml"]
+    assert json.loads(out["issueOpts"]) == ['{"oneTap":true}'] and json.loads(out["preparedOpts"]) == ['{"oneTap":true}', None]          # the writers' Start is one tap; research is not
     assert [json.loads(x) for x in out["issueBodies"]] == [{"action": "issue_new", "repo": "ledger-cli", "message": "Tambah opsi --month <b>x</b>",
                                                              "source_job": "j20261126_023857_708b", "source_turn": "1"}]
-    assert out["issueNoRepo"] == ["Prepare[off]", "Edit first", "Prepare with my changes[off]"] and "Repo: none named: use Edit first" in out["issueNoRepoHtml"]
+    assert out["issueNoRepo"] == ["Start[off]", "Edit first", "Start with my changes[off]"] and "Repo: none named: use Edit first" in out["issueNoRepoHtml"]
 
 
 def test_the_issue_proposal_code_is_text_only_and_never_moves_to_another_view():       # F53: Edit first is in the topic
     box = JS.split("function proposalBox")[1].split("function nextStepsBox")[0]
     issue = box.split('if (p.route === "issue") {')[1].split("return b;")[0]
     assert "innerHTML" not in issue and issue.count('el("button"') == 2 and 'igo.disabled = !p.repo' in issue and 'setMode(' not in issue and "fromProposal" not in issue
-    assert "var pb = proposalBody(e); if (pb) { prepare(pb); }" in issue and "ied.hidden = !ied.hidden" in issue
+    assert "var pb = proposalBody(e); if (pb) { prepare(pb, { oneTap: true }); }" in issue and "ied.hidden = !ied.hidden" in issue
     editor = JS.split("function proposalEditor")[1].split("function proposalBox")[0]
     assert "innerHTML" not in editor and editor.count("prepare(") == 1 and "proposalBody(e, { repo: sel ? sel.value : null, message: area.value })" in editor and "setMode" not in editor
     show = JS.split("function showIssue")[1].split("get(")[0]
@@ -214,8 +215,8 @@ def test_the_issue_proposal_code_is_text_only_and_never_moves_to_another_view():
 def test_a_confirmed_issue_card_from_the_foreman_stays_in_the_chat_and_keeps_the_started_card():       # F46
     cb = JS.split('var c = renderCard(prep, function (r) {')[1].split("pending = c;")[0]
     man = cb.split('if (mode === "manager") {')[1].split("return;")[0]
-    assert 'body.action === "issue_new" && r.job' in man and "fastReload();" in man.split('body.action === "issue_new" && r.job')[1] and 'setMode("issue")' not in man and "showIssue" not in man            # F48: the person stays in the chat
-    assert 'body.action === "manager_new"' in man and "research_new" not in man and "prd_new" not in man          # research and PRD stay where they are
+    assert 'body.action === "issue_new" || body.action === "prd_new") && r.job' in man and "fastReload();" in man.split('body.action === "prd_new") && r.job')[1] and 'setMode("issue")' not in man and "showIssue" not in man            # F48: the person stays in the chat
+    assert 'body.action === "manager_new"' in man and "research_new" not in man          # research stays where it is (its Started card says where it went)
 
 
 @needs_node
@@ -297,8 +298,8 @@ def test_the_card_shows_the_readers_line_and_money_as_facts_from_the_server_and_
 @needs_node
 def test_a_proposal_already_confirmed_shows_started_and_no_button_and_an_unused_one_keeps_its_buttons(out):
     u, n = out["usedHtml"], out["unusedHtml"]
-    assert "Started: the issue writer (job jI7). Its steps are below." in u and "The foreman proposes" not in u and "Prepare" not in u.split("Steps of this topic")[0]
-    assert "The foreman proposes: an issue" in n and "Prepare" in n and "Started:" not in n
+    assert "Started: the issue writer (job jI7). Its steps are below." in u and "The foreman proposes" not in u and "Start" not in u.split("Steps of this topic")[0].replace("Started", "")
+    assert "The foreman proposes: an issue" in n and "Start" in n and "Started:" not in n
     assert out["usedPrd"] is True and out["usedResearch"] is True
 
 
@@ -357,11 +358,11 @@ def test_the_reply_box_sends_exactly_the_reply_body_and_a_blank_reply_sends_noth
 
 @needs_node
 def test_the_newest_unused_proposal_gets_its_card_by_itself_once_and_only_when_shown_and_free(out):         # F48
-    assert out["pAuto"] == [1, 1]
-    assert [json.loads(x) for x in out["pBody"]] == [{"action": "issue_new", "repo": "ledger-cli", "message": "Tambah opsi", "source_job": "jM", "source_turn": "1"}]
-    for k in ("pHidden", "pPending", "pBusy", "pSessionBusy", "pUsed", "pNoRepo", "pNotLast"):
-        assert out[k] == 0, k
-    assert out["pResearch"] == 1 and out["pAsk"] == out["pResearch"]                                         # research has no repo to need; "ask" prepares nothing
+    assert out["pAuto"] == [1, 1]                                                                              # F56: only research still gets its card by itself
+    assert [json.loads(x) for x in out["pBody"]] == [{"action": "research_new", "message": "Bandingkan dua pustaka", "source_job": "jM", "source_turn": "1"}]
+    for k in ("pHidden", "pPending", "pBusy", "pSessionBusy", "pUsed", "pNoRepo", "pNotLast", "pResearch", "pPrd"):
+        assert out[k] == 0, k                                                                                  # an issue or a PRD proposal gets no card by itself: it starts by the tap on Start
+    assert out["pAsk"] == out["pPrd"]
 
 
 @needs_node
@@ -460,3 +461,14 @@ def test_a_plan_or_queue_step_has_only_a_link_button_and_no_step_body():
     assert "plan" not in box and "queue" not in box and "prd_reply" not in box
     row = JS.split('if (st.act === "plan" || st.act === "queue") {')[1].split('if (st.act === "install") {')[0]
     assert "prepare(" not in row and "post(" not in row and 'setMode("cards")' in row and "showPlan(st.prd || st.job)" in row and 'showCard("queue", st.job)' in row
+
+
+@needs_node
+def test_the_editors_start_is_one_tap_too(out):                                                           # F56
+    assert json.loads(out["editOpts"]) == ['{"oneTap":true}']
+
+
+def test_the_card_confirms_itself_only_through_its_own_confirm_button_and_only_when_that_is_armed():
+    assert "c.confirmNow = function () { if (!ok.disabled) { ok.click(); } };" in JS               # the same click a thumb makes: the armed Confirm, its token, its digest
+    card = JS.split("function renderCard(prep, done) {")[1].split("  function prepare(body, opts) {")[0]
+    assert "ok.disabled = true;" in card and "var armed = setTimeout(function () { ok.disabled = false; }" in card

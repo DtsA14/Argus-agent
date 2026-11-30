@@ -405,6 +405,7 @@
     function settle() { clearTimeout(armed); clearTimeout(expire); ok.disabled = true; no.disabled = true; }
     no.addEventListener("click", function () { removeCard(c); });
     c.settle = settle;
+    c.confirmNow = function () { if (!ok.disabled) { ok.click(); } };
     ok.addEventListener("click", function () {
       if (ok.disabled) { return; }
       ok.disabled = true;
@@ -466,7 +467,11 @@
     pending = c;
     slot.appendChild(c);
   }
-  function prepare(body) {
+  var ONE_TAP_MAX_USD = 0.5;                              // F56: the most one turn of a writer may cost for its start to need no second tap
+  function oneTapSafe(card) {                           // a writer's start by one tap only when its card is clean (no machine flag) and one turn is small; any other card waits for its own Confirm
+    return !!card && (card.action === "issue_new" || card.action === "prd_new") && !(card.flags && card.flags.length) && typeof card.turn_cap_usd === "number" && card.turn_cap_usd > 0 && card.turn_cap_usd <= ONE_TAP_MAX_USD;
+  }
+  function prepare(body, opts) {
     if (busy || (pending && pending.sent)) { return; }
     busy = true;
     if (fromProposal && (body.action === "research_new" || body.action === "prd_new" || body.action === "issue_new") && body.source_job === undefined) { body.source_job = fromProposal.job; body.source_turn = String(fromProposal.turn); }
@@ -482,7 +487,7 @@
         fromProposal = null;                            // the source belongs to the one form it filled: a later form is the person's own
         if (mode === "manager") {
           if (body.action === "manager_new") { mgr.expect = 12; mgr.want = r.job || null; mgr.newTopic = false; loadManager(); }
-          else if (body.action === "issue_new" && r.job) { fastReload(); }                    // F48: stay in the chat: the writer's steps come under the conversation       // the writer is working on it: go and watch it; the Started card stays on screen (setMode would drop it)
+          else if ((body.action === "issue_new" || body.action === "prd_new") && r.job) { fastReload(); }                    // F48: stay in the chat: the writer's steps come under the conversation       // the writer is working on it: go and watch it; the Started card stays on screen (setMode would drop it)
           if (body.action === "issue_start" || body.action === "job_approve" || body.action === "patch_read_run" || body.action === "code_apply" || body.action === "issue_reply" || body.action === "prd_reply") { dropInstall(); fastReload(); }          // the step moved on: read the steps again (the next card comes by itself)
           return;                                         // research and PRD: the Started card says where it went
         }
@@ -496,6 +501,9 @@
       pending = c;
       slot.appendChild(c);
       c.scrollIntoView({ block: "nearest" });
+      if (opts && opts.oneTap && oneTapSafe(prep.card)) {       // F56: the tap on the proposal's Start was the decision; the same card, token and digest are confirmed once the server's minimum delay has passed
+        setTimeout(function () { if (pending === c && !c.sent && c.confirmNow) { c.confirmNow(); } }, Math.ceil((prep.min_delay_s || 1) * 1000) + 400);
+      }
     }).catch(function (e) {
       busy = false;
       if (pending && pending.sent) { return; }
@@ -1864,7 +1872,7 @@
       Array.prototype.forEach.call(repoSel.options, function (o) { var op = el("option", null, o.value); op.value = o.value; sel.appendChild(op); });
       box.appendChild(sel);
     }
-    var go = el("button", "go", "Prepare with my changes");
+    var go = el("button", "go", e.propose.route === "research" ? "Prepare with my changes" : "Start with my changes");
     go.type = "button";
     var ready = function () { go.disabled = area.value.trim().length === 0 || (sel !== null && !sel.value); };
     area.addEventListener("input", ready);
@@ -1873,7 +1881,7 @@
     go.addEventListener("click", function () {
       if (go.disabled) { return; }
       var pb = proposalBody(e, { repo: sel ? sel.value : null, message: area.value });
-      if (pb) { prepare(pb); }
+      if (pb) { prepare(pb, e.propose.route === "research" ? undefined : { oneTap: true }); }
     });
     box.appendChild(area);
     box.appendChild(go);
@@ -1894,12 +1902,12 @@
     b.appendChild(el("p", "msg", p.text));
     say(b, "model", "reason (written by the model)", p.why, "say");
     if (p.route === "issue") {                          // SPEC_FOREMAN_ISSUE_PREPARE: Prepare asks for the card of issue_new, with the source; the person reads it and confirms it
-      b.appendChild(el("p", "note", "Nothing is started. Prepare shows a card; you read it and confirm it yourself. Edit first lets you change the text here."));
+      b.appendChild(el("p", "note", "Start begins the writer at once. A card to check comes up only when something needs your attention. Edit first lets you change the text here."));
       var irow = el("div", "actions");
-      var igo = el("button", "go", "Prepare");
+      var igo = el("button", "go", "Start");
       igo.type = "button";
       igo.disabled = !p.repo;
-      igo.addEventListener("click", function () { var pb = proposalBody(e); if (pb) { prepare(pb); } });
+      igo.addEventListener("click", function () { var pb = proposalBody(e); if (pb) { prepare(pb, { oneTap: true }); } });
       var fill = el("button", null, "Edit first");
       fill.type = "button";
       var ied = proposalEditor(e);
@@ -1910,13 +1918,13 @@
       b.appendChild(ied);
       return b;
     }
-    b.appendChild(el("p", "note", "Nothing is started. Prepare shows a card; you read it and confirm it yourself."));
+    b.appendChild(el("p", "note", p.route === "research" ? "Nothing is started. Prepare shows a card; you read it and confirm it yourself." : "Start begins the writer at once. A card to check comes up only when something needs your attention."));
     var row = el("div", "actions");
     var ready = p.route === "research" || !!p.repo;
-    var go = el("button", "go", "Prepare");
+    var go = el("button", "go", p.route === "research" ? "Prepare" : "Start");
     go.type = "button";
     go.disabled = !ready;
-    go.addEventListener("click", function () { var pb = proposalBody(e); if (pb) { prepare(pb); } });
+    go.addEventListener("click", function () { var pb = proposalBody(e); if (pb) { prepare(pb, p.route === "research" ? undefined : { oneTap: true }); } });
     var edit = el("button", null, "Edit first");
     edit.type = "button";
     var red = proposalEditor(e);
@@ -2168,7 +2176,7 @@
     stream.appendChild(c);
     if (auto && mode === "manager" && !document.hidden && !stepSeen[stepKey(auto)] && !cardOnScreen() && !busy) { showStepCard(auto); }
     var lastE = (d.conversation || [])[(d.conversation || []).length - 1];       // F48: the newest proposal (and only that one, and only while it is the last thing said) gets its card by itself, once
-    var pbody = lastE && lastE.from === "manager" && !lastE.used ? proposalBody(lastE) : null;
+    var pbody = lastE && lastE.from === "manager" && !lastE.used && lastE.propose && lastE.propose.route === "research" ? proposalBody(lastE) : null;       // F56: a writer starts by the tap on Start; only research still gets its card by itself
     if (pbody && mode === "manager" && !document.hidden && !proposalSeen[mgr.job + ":" + lastE.n] && !cardOnScreen() && !busy && !d.busy) { proposalSeen[mgr.job + ":" + lastE.n] = true; prepare(pbody); }       // the card of the first waiting step, once per state, only while the tab is shown
   }
   function pollManager() {                              // after a turn is sent: read the session every 2 s until the answer is in, or 2 minutes
