@@ -260,7 +260,7 @@ class Plan:
                 "summary": cf["summary"], "issues": cf["items"], "queue_usd": float(q["max_usd"]), "job_cap_usd": float(q["job_cap_usd"]),
                 "list_sha": rq.list_sha(q), "ratio_text": ratio_text, "ack": ack or None,
                 "reason": reason if need_reason else None, "money": "approves up to this much for the queue; nothing runs yet"}
-        return card, {"job": f["job"], "queue": q["id"], "sha": rq.list_sha(q), "reason": reason if need_reason else None}
+        return card, {"job": f["job"], "queue": q["id"], "sha": rq.list_sha(q), "reason": reason if need_reason else None, "ack": ack or None}
 
     @staticmethod
     def flags(cf, ratio_text, need_ack=(), need_reason=False):
@@ -316,6 +316,8 @@ class Plan:
             reason_file = None
         else:
             tail = ["queue", "go", rp_["queue"], "--sha", rp_["sha"], "--via", "ui"]
+            if rp_.get("ack"):
+                tail += ["--ack-items", str(rp_["ack"])]                                   # SPEC_GATE_H_ACK: the issues the person ticked are stored with the approval
             reason_file = a.spawner.message_file(rp_["reason"]) if rp_.get("reason") else None
             if reason_file is not None:
                 tail += ["--reason-file", str(reason_file)]

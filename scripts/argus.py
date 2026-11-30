@@ -307,6 +307,7 @@ def main(argv=None, deps=None):
     qg.add_argument("--sha", required=True)
     qg.add_argument("--via", choices=rj.VIA, help="where the money was approved (SPEC_CHAT_T4A: the chat's daily cap counts it)")
     qg.add_argument("--reason-file", help="the human's reason (10-500 characters), stored with the approval; the chat asks for one when a machine flag is raised")
+    qg.add_argument("--ack-items", help="N[,N]: the issues you accept although they have no example of new behaviour (the chat's tick), stored with the approval; the install card reads it")
     qs = qsub.add_parser("step", help="at most one drafter run; otherwise what waits for a human. Never approves or applies")
     qs.add_argument("queue")
     qs.add_argument("--item", type=int, help="only if this is the next item (SPEC_CHAT_T4B 3); refused before anything is written otherwise")
@@ -500,7 +501,7 @@ def main(argv=None, deps=None):
             if o.queue_cmd == "status":
                 print(rq.status(o.queue, queues_dir=o.queues_dir, jobs_dir=o.jobs_dir))
                 return 0
-            q = (rq.go(o.queue, sha=o.sha, deps=deps, queues_dir=o.queues_dir, via=o.via,
+            q = (rq.go(o.queue, sha=o.sha, deps=deps, queues_dir=o.queues_dir, via=o.via, ack_items=_ack_items_arg(o.ack_items),
                         reason=_read_reason_file(o.reason_file) if o.reason_file else None) if o.queue_cmd == "go"
                  else rq.retry(o.queue, o.item, deps=deps, queues_dir=o.queues_dir, jobs_dir=o.jobs_dir) if o.queue_cmd == "retry"
                  else rq.close(o.queue, o.note, deps=deps, queues_dir=o.queues_dir))
@@ -798,6 +799,16 @@ def _readers_after_approve(o, cfg, deps):
         print(f"readers: {summary.get('final') or 'no final reading'} (billed ${float(summary.get('billed_usd') or 0):.4f})", file=sys.stderr)
     except (Exception, KeyboardInterrupt) as e:        # the approve stands whatever the readers do
         print(f"readers: not run ({type(e).__name__})", file=sys.stderr)
+
+
+def _ack_items_arg(text):
+    """The list of ints of `--ack-items N[,N]`, or None when it was not given; anything else is a refusal before anything is approved."""
+    if text is None:
+        return None
+    try:
+        return [int(x) for x in text.split(",")]
+    except ValueError:
+        raise rj.Refused("--ack-items must be issue numbers like 1 or 1,2; nothing was approved") from None
 
 
 if __name__ == "__main__":

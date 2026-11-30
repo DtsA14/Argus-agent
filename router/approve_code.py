@@ -234,7 +234,7 @@ class Install:
                                "sha patch tidak sama di review (job.json), provenance dan berkas patch, atau salah satunya tidak terbaca")
 
             res = er.chain(SimpleNamespace(id=job_id, data=data), c.jobs_dir, c.queues_dir)
-            # (h) at least one example of the new behaviour (a stated "no numbers checked by the machine" is not recorded anywhere yet). F52 (SPEC_GATE_H_SAME): an example that cannot be
+            # (h) at least one example of the new behaviour (the person's "no numbers checked by the machine" is the tick at the chat's `queue_go`, stored as `approved.ack_items`: F58, SPEC_GATE_H_ACK). F52 (SPEC_GATE_H_SAME): an example that cannot be
             # shown as numbers closes the card, EXCEPT one of tier exactly `same` (behaviour that must not change: it is no evidence of the new behaviour, and whether it holds on the final
             # code is condition (b)'s, not this one's); every other tier, an unknown tier and an unreadable block still close it.
             shown = item.get("examples") if isinstance(item.get("examples"), list) else []
@@ -248,6 +248,8 @@ class Install:
             elif res.get("standalone") is True:
                 checks["h"] = _chk("h", None, "tidak berlaku: job ini bukan item antrean PRD, tidak ada kartu rencana yang bisa memuat contoh; "
                                               "yang menjaga: dua pembaca patch dan Anda membaca seluruh patch" + extra)
+            elif res.get("chat_acked") is True and isinstance(item.get("examples"), list):      # F58 (SPEC_GATE_H_ACK): the person ticked this issue at "Run queue" in the chat
+                checks["h"] = _chk("h", None, "tidak berlaku: issue antrean tanpa contoh perilaku baru; Anda menerimanya di Run queue (antrean disetujui dari chat, issue " + str(res.get("chat_acked_item")) + " tercatat)" + extra)
             else:
                 checks["h"] = _chk("h", False, "tidak ada contoh untuk perilaku yang baru; pernyataan 'tanpa angka yang diperiksa mesin' belum tercatat di kartu rencana" + extra)
 
