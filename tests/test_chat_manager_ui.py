@@ -461,3 +461,14 @@ def test_a_plan_or_queue_step_has_only_a_link_button_and_no_step_body():
     assert "plan" not in box and "queue" not in box and "prd_reply" not in box
     row = JS.split('if (st.act === "plan" || st.act === "queue") {')[1].split('if (st.act === "install") {')[0]
     assert "prepare(" not in row and "post(" not in row and 'setMode("cards")' in row and "showPlan(st.prd || st.job)" in row and 'showCard("queue", st.job)' in row
+
+
+@needs_node
+def test_the_editors_start_is_one_tap_too(out):                                                           # F56
+    assert json.loads(out["editOpts"]) == ['{"oneTap":true}']
+
+
+def test_the_card_confirms_itself_only_through_its_own_confirm_button_and_only_when_that_is_armed():
+    assert "c.confirmNow = function () { if (!ok.disabled) { ok.click(); } };" in JS               # the same click a thumb makes: the armed Confirm, its token, its digest
+    card = JS.split("function renderCard(prep, done) {")[1].split("  function prepare(body, opts) {")[0]
+    assert "ok.disabled = true;" in card and "var armed = setTimeout(function () { ok.disabled = false; }" in card

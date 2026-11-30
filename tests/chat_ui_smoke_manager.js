@@ -92,7 +92,7 @@ const taE = walkPred(run("stream"), (n) => n.tag === "textarea")[0], goE = walkP
 out.editStart = [taE.value, goE.disabled, taE.maxLength];
 taE.value = "  "; taE.listeners.input(); out.editBlank = goE.disabled; goE.listeners.click(); out.editBlankSent = run("prepared.length") - prepE;
 taE.value = "Teks <b>yang diubah</b>"; taE.listeners.input(); goE.listeners.click();
-out.editSent = run("prepared.slice(" + prepE + ")"); out.editNoMove = [run("modes.length") - modesE, run("fromProposal")];
+out.editOpts = run("JSON.stringify(preparedOpts.slice(-1))"); out.editSent = run("prepared.slice(" + prepE + ")"); out.editNoMove = [run("modes.length") - modesE, run("fromProposal")];
 run("prepared.length = " + prepE + ";");
 // the no-repo prd proposal has its Prepare off
 run("mgr.data = " + JSON.stringify(D({ conversation: [{ from: "manager", n: 1, say: "x", propose: Object.assign({}, P, { repo: null }) }] })) + "; renderManager();");
