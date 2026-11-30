@@ -47,6 +47,29 @@ READERS_READING = "The two patch readers are reading the patch (about 1.5 minute
 READ_DONE = "The readers have read the patch: the install card is below."
 RUN_GOING = "A run is going on for this job (the readers or the install). Wait for it to end."
 FINALS_MAX = 3                                      # install cards read per list (each reads the patch file): the rest keep the plain sentence
+PRD_SENTENCE = {
+    "NEW": "The PRD writer is starting.",
+    "WRITING": "The PRD writer is working on the plan.",
+    "AWAITING_HUMAN": "The plan is ready: read it, then accept it or answer the writer.",
+    "WRITE_FAILED": "The PRD writer failed. You can reply to try again.",
+    rj.ABANDONED: "This PRD was abandoned.",
+    rj.BLOCKED: "This PRD is blocked.",
+}
+QUEUE_SENTENCE = {
+    "PENDING": "The plan is accepted and the queue exists. The money is not released yet: open the plan card.",
+    "WAITING": "The queue is going, one issue at a time. Open the queue card for the next step.",
+    "STOPPED": "The queue stopped at an issue. Open the queue card to see why.",
+    "DONE": "Every issue of the queue is done.",
+    "CLOSED": "This queue was closed.",
+    None: "The queue's state cannot be shown here: open the queue card.",
+}
+QUEUE_NOT_UI = "This queue was approved from the terminal: its steps stay in the terminal."
+ITEM_NEXT = "Not started yet. It is next: open the queue card to start it."
+ITEM_LATER = "Not started yet. It waits for the issues before it."
+ITEM_DRAFT = "The draft waits for you: open the queue card to accept it."
+ITEM_NOT_BOUND = "This job is not an issue of this queue at this commit: open the queue card."
+ITEM_FAILED = "This issue stopped. The queue card says what to do (it is done from the terminal)."
+QUEUES_PER_PRD, ITEM_STEPS_MAX, QUEUE_ID_LEN = 3, 8, 64
 CUT_OFF = "The start of the code job was cut off. Start it again from the terminal or abandon the issue."
 STARTING = "The issue is starting."
 STARTING_CODE = "The code job is being started: its draft is being written."
@@ -73,7 +96,12 @@ class TopicSteps:
         self.a = a
         self.prog = Progress(a)
 
+    CHAIN_ACTIONS = ("issue_new", "prd_new")
+
     def issue_jobs(self, sessions):
+        return [j for act, j in self.chain_jobs(sessions) if act == "issue_new"]
+
+    def chain_jobs(self, sessions):
         """The issue jobs (newest first, at most TOPIC_STEPS_MAX, each once) confirmed from one of `sessions`, read from the last 1 MiB of the chat's own audit."""
         try:
             with open(self.a.audit_path, "rb") as f:
@@ -88,13 +116,13 @@ class TopicSteps:
                 if not any(x in line for x in sessions):
                     continue
                 r = json.loads(line)
-                if not (r.get("ok") == "confirm" and r.get("action") == "issue_new" and r.get("source_job") in sessions):
+                if not (r.get("ok") == "confirm" and r.get("action") in self.CHAIN_ACTIONS and r.get("source_job") in sessions):
                     continue
                 job = r.get("job")
                 if not isinstance(job, str) or not UI_ID.fullmatch(job) or job in seen:
                     continue
                 seen.add(job)
-                out.append(job)
+                out.append((r["action"], job))
                 if len(out) >= TOPIC_STEPS_MAX:
                     break
             except (ValueError, KeyError, TypeError, AttributeError):
@@ -133,9 +161,10 @@ class TopicSteps:
         sessions = [x["id"] for x in a.topic_sessions(session)] or [session]
         out, listed = [], set()
         self.finals = 0
-        for issue_id in self.issue_jobs(sessions):
+        self.items_left = ITEM_STEPS_MAX
+        for action, job_id in self.chain_jobs(sessions):
             try:
-                step = self._one(issue_id, listed)
+                step = self._one(job_id, listed) if action == "issue_new" else self._prd(job_id, listed)
             except (OSError, ValueError, KeyError, TypeError, AttributeError, ArithmeticError, rj.Refused, RecursionError):
                 step = None                                                # one hostile job file costs its own step, not the list
             if step:
@@ -207,12 +236,130 @@ class TopicSteps:
             title = _scrub(first.lstrip("# ").strip(), TITLE_MAX) or None
             if state not in (ri.AWAITING_HUMAN, ri.WRITE_FAILED):
                 return title, None
-            last = next((e for e in reversed(v.data.get("conversation") or []) if isinstance(e, dict) and e.get("from") == "writer"), None)
-            qs = [_scrub(q, QUESTION_MAX) for q in ((last or {}).get("questions") or []) if isinstance(q, str)][:QUESTIONS_MAX]
-            say = _scrub((last or {}).get("text") or "", WRITER_MAX) if last else ""
-            return title, {"say": say, "questions": qs, "can_reply": True}
+            return title, self._words(v.data.get("conversation"))
         except Exception:
             return None, None
+
+    @staticmethod
+    def _words(conversation):
+        """The writer's last message and its questions from a conversation list, scrubbed and cut (a model's words)."""
+        last = next((e for e in reversed(conversation or []) if isinstance(e, dict) and e.get("from") == "writer"), None)
+        qs = [_scrub(q, QUESTION_MAX) for q in ((last or {}).get("questions") or []) if isinstance(q, str)][:QUESTIONS_MAX]
+        say = _scrub((last or {}).get("text") or "", WRITER_MAX) if last else ""
+        return {"say": say, "questions": qs, "can_reply": True}
+
+    def _prd(self, prd_id, listed):
+        """F54: the PRD job of a topic as a step, its queues (the ones made from it) and the issues of the newest queue that started a job; all from files, never from a card's state."""
+        a = self.a
+        got = a._read_data(prd_id, ledgers=False)
+        if got is None:
+            return [{"job": prd_id, "kind": "prd", "state": "STARTING", "usd": None, "text": PRD_SENTENCE["NEW"], "act": None}]
+        d, usd = got
+        if d.get("kind") != "prd":
+            return None
+        state = d.get("state")
+        state = state if isinstance(state, str) and STATE_SHAPE.fullmatch(state) else "UNKNOWN"
+        step = {"job": prd_id, "kind": "prd", "state": state, "usd": _usd(usd), "text": PRD_SENTENCE.get(state, UNKNOWN), "act": "plan" if state in (ri.AWAITING_HUMAN, ri.WRITE_FAILED) else None}
+        if state == ri.WRITING:
+            pr = self.prog.writer(prd_id, d)
+            if pr:
+                step["progress"] = pr
+        if state in (ri.AWAITING_HUMAN, ri.WRITE_FAILED):
+            try:
+                step["writer"] = self._words(d.get("conversation"))
+            except Exception:
+                pass
+        return [step, *self._queues_of(prd_id, listed)]
+
+    def _queues_of(self, prd_id, listed):
+        """The queues made from this PRD job (the exact link of the plan card: `cards._prd_job_of`, the same jobs directory), newest first, at most QUEUES_PER_PRD; the newest one's started issues follow its step."""
+        c = self.a.cards
+        try:
+            rows, _cut = c._queue_rows(derive=False)
+        except Exception:
+            return []
+        ids = [r["id"] for r in rows if r.get("prd_job") == prd_id][:QUEUES_PER_PRD]
+        out = []
+        qfd = c._queues_fd()
+        if qfd is None:
+            return []
+        try:
+            for n, qid in enumerate(ids):
+                try:
+                    got = c._queue_json(qfd, qid)
+                    if got is None:
+                        continue
+                    q, dfd = got
+                    os.close(dfd)
+                    if not c._same_jobs_dir(q):
+                        continue
+                    state, _nxt, facts = c._derive(q)
+                    out.extend(self._queue_steps(prd_id, qid, q, state, facts, listed, expand=(n == 0)))
+                except (OSError, ValueError, KeyError, TypeError, AttributeError, ArithmeticError, RecursionError, rj.Refused):
+                    continue
+        finally:
+            os.close(qfd)
+        return out
+
+    def _queue_steps(self, prd_id, qid, q, state, facts, listed, expand):
+        ap = q.get("approved") if isinstance(q.get("approved"), dict) else None
+        ui = bool(ap and ap.get("via") == "ui")
+        n_items = len(q.get("items") or [])
+        applied = sum(1 for f in facts if isinstance(f, dict) and f.get("applied"))
+        text = QUEUE_SENTENCE.get(state, QUEUE_SENTENCE[None])
+        if ap and not ui and state in ("WAITING", "STOPPED", "DONE"):
+            text = QUEUE_NOT_UI
+        elif state in ("WAITING", "STOPPED", "DONE") and n_items:
+            text += f" {applied} of {n_items} issues applied."
+        act = None
+        if state == "PENDING":
+            act = "plan"                                                  # the money is released on the plan card of the PRD job
+        elif ui and state == "STOPPED":
+            act = "queue"
+        elif ui and state == "WAITING":                                   # only when the queue card has something to do now: the next issue has no job yet, or its draft waits
+            nxt = next((info for item, info in zip(q.get("items") or [], facts) if not (isinstance(info, dict) and info.get("applied"))), None)
+            if not isinstance(nxt, dict) or not nxt.get("job") or nxt.get("job_state") == rj.AWAITING_APPROVAL:
+                act = "queue"
+        out = [{"job": qid, "kind": "queue", "state": state if isinstance(state, str) else "UNKNOWN", "usd": None, "text": text, "act": act, "prd": prd_id, "items": n_items}]
+        if not (expand and state in ("WAITING", "STOPPED", "DONE")):
+            return out
+        for item, info in zip(q.get("items") or [], facts):
+            if not isinstance(info, dict) or not info.get("job") or self.items_left <= 0:
+                continue
+            code_id = info["job"]
+            if code_id in listed:
+                continue
+            listed.add(code_id)
+            self.items_left -= 1
+            out.append(self._item_step(qid, item, info))
+        return out
+
+    def _item_step(self, qid, item, info):
+        a = self.a
+        code_id = info["job"]
+        cstate = info.get("job_state")
+        cstate = cstate if isinstance(cstate, str) and STATE_SHAPE.fullmatch(cstate) else "UNKNOWN"
+        cstep = {"job": code_id, "kind": "item", "queue": qid, "n": item.get("n"), "state": cstate, "usd": _usd(info.get("spent")), "text": CODE_SENTENCE.get(cstate, UNKNOWN), "act": None}
+        if not info.get("bound"):
+            cstep["text"] = ITEM_NOT_BOUND
+            return cstep
+        if cstate == rj.AWAITING_APPROVAL:
+            cstep["text"] = ITEM_DRAFT
+        elif cstate in (rj.DRAFT_FAILED, rj.AGENT_FAILED, rj.REJECTED, rj.BLOCKED, rj.ABANDONED, rj.REVIEW_INVALID):
+            cstep["text"] = ITEM_FAILED
+        got = a._read_data(code_id, ledgers=False)
+        if cstate in (rj.DRAFTING, rj.AGENT_RUNNING) and got:
+            pr = self.prog.code(code_id, got[0], cstate)
+            if pr:
+                cstep["progress"] = pr
+        if cstate == rj.REVIEW_READY:
+            cstep["act"] = ACT_CODE.get(cstate)                          # patch_read_run, as the readers of a standalone job; _readers_text turns it into the install card when the readings are final
+            self._readers_text(code_id, cstate, cstep)
+            if cstep["text"] == READERS_READING:
+                pr = self.prog.readers(code_id)
+                if pr:
+                    cstep["progress"] = pr
+        return cstep
 
     def _readers_text(self, code_id, cstate, cstep):
         """SPEC_AUTO_PATCH_READERS 3.7: the sentence of a step while the readers follow the agent by themselves, and once they are done. The flag is the running child's own (a restart kills the

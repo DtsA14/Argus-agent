@@ -483,7 +483,7 @@
         if (mode === "manager") {
           if (body.action === "manager_new") { mgr.expect = 12; mgr.want = r.job || null; mgr.newTopic = false; loadManager(); }
           else if (body.action === "issue_new" && r.job) { fastReload(); }                    // F48: stay in the chat: the writer's steps come under the conversation       // the writer is working on it: go and watch it; the Started card stays on screen (setMode would drop it)
-          if (body.action === "issue_start" || body.action === "job_approve" || body.action === "patch_read_run" || body.action === "code_apply" || body.action === "issue_reply") { dropInstall(); fastReload(); }          // the step moved on: read the steps again (the next card comes by itself)
+          if (body.action === "issue_start" || body.action === "job_approve" || body.action === "patch_read_run" || body.action === "code_apply" || body.action === "issue_reply" || body.action === "prd_reply") { dropInstall(); fastReload(); }          // the step moved on: read the steps again (the next card comes by itself)
           return;                                         // research and PRD: the Started card says where it went
         }
         if (mode === "research") { loadResearch(); if (r.job) { showResearch(r.job); } return; }
@@ -1992,7 +1992,7 @@
   function anyProgress(m) { return (m.topic_steps || []).some(function (st) { return !!st.progress; }); }
   var STEP_LABEL = { issue_start: "Start the code job", job_approve: "Send the draft to the agent", patch_read_run: "Read the patch with two models" };
   var replyNodes = {};                                    // F50: job|state|act -> its reply box, re-attached at a redraw so what was typed stays
-  function issueReplyBox(job, extra) {                          // F48: the reply to the issue writer, inside the topic; it only asks for the card of `issue_reply` (a typed message), the card is confirmed as before
+  function issueReplyBox(job, extra, action) {           // action: issue_reply (the issue writer) or prd_reply (the PRD writer); the body is the job and the typed message, nothing else                          // F48: the reply to the issue writer, inside the topic; it only asks for the card of `issue_reply` (a typed message), the card is confirmed as before
     var box = el("div", "nav");
     var ta = el("textarea", "reply");
     ta.rows = 3;
@@ -2002,7 +2002,7 @@
     b.type = "button";
     b.disabled = true;
     ta.addEventListener("input", function () { b.disabled = ta.value.trim().length === 0; });
-    b.addEventListener("click", function () { if (!b.disabled) { prepare({ action: "issue_reply", job: job, message: ta.value }); } });
+    b.addEventListener("click", function () { if (!b.disabled) { prepare({ action: action === "prd_reply" ? "prd_reply" : "issue_reply", job: job, message: ta.value }); } });
     var line = el("div", "actions");
     line.appendChild(b);
     if (extra) { line.appendChild(extra); }                // F49: the step's own button sits beside "Prepare reply"
@@ -2019,7 +2019,7 @@
     var keepReply = {};
     items.forEach(function (st) {
       var row = el("div", "step");
-      row.appendChild(el("p", "step-title", st.kind === "code" ? "Code job" : "Issue writer"));        // F49: who it is; the model's words below carry no label of their own
+      row.appendChild(el("p", "step-title", st.kind === "code" ? "Code job" : st.kind === "prd" ? "PRD writer" : st.kind === "queue" ? "Queue" : st.kind === "item" ? "Queue issue " + (typeof st.n === "number" ? st.n : "") : "Issue writer"));        // F49: who it is; the model's words below carry no label of their own
       row.appendChild(el("p", "note", st.text));
       if (st.progress) { var pl = el("p", "progress", String(st.progress.line)); progressNodes[st.job] = pl; row.appendChild(pl); }          // F50: what the run is doing now
       if (st.writer) {
@@ -2031,10 +2031,18 @@
       if (st.writer && st.writer.can_reply) {
         var rk = st.job + "|" + st.state + "|" + st.act;
         keepReply[rk] = true;
-        if (!replyNodes[rk]) { replyNodes[rk] = issueReplyBox(st.job, goBtn); }
+        if (!replyNodes[rk]) { replyNodes[rk] = issueReplyBox(st.job, goBtn, st.kind === "prd" ? "prd_reply" : "issue_reply"); }
         row.appendChild(replyNodes[rk]);
       }
       else if (goBtn) { var arow = el("div", "actions"); arow.appendChild(goBtn); row.appendChild(arow); }
+      if (st.act === "plan" || st.act === "queue") {         // F54, first stage: the money and approval forms are the Queue view's own; the step opens that card (the card's buttons are unchanged)
+        var lk = el("button", null, st.act === "plan" ? "Open the plan card" : "Open the queue card");
+        lk.type = "button";
+        lk.addEventListener("click", function () { setMode("cards"); if (st.act === "plan") { showPlan(st.prd || st.job); } else { showCard("queue", st.job); } });
+        var lrow = el("div", "actions");
+        lrow.appendChild(lk);
+        row.appendChild(lrow);
+      }
       if (st.act === "install") {
         if (st.job === instJob) { row.appendChild(installBox(st)); }
         else { var ib = el("button", null, "Show the install card"); ib.type = "button"; ib.addEventListener("click", function () { installWanted = st.job; dropInstall(); renderManager(); }); row.appendChild(ib); }
