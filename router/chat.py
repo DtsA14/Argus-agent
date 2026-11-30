@@ -45,7 +45,7 @@ STATIC_TYPES = {"index.html": "text/html; charset=utf-8", "app.js": "text/javasc
 STATIC_SHA256 = {
     "index.html": "f5b9ff32cb0ecfcb4ce2855e934f17990d9bc69ba5303a1c19eb802543e8f61b",
     "app.js": "abf15d31eabf57ce1d987174c47da4888207924c182c8b3a1726d7923ab5b361",
-    "app.css": "776491a40cd5cde201b8032be6ef17bfb26f5dfa877514b5cdfb24d2f9b6925b",
+    "app.css": "2e4a15c310f007fb4fcfae44f524ba124edd2889ca0d67925ea2a1329fbfa5f6",
 }
 
 
