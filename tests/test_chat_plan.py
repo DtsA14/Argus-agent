@@ -777,3 +777,23 @@ def test_an_accepted_item_prints_the_accepted_line_only_and_the_reason_is_cut_an
     mine = [f for f in out["card"]["flags"] if f.startswith("issue 1:")]
     assert len(mine) == 1 and "accepted in writing" in mine[0] and "no two agreeing" not in mine[0]
     assert len(mine[0]) < 450 and "sk-or-v1" not in " ".join(out["card"]["flags"])
+
+
+# ---- F58: the ticked issues go to `queue go --ack-items` ------------------------------------------------------------------------------
+
+def test_the_ticked_issues_go_to_the_cli_as_ack_items_so_the_approval_stores_them(svc):
+    setup(svc)
+    out = prep_go(svc, ack="1,2")[1]
+    svc.confirm(out["token"])
+    (argv,) = svc.cli
+    assert argv[argv.index("--ack-items") + 1] == "1,2"
+
+
+def test_one_ticked_issue_goes_through_as_ack_items_too(svc):
+    setup(svc, texts=TWO[:1], max_usd=2.9)
+    s, out = prep_go(svc, ack="1")
+    assert s == 200
+    token = out["token"]
+    svc.confirm(token)
+    (argv,) = svc.cli
+    assert argv[argv.index("--ack-items") + 1] == "1"

@@ -222,9 +222,19 @@ def _all(queues_dir):
     return out
 
 
-def go(qid, *, sha, deps, queues_dir=QUEUES, via=None, reason=None):
+def ack_items_ok(ack, n_items):
+    """The sorted list of distinct item numbers 1..n_items of `ack` (a list of ints), or None when it is not that (SPEC_GATE_H_ACK: the issues the human accepted without an example of new behaviour)."""
+    if not isinstance(ack, list) or not ack or len(ack) > n_items:
+        return None
+    if not all(isinstance(x, int) and not isinstance(x, bool) and 1 <= x <= n_items for x in ack) or len(set(ack)) != len(ack):
+        return None
+    return sorted(ack)
+
+
+def go(qid, *, sha, deps, queues_dir=QUEUES, via=None, reason=None, ack_items=None):
     """The human approves the list and the money: sha is (12+ hex of) the list sha `new` printed. via: where it was decided (SPEC_CHAT_T4A 4: the chat's
-    daily cap counts a queue approved via the UI); reason: the human's typed reason (SPEC_CHAT_T4A 3), stored with the approval."""
+    daily cap counts a queue approved via the UI); reason: the human's typed reason (SPEC_CHAT_T4A 3), stored with the approval; ack_items: the issues the human accepted
+    although they have no example of new behaviour (the chat's `queue_go` ticks), stored as `approved.ack_items` (SPEC_GATE_H_ACK: the install card's (h) reads it)."""
     if via is not None and via not in rj.VIA:
         raise Refused(f"via {via!r} is not one of {', '.join(rj.VIA)}; nothing was approved")
     if reason is not None:
@@ -244,8 +254,13 @@ def go(qid, *, sha, deps, queues_dir=QUEUES, via=None, reason=None):
             raise Refused(f"the list is {want[:12]}, not the {sha!r} given; nothing was approved")
         for item in q["items"]:
             _issue_text(d, item)
+        acked = None
+        if ack_items is not None:
+            acked = ack_items_ok(ack_items, len(q["items"]))
+            if acked is None:
+                raise Refused(f"--ack-items must be distinct issue numbers from 1 to {len(q['items'])}; nothing was approved")
         q["approved"] = {"sha": want, "at": deps.clock(), "by": os.environ.get("USER"), "actor": rj.actor(via), **({"via": via} if via else {}),
-                         **({"reason": reason} if reason else {})}
+                         **({"reason": reason} if reason else {}), **({"ack_items": acked} if acked else {})}
         _save(d, q)
         return q
 

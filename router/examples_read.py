@@ -526,6 +526,27 @@ def accept(job_id, item, bundle_sha, concerns_sha, reason, *, deps, jobs_dir=rj.
 
 # ---- the chain from a code job back to the note (SPEC_KARTU_SETUJU 5, "Rantai ikatan ke job code") --------------------------------------
 
+# SPEC_GATE_H_ACK: queues approved from the chat before `queue go --ack-items` existed. The chat's `queue_go` already refused them unless every issue with no example of new
+# behaviour was ticked (since 2026-11-22), so their `approved` record holds no list but the tick was given for every such issue. An exact list; nothing else is grandfathered.
+LEGACY_ACKED = ("q20261125T074538Z-310a", "q20261126T131125Z-33b8", "q20261130T160845Z-c00a")
+
+
+def _chat_acked(q, it):
+    """Whether the human accepted, at `queue_go` in the chat, that this item has no example of new behaviour: the queue was made from a PRD folder, approved with `via == "ui"` on its
+    current list (the sha), is not closed, and either lists this item number in `approved.ack_items` or is one of LEGACY_ACKED (no list, the chat's tick was always required). Never
+    raises and never opens a gate on an error: any doubt is False."""
+    try:
+        ap = q.get("approved")
+        if not (q.get("prd") and isinstance(ap, dict) and ap.get("via") == "ui" and ap.get("sha") == rq.list_sha(q) and not q.get("closed")):
+            return False
+        n, listed = it.get("n"), ap.get("ack_items")
+        if isinstance(listed, list):
+            return isinstance(n, int) and not isinstance(n, bool) and all(isinstance(x, int) and not isinstance(x, bool) for x in listed) and n in listed
+        return "ack_items" not in ap and q.get("id") in LEGACY_ACKED
+    except Exception:
+        return False
+
+
 def _chain_result(applicable, ok, kind, why, **more):
     return {"applicable": applicable, "ok": ok, "kind": kind, "why": why, "rec": None, "prd_job": None, "item": None, **more}
 
@@ -609,8 +630,10 @@ def _chain(job, jobs_dir, queues_dir):
     finally:
         os.close(qfd)
 
+    acked = {"v": False, "n": None}                       # set once the job's issue is known to be the item's (below); before that nothing is acknowledged
+
     def bad(why, **more):
-        return _chain_result(True, False, more.pop("kind", "tidak_terbaca"), why, **more)
+        return _chain_result(True, False, more.pop("kind", "tidak_terbaca"), why, chat_acked=acked["v"], chat_acked_item=acked["n"], **more)
     if unusable:
         return bad(f"queue {unusable[0]} names this job but cannot be used (damaged, too large, or of another jobs directory)")
     if not matches:
@@ -623,9 +646,11 @@ def _chain(job, jobs_dir, queues_dir):
     own = (job.data.get("inputs") or {}).get("issue")
     if not isinstance(own, str) or hashlib.sha256(own.encode("utf-8")).hexdigest() != it.get("issue_sha256"):
         return bad("the job's issue is not the issue of its queue item")
+    acked["v"] = _chat_acked(q, it)                        # after the binding above: only an item whose issue is the approved one can be acknowledged
+    acked["n"] = it.get("n")
     present, parsed, problems = eg.extract(own)           # the issue IS the queue item's (sha): whether it has examples is decided here, not by a PRD that may have changed
     if not present:
-        return _chain_result(False, True, "tidak_berlaku", "the queue item's issue has no examples block")
+        return _chain_result(False, True, "tidak_berlaku", "the queue item's issue has no examples block", chat_acked=acked["v"], chat_acked_item=acked["n"])
     if problems or not parsed:
         return bad("the examples block of the job's issue cannot be read")
     prd_job = c._prd_job_of(q)
@@ -655,5 +680,5 @@ def _chain(job, jobs_dir, queues_dir):
     if kind == "concerns":                               # a human accepted these very concerns in writing (SPEC_ACCEPT_DOMAIN_CONCERNS): apply may go on, the card says so
         acc = accepted_for(jobs_dir, prd_job, n)
         if acc is not None:
-            return _chain_result(True, True, "accepted", f"the domain reader's concerns were accepted in writing: {acc['reason']}", rec=rec, accepted=acc, **more)
-    return _chain_result(True, kind == "ok", kind, why, rec=rec, **more)
+            return _chain_result(True, True, "accepted", f"the domain reader's concerns were accepted in writing: {acc['reason']}", rec=rec, accepted=acc, chat_acked=acked["v"], chat_acked_item=acked["n"], **more)
+    return _chain_result(True, kind == "ok", kind, why, rec=rec, chat_acked=acked["v"], chat_acked_item=acked["n"], **more)

@@ -64,7 +64,7 @@ it is strict-lane. A hint that becomes a gate (refuses, fails or blocks somethin
   cap). It takes exactly `{session, message}`, passes every gate of a POST, writes one audit line before the run starts (no text), builds one fixed argv (`argus manager turn`), and refuses when
   the session is not `via ui`, not open, expired, busy or out of budget. Flag any other route that spends without prepare and confirm, any model output that reaches `confirm` or a token, and any
   change that lets a turn start anything but that argv.
-- The chat's only approvals are `prd_approve` and `queue_go` (SPEC_CHAT_T4A), each through prepare and confirm; the client sends only the PRD job's id (plus `ack`
+- The chat's only approvals are `prd_approve` and `queue_go` (SPEC_CHAT_T4A), each through prepare and confirm; the client sends only the PRD job's id (plus `ack` The ticks of `ack` are stored as `approved.ack_items` (`queue go --ack-items`); the install card's (h) reads them for an issue with no example of new behaviour (SPEC_GATE_H_ACK, F58); three queues approved before that are listed in `examples_read.LEGACY_ACKED`.
   and `reason` when a machine flag asks), the server reads the folder, the queue, the shas and the money; the machine's refusals (two agreeing readings, the
   acknowledgement, the cost reason) are enforced on the server, not only in a page; the queue's money counts in the daily cap. For the items of a queue that the chat
   itself approved (`approved.via == "ui"`) there are two more, `queue_step` and `draft_approve` (SPEC_CHAT_T4B; the client sends only the queue id, the server derives
