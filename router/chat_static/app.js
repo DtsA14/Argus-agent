@@ -2138,6 +2138,14 @@
       else if (goBtn || accBtn) { var arow = el("div", "actions"); if (goBtn) { arow.appendChild(goBtn); } if (accBtn) { arow.appendChild(accBtn); } row.appendChild(arow); }
       var panelJob = st.kind === "prd" ? st.job : st.kind === "queue" ? st.prd : null;
       if (accBtn && panelJob && acceptPanels[panelJob]) { row.appendChild(acceptPanels[panelJob]); }
+      if ((st.next === "queue_step" || st.next === "draft_approve") && typeof st.next_n === "number" && !doneG[gOf[idx]]) {          // F65: the queue card's one button, here; the body is the queue id and nothing else, the card that comes is the queue card's own
+        var nb = el("button", "go", st.next === "queue_step" ? "Start issue " + st.next_n : "Accept draft of issue " + st.next_n);
+        nb.type = "button";
+        nb.addEventListener("click", function () { prepare({ action: st.next, queue: st.kind === "queue" ? st.job : st.queue }); });
+        var nrow = el("div", "actions");
+        nrow.appendChild(nb);
+        row.appendChild(nrow);
+      }
       if ((st.act === "plan" || st.act === "queue") && !doneG[gOf[idx]]) {         // F54, first stage: the money and approval forms are the Queue view's own; the step opens that card (the card's buttons are unchanged)
         var lk = el("button", null, st.act === "plan" ? "Open the plan card" : "Open the queue card");
         lk.type = "button";

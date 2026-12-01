@@ -389,3 +389,58 @@ def test_a_code_job_that_is_both_an_issue_start_of_the_topic_and_an_item_of_its_
     qj["items"][0]["job"] = CODE1
     (d / "queue.json").write_text(json.dumps(qj))
     assert [x["job"] for x in steps(svc) if x["job"] == CODE1] == [CODE1]
+
+
+# ---- F65: the one button the queue card would offer, named on the step (the page sends the queue id only; the server still builds and refuses the real card) ----------
+
+def test_the_queue_step_names_the_start_of_the_first_issue_not_yet_started(svc):
+    prd_job(svc)
+    link(svc)
+    queue(svc)
+    n = queue_step(svc)
+    assert n["next"] == "queue_step" and n["next_n"] == 1
+
+
+def test_the_issue_step_whose_draft_waits_names_the_draft_approval_and_the_queue_step_does_not(svc):
+    prd_job(svc)
+    link(svc)
+    queue(svc)
+    started(svc, "AWAITING_APPROVAL")
+    st = steps(svc)
+    q = [x for x in st if x["kind"] == "queue"][0]
+    [it] = [x for x in st if x["kind"] == "item"]
+    assert "next" not in q and it["next"] == "draft_approve" and it["next_n"] == 1 and it["queue"] == tc.QID
+    assert it["act"] is None and it["text"] == cs.ITEM_DRAFT
+
+
+@pytest.mark.parametrize("state", ["AGENT_RUNNING", "DRAFTING", "REVIEW_READY", "AGENT_FAILED", "REJECTED"])
+def test_a_running_or_failed_issue_has_no_next_button(svc, state):
+    prd_job(svc)
+    link(svc)
+    queue(svc)
+    started(svc, state)
+    st = steps(svc)
+    assert not any("next" in x for x in st)
+
+
+def test_a_queue_approved_from_the_terminal_or_closed_or_pending_has_no_next_button(svc):
+    prd_job(svc)
+    link(svc)
+    d = queue(svc, via=None)
+    assert "next" not in queue_step(svc)
+    q = json.loads((d / "queue.json").read_text())
+    q["approved"] = None
+    (d / "queue.json").write_text(json.dumps(q))
+    assert "next" not in queue_step(svc)
+
+
+def test_a_draft_of_an_unbound_job_has_no_next_button(svc):
+    prd_job(svc)
+    link(svc)
+    queue(svc)
+    started(svc, "AWAITING_APPROVAL")
+    jp = svc.jobs / CODE1 / "job.json"
+    j = json.loads(jp.read_text())
+    j["inputs"]["commit"] = "d" * 40                                             # not the queue's commit: shown unbound
+    jp.write_text(json.dumps(j))
+    assert not any("next" in x for x in steps(svc))
