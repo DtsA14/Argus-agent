@@ -1490,9 +1490,7 @@ class Actions:
             raise Refusal(503, "cap", f"the daily exposure cannot be checked (the amount a {card.get('action')} adds is not a valid number: a configured cap)")
         if extra:
             used = self.exposure()
-            if card.get("action") in ("queue_go", "plan_accept") and card.get("queue"):
-                again = sum(u for q, u, _at in self.plans.audited(self.clock()) if q == card["queue"])      # a `go` that failed after its audit line is in the net as this very queue (the card exists only while it is not approved): a second press is not a second queue
-                used = max(0.0, used - again)
+            # known limit (review F60 finding 5): a `go` that failed after its audit line stays counted for 24 hours as this queue, and a second press counts the money again; it errs on the safe side
             if used + extra > self.daily_cap() + 1e-9:
                 raise Refusal(403, "cap", f"the daily cap would be passed (${used:.2f} of ${self.daily_cap():.2f} in use, "
                                           f"this adds ${extra:.2f})")

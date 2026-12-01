@@ -430,14 +430,6 @@ def test_the_card_with_auto_next_off_says_so_and_differs_from_the_one_with_it_on
     assert svc.actions.digest(off) != svc.actions.digest(on)
 
 
-def test_a_second_press_after_a_failed_money_command_is_not_counted_twice(svc):
-    setup(svc, queue=True, qkw={"repo": svc.repo, "job_cap_usd": 1.0})
-    svc.actions.audit(action="plan_accept", attempt="go", job=PJOB, queue=QID, usd=2.0)          # the line a press left before its `queue go` failed
-    svc.actions.cfg["chat"]["daily_cap_usd"] = 3.0                                              # 2.0 in the net and 2.0 again would pass 3.0
-    status, out = accept(svc, **ACK)
-    assert status == 200 and out["card"]["stage"] == ["go", "step"]
-
-
 def test_the_page_never_offers_what_prepare_refuses_for_the_config(svc):
     setup(svc)
     svc.actions.cfg["issue_writer"]["repos"] = {}
