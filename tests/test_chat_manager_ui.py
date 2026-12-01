@@ -459,7 +459,7 @@ def test_the_prd_writers_reply_is_the_prd_reply_body_and_no_money_card_comes_by_
 def test_a_plan_or_queue_step_has_only_a_link_button_and_no_step_body():
     box = JS.split("var STEP_BODY = {")[1].split("function stepKey")[0]
     assert "plan" not in box and "queue" not in box and "prd_reply" not in box
-    row = JS.split('if (st.act === "plan" || st.act === "queue") {')[1].split('if (st.act === "install") {')[0]
+    row = JS.split('if ((st.act === "plan" || st.act === "queue") && !doneG[gOf[idx]]) {')[1].split('if (st.act === "install") {')[0]
     assert "prepare(" not in row and "post(" not in row and 'setMode("cards")' in row and "showPlan(st.prd || st.job)" in row and 'showCard("queue", st.job)' in row
 
 
@@ -472,3 +472,10 @@ def test_the_card_confirms_itself_only_through_its_own_confirm_button_and_only_w
     assert "c.confirmNow = function () { if (!ok.disabled) { ok.click(); } };" in JS               # the same click a thumb makes: the armed Confirm, its token, its digest
     card = JS.split("function renderCard(prep, done) {")[1].split("  function prepare(body, opts) {")[0]
     assert "ok.disabled = true;" in card and "var armed = setTimeout(function () { ok.disabled = false; }" in card
+
+
+def test_finished_groups_are_folded_and_the_newest_live_group_is_last():          # F62: display only
+    box = JS.split("function topicStepsBox")[1].split("function stepsAfterRender")[0]
+    assert 'if (s0.kind === "queue" && s0.state === "DONE") { doneG[gi] = true; }' in box
+    assert 'filter(function (k) { return !doneG[k]; }).reverse()' in box and 'el("details", "more finished")' in box and '"Finished (" + fin.length + ")"' in box
+    assert "st.writer.can_reply && !doneG[gOf[idx]]" in box                      # a finished plan offers no reply box
