@@ -487,6 +487,9 @@ class Handler(BaseHTTPRequestHandler):
             rec.update(queue=card["queue"], item=card["item"], usd=a.exposure_of(card))
             if card.get("draft_sha"):
                 rec["sha"] = card["draft_sha"][:12]
+            r = card.get("readers") if isinstance(card.get("readers"), dict) else {}
+            if action == "draft_approve" and r.get("auto") is True:       # F59: the readers' money is in usd above; this says why
+                rec.update(readers_auto=True, readers_cap_usd=r.get("cap_usd"))
         if action == "job_approve":                                       # SPEC_CHAT_JOB_APPROVE rev 1: the audit net of the daily cap reads usd (non-zero only for a start the cap does not book)
             rec.update(usd=a.exposure_of(card))
             r = card.get("readers") if isinstance(card.get("readers"), dict) else {}

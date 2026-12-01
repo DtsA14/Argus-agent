@@ -354,24 +354,31 @@ class TopicSteps:
                 cstep["progress"] = pr
         if cstate == rj.REVIEW_READY:
             cstep["act"] = ACT_CODE.get(cstate)                          # patch_read_run, as the readers of a standalone job; _readers_text turns it into the install card when the readings are final
-            self._readers_text(code_id, cstate, cstep)
+            self._readers_text(code_id, cstate, cstep, run_key=qid)
             if cstep["text"] == READERS_READING:
                 pr = self.prog.readers(code_id)
                 if pr:
                     cstep["progress"] = pr
+        elif cstate == rj.AGENT_RUNNING:
+            try:
+                if a.spawner.readers_running(qid):
+                    cstep["text"] = AGENT_WITH_READERS                    # F59: the approval of this item's draft started the two readers behind the agent
+            except Exception:
+                pass
         return cstep
 
-    def _readers_text(self, code_id, cstate, cstep):
+    def _readers_text(self, code_id, cstate, cstep, run_key=None):
         """SPEC_AUTO_PATCH_READERS 3.7: the sentence of a step while the readers follow the agent by themselves, and once they are done. The flag is the running child's own (a restart kills the
         child and the flag with it, which is correct); the final readings are decided by the card's own rule, for at most FINALS_MAX jobs per list; any trouble keeps the plain sentence."""
         a = self.a
         try:
-            running = a.spawner.readers_running(code_id)
+            key = run_key or code_id                                      # a queue item's approval runs under the queue's id, a standalone job's under its own
+            running = a.spawner.readers_running(key)
             if cstate == rj.AGENT_RUNNING and running:
                 cstep["text"] = AGENT_WITH_READERS
             elif cstate == rj.REVIEW_READY and running:
                 cstep["text"], cstep["act"] = READERS_READING, None
-            elif cstate == rj.REVIEW_READY and a.spawner.busy(code_id):        # SPEC_FOREMAN_APPLY rev 1 item 3: no card is offered while a run (the readers by hand, or the install) is going
+            elif cstate == rj.REVIEW_READY and (a.spawner.busy(key) or a.spawner.busy(code_id)):        # SPEC_FOREMAN_APPLY rev 1 item 3: no card is offered while a run (the readers by hand, or the install) is going
                 cstep["text"], cstep["act"] = RUN_GOING, None
             elif cstate == rj.REVIEW_READY and self.finals < FINALS_MAX:
                 self.finals += 1

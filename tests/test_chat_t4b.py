@@ -32,6 +32,14 @@ def make_cfg(**chat):
     return cfg
 
 
+@pytest.fixture(autouse=True)
+def _readers_do_not_follow(request):                       # these tests are about the queue's own approval and money: the automatic readers of a queue item have their own file (tests/test_chat_queue_readers.py)
+    if "svc" in request.fixturenames:
+        svc = request.getfixturevalue("svc")
+        svc.actions.environ = {**svc.actions.environ, "ARGUS_CHAT_READER_KEY_FILE": "/keys/other-reader.key"}
+    yield
+
+
 @pytest.fixture
 def svc(tmp_path):
     s = t.Service(tmp_path, cfg=make_cfg())

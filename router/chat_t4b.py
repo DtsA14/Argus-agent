@@ -164,7 +164,8 @@ class Steps:
                 "money": "the agent runs inside the job cap the queue already holds; no new money. Tests and the contract are the drafter's (a model's), shown as it wrote them. "
                          "The command re-checks the draft in the sandbox (`dr.check`) and the repository's HEAD; this card does not",
                 **extra}
-        return card, {"queue": q["id"], "job": job_id, "sha": seen, "item": item["n"]}
+        card["readers"] = readers = self.readers_plan(job_id)                          # F59 (SPEC_AUTO_PATCH_READERS for queue items): the readers follow the agent by themselves
+        return card, {"queue": q["id"], "job": job_id, "sha": seen, "item": item["n"], "readers_cap": readers["cap_usd"] if readers["auto"] else None}
 
     def draft_facts(self, job_id):
         """What both draft approvals read about a job waiting in AWAITING_APPROVAL and refuse on (SPEC_CHAT_JOB_APPROVE rev 1 item 8: moved out of `build_approve`, same order and
@@ -501,7 +502,9 @@ class Steps:
             tail = ["queue", "step", rp["queue"], "--item", str(rp["item"]), "--via", "ui", "--key-file", str(key), "--yes"]
         else:
             tail = ["approve", rp["job"], "--sha", rp["sha"], "--via", "ui", "--key-file", str(key), "--yes"]
-        a.spawner.spawn(rp["queue"], a.with_config(base + tail), None, action=action)
+            if rp.get("readers_cap"):                          # only the cap the card showed, never a client's
+                tail += ["--then-read-cap-usd", repr(float(rp["readers_cap"]))]
+        a.spawner.spawn(rp["queue"], a.with_config(base + tail), None, action=action, readers_auto=bool(rp.get("readers_cap")) and action == "draft_approve")
         return {"queue": rp["queue"], "job": rp.get("job"), "started": True}
 
     # ---- exposure (SPEC_CHAT_T4B 5, K4 = A): a step of a queue whose approval is outside the 24 hours counts one job cap -------------------------------------
@@ -509,6 +512,9 @@ class Steps:
     def exposure_of(self, card):
         if card["action"] == "queue_step" and card.get("outside_window"):
             return float(card["job_cap_usd"])
+        if card["action"] == "draft_approve":                   # F59: the queue's approval holds the job cap; the readers' money is not in it
+            r = card.get("readers") if isinstance(card.get("readers"), dict) else {}
+            return float(r.get("remaining_usd") or 0.0) if r.get("auto") is True else 0.0
         if card["action"] == "job_approve":
             agent = float(card["agent_cap_usd"]) if card.get("outside_window") else 0.0
             r = card.get("readers") if isinstance(card.get("readers"), dict) else {}
@@ -532,7 +538,7 @@ class Steps:
         for line in raw.decode("utf-8", "replace").splitlines():
             try:
                 r = json.loads(line)
-                if r.get("action") in ("queue_step", "job_approve") and r.get("attempt") == "confirm" and parse_time(r["at"]) >= now - DAY:
+                if r.get("action") in ("queue_step", "job_approve", "draft_approve") and r.get("attempt") == "confirm" and parse_time(r["at"]) >= now - DAY:
                     try:
                         total += finite_usd(r.get("usd") or 0)
                     except ValueError:                             # a confirmed step whose money cannot be read must not be skipped: that undercounts (F25)
