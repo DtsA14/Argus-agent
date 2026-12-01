@@ -64,7 +64,7 @@ it is strict-lane. A hint that becomes a gate (refuses, fails or blocks somethin
   cap). It takes exactly `{session, message}`, passes every gate of a POST, writes one audit line before the run starts (no text), builds one fixed argv (`argus manager turn`), and refuses when
   the session is not `via ui`, not open, expired, busy or out of budget. Flag any other route that spends without prepare and confirm, any model output that reaches `confirm` or a token, and any
   change that lets a turn start anything but that argv.
-- The chat's only approvals are `prd_approve` and `queue_go` (SPEC_CHAT_T4A), each through prepare and confirm; the client sends only the PRD job's id (plus `ack` The ticks of `ack` are stored as `approved.ack_items` (`queue go --ack-items`); the install card's (h) reads them for an issue with no example of new behaviour (SPEC_GATE_H_ACK, F58); three queues approved before that are listed in `examples_read.LEGACY_ACKED`.
+- The chat's only approvals are `prd_approve` and `queue_go` (SPEC_CHAT_T4A) and their composite `plan_accept` (below), each through prepare and confirm; the client sends only the PRD job's id (plus `ack` The ticks of `ack` are stored as `approved.ack_items` (`queue go --ack-items`); the install card's (h) reads them for an issue with no example of new behaviour (SPEC_GATE_H_ACK, F58); three queues approved before that are listed in `examples_read.LEGACY_ACKED`.
   and `reason` when a machine flag asks), the server reads the folder, the queue, the shas and the money; the machine's refusals (two agreeing readings, the
   acknowledgement, the cost reason) are enforced on the server, not only in a page; the queue's money counts in the daily cap. For the items of a queue that the chat
   itself approved (`approved.via == "ui"`) there are two more, `queue_step` and `draft_approve` (SPEC_CHAT_T4B; the client sends only the queue id, the server derives
@@ -77,6 +77,13 @@ it is strict-lane. A hint that becomes a gate (refuses, fails or blocks somethin
   every option, recomputes the install card at prepare and at confirm, and the card's digest binds them. Flag any of them that pushes, opens a pull request, merges or deploys, passes
   `--allow-failed-examples`, `--note`, `--reader claude`, `--rebase` or `--cap-usd` from the client, applies a patch the page cannot show whole and clean, applies in Argus's own checkout, takes
   a reason a model wrote, counts a paid reply or reading from the in-memory pending list instead of the audit, or can be started by the foreman.
+
+- `plan_accept` (SPEC_ACCEPT_PLAN Rev 1, Atha 2026-12-01): one card for `prd_approve` + `queue_go` + the first `queue_step`; the three builders and the three CLI commands are the old ones, in order. The client sends the PRD job,
+  the `ack` and `reason` a machine flag asks for, and `auto_next` ("1" or "0", the one client choice here: it narrows, never widens). The card binds the folder sha, the money, the issues, the config parts the queue will take
+  (job cap, environment, repository, drafter cap) and the stage; after the first command the queue found must equal the card or nothing is released; the audit has a line BEFORE the money (`attempt: "go"`, with the queue) that the
+  daily cap's net counts, and its failure stops the run; nothing raises after the first command. `code_apply` may carry `--then-step` (only from its card, `then_step`, bound by the digest): after the commit the apply process itself
+  starts the next issue's drafter of a queue approved from the chat with `auto_next` (`approved.auto_next is True`, via ui, not closed, inside 24 hours of the approval); a terminal apply never does (`--via ui` is self-declared at a terminal: the known T4A limit). There is no other trigger: flag any
+  start of a drafter that is not the tap of `queue_step`, `plan_accept`'s third command, or an apply with `--then-step`, any auto approve of a draft or install, and any client-chosen item, queue, sha or amount.
 
 ### Proportional process and real use first (Atha, 2026-11-19)
 Atha spent a month building Argus without really using it; the goal is to reach **T6** (`argus env init`, environment node, new repos from a prompt) fast, and a

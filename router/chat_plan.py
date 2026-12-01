@@ -239,6 +239,16 @@ class Plan:
         if set(params) - {"job", "ack", "reason"}:
             raise self._no(400, "form", "starting a queue takes the PRD job, the acknowledgement and a reason, and nothing else")
         f, q, cf, need_ack, need_reason, ratio_text = self.go_facts(params.get("job"))
+        ack, reason = self.human_inputs(params, need_ack, need_reason, ratio_text)
+        card = {"action": "queue_go", "title": "Start the queue (the money)", "job": f["job"], "queue": q["id"], "repo": q["name"],
+                "commit": q["base_commit"][:12], "flags": self.flags(cf, ratio_text, need_ack, bool(need_reason)), **self.request_fields(cf),
+                "summary": cf["summary"], "issues": cf["items"], "queue_usd": float(q["max_usd"]), "job_cap_usd": float(q["job_cap_usd"]),
+                "list_sha": rq.list_sha(q), "ratio_text": ratio_text, "ack": ack or None,
+                "reason": reason if need_reason else None, "money": "approves up to this much for the queue; nothing runs yet"}
+        return card, {"job": f["job"], "queue": q["id"], "sha": rq.list_sha(q), "reason": reason if need_reason else None, "ack": ack or None}
+
+    def human_inputs(self, params, need_ack, need_reason, ratio_text):
+        """(ack, reason) the human gave, checked against what the machine's flags ask for (the same rules for `queue_go` and for `plan_accept`, SPEC_ACCEPT_PLAN)."""
         ack = params.get("ack")
         if need_ack:
             if ack != ",".join(map(str, need_ack)):
@@ -255,12 +265,7 @@ class Plan:
                 raise self._no(400, "form", str(e)) from None
         elif reason is not None:
             raise self._no(400, "form", "this plan needs no reason")
-        card = {"action": "queue_go", "title": "Start the queue (the money)", "job": f["job"], "queue": q["id"], "repo": q["name"],
-                "commit": q["base_commit"][:12], "flags": self.flags(cf, ratio_text, need_ack, bool(need_reason)), **self.request_fields(cf),
-                "summary": cf["summary"], "issues": cf["items"], "queue_usd": float(q["max_usd"]), "job_cap_usd": float(q["job_cap_usd"]),
-                "list_sha": rq.list_sha(q), "ratio_text": ratio_text, "ack": ack or None,
-                "reason": reason if need_reason else None, "money": "approves up to this much for the queue; nothing runs yet"}
-        return card, {"job": f["job"], "queue": q["id"], "sha": rq.list_sha(q), "reason": reason if need_reason else None, "ack": ack or None}
+        return ack, reason
 
     @staticmethod
     def flags(cf, ratio_text, need_ack=(), need_reason=False):
@@ -316,6 +321,8 @@ class Plan:
             reason_file = None
         else:
             tail = ["queue", "go", rp_["queue"], "--sha", rp_["sha"], "--via", "ui"]
+            if rp_.get("auto_next"):
+                tail += ["--auto-next"]                                                  # SPEC_ACCEPT_PLAN 4: only plan_accept's own card carries it
             if rp_.get("ack"):
                 tail += ["--ack-items", str(rp_["ack"])]                                   # SPEC_GATE_H_ACK: the issues the person ticked are stored with the approval
             reason_file = a.spawner.message_file(rp_["reason"]) if rp_.get("reason") else None
@@ -398,8 +405,9 @@ class Plan:
         for line in raw.decode("utf-8", "replace").splitlines():
             try:
                 r = json.loads(line)
-                if r.get("action") == "queue_go" and r.get("ok") == "confirm" and rq.QUEUE_ID.fullmatch(str(r.get("queue"))) \
-                        and parse_time(r["at"]) >= now - DAY:
+                if ((r.get("action") == "queue_go" and r.get("ok") == "confirm")
+                        or (r.get("action") == "plan_accept" and r.get("attempt") == "go")) and rq.QUEUE_ID.fullmatch(str(r.get("queue"))) \
+                        and parse_time(r["at"]) >= now - DAY:       # SPEC_ACCEPT_PLAN 6: the line `plan_accept` writes before its second command counts even if the command then failed
                     try:
                         usd = finite_usd(r["usd"])
                     except (KeyError, ValueError):                 # a confirm line whose money cannot be read must not be skipped: that undercounts (F25)

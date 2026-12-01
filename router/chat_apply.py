@@ -368,7 +368,26 @@ class ApplyReply:
                "declaration": f"I have read the patch {seen}. This is a statement, not a proof that it was read",
                "note": "one commit in the repository on this machine; not pushed, not deployed. The command checks the rest (clean tree, protected files, HEAD, the readings) and says why when it refuses",
                **({"accepted_concerns": True, "reason": reason} if reason else {})}
-        return out, {"job": job_id, "sha": full, "reason": reason}
+        then = self.then_step(job_id)
+        out["then_step"] = then                                            # SPEC_ACCEPT_PLAN 4: part of the card, so of its digest; None when nothing starts by itself
+        return out, {"job": job_id, "sha": full, "reason": reason, "then_step": then}
+
+    def then_step(self, job_id):
+        """{queue, item, drafter_cap_usd} when the install of this job may start the next issue's drafter by itself (the queue was accepted with auto-next from the chat, inside its 24 hours,
+        not closed, the item after this one exists, a key and a drafter budget exist), else None. The command checks every one of these again. Never raises."""
+        a = self.a
+        try:
+            from router import queue as rq
+            q = rq.find_item_queue(job_id, a.cards.queues_dir)
+            if q is None:
+                return None
+            n, _why = rq.auto_next_after(q, job_id, a.clock())
+            if n is None:
+                return None
+            a._need_key(False)
+            return {"queue": q["id"], "item": n, "drafter_cap_usd": a.accept.drafter_cap(q["job_cap_usd"])}
+        except Exception:
+            return None
 
     # ---- the button the install card offers, from the same builders (so the page never offers what prepare refuses) -------------
 
@@ -424,7 +443,10 @@ class ApplyReply:
             argv = a.with_config(base + ["patch-read-run", "--cap-usd", repr(float(rp["cap"])), "--via", "ui", "--key-file", str(self.reader_key()), "--yes", "--", rp["job"]])
             a.spawner.spawn(rp["job"], argv, None, action="patch_read_run")
         else:
-            tail = ["apply", "--read-sha", rp["sha"], "--reader", "argus", "--via", "ui"] + ([f"--accept-concerns={rp['reason']}"] if rp.get("reason") else []) + ["--", rp["job"]]
+            tail = ["apply", "--read-sha", rp["sha"], "--reader", "argus", "--via", "ui"] + ([f"--accept-concerns={rp['reason']}"] if rp.get("reason") else [])
+            if rp.get("then_step"):                                        # SPEC_ACCEPT_PLAN 4: the card said it; the command checks the queue again and the install stands whatever the step does
+                tail += ["--then-step", "--then-step-item", str(int(rp["then_step"]["item"])), "--key-file", str(a.key_file(False)), "--yes"]
+            tail += ["--", rp["job"]]
             a.spawner.spawn(rp["job"], a.with_config(base + tail), None, action="code_apply")
         return {"job": rp["job"], "started": True}
 

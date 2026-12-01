@@ -158,6 +158,9 @@ def main(argv=None, deps=None):
     ap_.add_argument("--allow-failed-examples", type=_ids, default=(), metavar="ID,ID", help="apply although these examples of the issue failed on the patch: "
                      "name exactly the ids that failed (status lists them); recorded in the job log (SPEC_EXAMPLE_GATE)")
     ap_.add_argument("--via", choices=rj.VIA, help="where the apply was decided (SPEC_CHAT_APPLY_REPLY: recorded as the actor in the log)")
+    ap_.add_argument("--then-step", action="store_true", help="SPEC_ACCEPT_PLAN 4: after the commit, start the next issue's drafter of the queue in this same process when its approval allows it "
+                     "(approved via ui with auto-next, inside 24 hours, not closed); needs --via ui, --key-file and --yes; the apply stands whatever happens to the step")
+    ap_.add_argument("--then-step-item", type=int, help="with --then-step: the item the install card showed as the next one; any other next item starts nothing")
     ap_.add_argument("--accept-concerns", metavar="REASON", help="apply although a patch reader said `concerns` (both readings must exist, by two readers; two `ok` needs no flag): "
                      "REASON is YOUR words, 10-500 characters, quoted by you, never written by a model; every other check of apply still runs; recorded in the job log and in the commit message")
     t3b = sub.add_parser("t3b-run", help="one round of the T3b test of the domain reader with an Argus model (GLM, role code_judge) as the reader, outside the approval card: costs money, has its own cap (SPEC_KARTU_SETUJU 8)")
@@ -308,10 +311,12 @@ def main(argv=None, deps=None):
     qg.add_argument("--via", choices=rj.VIA, help="where the money was approved (SPEC_CHAT_T4A: the chat's daily cap counts it)")
     qg.add_argument("--reason-file", help="the human's reason (10-500 characters), stored with the approval; the chat asks for one when a machine flag is raised")
     qg.add_argument("--ack-items", help="N[,N]: the issues you accept although they have no example of new behaviour (the chat's tick), stored with the approval; the install card reads it")
+    qg.add_argument("--auto-next", action="store_true", help="SPEC_ACCEPT_PLAN: the chat's Accept card consent: after each install confirmed in the chat the next issue's drafter starts by itself (never a draft approval); only with --via ui")
     qs = qsub.add_parser("step", help="at most one drafter run; otherwise what waits for a human. Never approves or applies")
     qs.add_argument("queue")
     qs.add_argument("--item", type=int, help="only if this is the next item (SPEC_CHAT_T4B 3); refused before anything is written otherwise")
     qs.add_argument("--via", choices=rj.VIA, help="where the start was decided (SPEC_CHAT_T4B 6: recorded as the actor)")
+    qs.add_argument("--auto", action="store_true", help="SPEC_ACCEPT_PLAN: recorded as started by the install before it; only with --via ui and --item")
     qs.add_argument("--key-file", action="append", help="read the API key from this 0600 file instead of typing it")
     qs.add_argument("--yes", action="store_true", help="only with --key-file: the run was approved in chat")
     qsub.add_parser("status").add_argument("queue")
@@ -382,7 +387,7 @@ def main(argv=None, deps=None):
         r.add_argument("--sha", help="the draft the human saw (12+ hex): refused when the job's last draft is another")
         r.add_argument("--via", choices=rj.VIA, help="where the decision was made (SPEC_CONTROL_UI F4)")
     for name, p in sub.choices.items():
-        if name in ("code", "approve", "redraft", "resume", "retry", "research-ok", "research", "judge", "t3b-run", "patch-trial", "patch-read-run", "route-eval"):   # the live commands (`env` keeps its two options on its own subcommands: argparse gives a subparser's default to a parent's value)
+        if name in ("code", "approve", "apply", "redraft", "resume", "retry", "research-ok", "research", "judge", "t3b-run", "patch-trial", "patch-read-run", "route-eval"):   # the live commands (`env` keeps its two options on its own subcommands: argparse gives a subparser's default to a parent's value)
             p.add_argument("--key-file", action="append",
                            help="read the API key from this 0600 file instead of typing it; for a stage that needs "
                                 "keys of more than one provider, repeat it as --key-file PROVIDER=PATH")
@@ -393,6 +398,15 @@ def main(argv=None, deps=None):
         if o.via != "ui" or not o.yes or not o.key_file or not (0 < c <= 2):
             print("refused: --then-read-cap-usd needs --via ui, --key-file, --yes and a cap above 0 and at most 2; nothing was started", file=sys.stderr)
             return 2
+    if o.cmd == "apply" and o.then_step and (o.via != "ui" or not o.yes or not o.key_file):    # SPEC_ACCEPT_PLAN 4: refused before anything runs
+        print("refused: --then-step needs --via ui, --key-file and --yes; nothing was changed", file=sys.stderr)
+        return 2
+    if o.cmd == "apply" and o.then_step_item is not None and not o.then_step:
+        print("refused: --then-step-item needs --then-step; nothing was changed", file=sys.stderr)
+        return 2
+    if o.cmd == "queue" and o.queue_cmd == "step" and o.auto and (o.via != "ui" or o.item is None):
+        print("refused: --auto needs --via ui and --item; nothing was started", file=sys.stderr)
+        return 2
     deps = deps or rj.Deps()
     if o.cmd == "control":
         from router import control as rc
@@ -501,7 +515,7 @@ def main(argv=None, deps=None):
             if o.queue_cmd == "status":
                 print(rq.status(o.queue, queues_dir=o.queues_dir, jobs_dir=o.jobs_dir))
                 return 0
-            q = (rq.go(o.queue, sha=o.sha, deps=deps, queues_dir=o.queues_dir, via=o.via, ack_items=_ack_items_arg(o.ack_items),
+            q = (rq.go(o.queue, sha=o.sha, deps=deps, queues_dir=o.queues_dir, via=o.via, ack_items=_ack_items_arg(o.ack_items), auto_next=o.auto_next,
                         reason=_read_reason_file(o.reason_file) if o.reason_file else None) if o.queue_cmd == "go"
                  else rq.retry(o.queue, o.item, deps=deps, queues_dir=o.queues_dir, jobs_dir=o.jobs_dir) if o.queue_cmd == "retry"
                  else rq.close(o.queue, o.note, deps=deps, queues_dir=o.queues_dir))
@@ -645,6 +659,8 @@ def main(argv=None, deps=None):
             e = done.data["log"][-1]
             print(f"applied on branch {e.get('branch')} (the commit above; was {str(e.get('head_before'))[:12]}; if the branch name starts with argus/, apply made it and the repository stays on it); not pushed, not deployed.\n"
                   f"next: `argus stage deploy {done.id}` needs its PLAN.md and your go live.")
+            if o.then_step:                                     # the apply stands: this line is only a report, and the exit code is the apply's (nothing here raises, never a line that starts with `refused:`)
+                print(_auto_next_after_apply(o, done.id, deps))
             return 0
         if o.cmd == "applied":
             print(rj.status(rj.applied(o.job, o.commit, deps=deps, jobs_dir=o.jobs_dir, note=o.note,
@@ -738,7 +754,7 @@ def main(argv=None, deps=None):
                 print(f"queue {q['id']}: {len(q['items'])} issues on {q['name']} at {q['base_commit'][:12]}, up to ${q['max_usd']:.2f}\n"
                       f"list sha {rq.list_sha(q)}\napprove the list and the money: argus queue go {q['id']} --sha {rq.list_sha(q)[:12]}")
             else:
-                text = rq.step(o.queue, cfg=cfg, deps=deps, queues_dir=o.queues_dir, jobs_dir=o.jobs_dir, via=o.via, item_n=o.item)
+                text = rq.step(o.queue, cfg=cfg, deps=deps, queues_dir=o.queues_dir, jobs_dir=o.jobs_dir, via=o.via, item_n=o.item, auto=o.auto)
                 print(text)
                 return 1 if " STOPPED " in text.splitlines()[0] else 0      # a /loop can tell a stopped queue from a waiting one
             return 0
@@ -785,6 +801,17 @@ def main(argv=None, deps=None):
     from router.research import REPORT_READY              # a resumed research job
     return 0 if job.data["state"] in (rj.AWAITING_APPROVAL, rj.REVIEW_READY, rj.AWAITING_RESEARCH_REVIEW,
                                       REPORT_READY) else 1
+
+
+def _auto_next_after_apply(o, job_id, deps):
+    """SPEC_ACCEPT_PLAN 4: the report line of `apply --then-step`. Whatever fails here (a config that cannot be read, a queue, a Ctrl-C) is a line, never an exception: the commit stands."""
+    try:
+        from router import queue as rq_
+        cfg_ = load_config(o.config)
+        cfg_["sandbox"] = sandbox_cfg(o.config)
+        return rq_.step_after_apply(job_id, cfg=cfg_, deps=deps, queues_dir=o.queues_dir, jobs_dir=o.jobs_dir, item=o.then_step_item)
+    except (Exception, KeyboardInterrupt) as e:
+        return f"auto-next: not run ({type(e).__name__})"
 
 
 def _readers_after_approve(o, cfg, deps):

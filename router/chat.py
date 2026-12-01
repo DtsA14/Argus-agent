@@ -32,7 +32,7 @@ PORTS = (8711, 8712)                              # SPEC_CHAT_APP 13.4: 8712 whi
 HOSTS = (f"{BIND}:{PORT}",)
 ORIGINS = (f"http://{BIND}:{PORT}",)                  # the one origin a POST may come from (11.2)
 POST_ROUTES = {"/api/prepare": "prepare", "/api/confirm": "confirm", "/api/manager/turn": "manager_turn"}   # the only POST routes; any other POST is a 405 (the turn route: SPEC_CHAT_MANAGER_P1 5)
-PARAMS = {"repo", "message", "job", "reason", "sha", "ack", "queue", "source_job", "source_turn", "title", "topic"}
+PARAMS = {"repo", "message", "job", "reason", "sha", "ack", "auto_next", "queue", "source_job", "source_turn", "title", "topic"}
 BODY_MAX = 16 * 1024                        # never "localhost": the viewer is localhost:8710 and shares its cookie jar
 UI_ID = re.compile(r"j[0-9]{8}_[0-9]{6}_[0-9a-f]{4}")
 TOTAL_S = 10                                       # a whole request, not one read: a client dripping a byte per 8 s is cut at this
@@ -44,7 +44,7 @@ STATIC_TYPES = {"index.html": "text/html; charset=utf-8", "app.js": "text/javasc
 # The shipped files are pinned (like the viewer's sw.js): changing one means changing this line in the same change.
 STATIC_SHA256 = {
     "index.html": "f5b9ff32cb0ecfcb4ce2855e934f17990d9bc69ba5303a1c19eb802543e8f61b",
-    "app.js": "274474c334128305d7a95eabb3c9d5b647e204f72d9c5f11f18423027b29662e",
+    "app.js": "ff02751ac0dcbc1566546a5064a666543f25b2f7d4f10233818ce603322a8865",
     "app.css": "2e4a15c310f007fb4fcfae44f524ba124edd2889ca0d67925ea2a1329fbfa5f6",
 }
 
@@ -348,6 +348,7 @@ class Handler(BaseHTTPRequestHandler):
             got = a.approve.plan(m.group(1))
             if got is not None:
                 got["t4"] = a.plans.state(m.group(1))                    # SPEC_CHAT_T4A 10 item 10: the button the same builders would let through
+                got["accept"] = a.accept.state(m.group(1))               # SPEC_ACCEPT_PLAN: the one-card button
             return self._json(200, got) if got is not None else self._refuse(404, "not found")
         m = re.fullmatch(r"/api/approve/code/([^/?#%]+)", path)        # SPEC_KARTU_SETUJU 5b: the install card, read only, GET only
         if a is not None and m:
@@ -483,6 +484,12 @@ class Handler(BaseHTTPRequestHandler):
             rec.update(queue=card["queue"], usd=card["queue_usd"])
             if card.get("reason"):
                 rec["reason_sha256"] = hashlib.sha256(card["reason"].encode()).hexdigest()
+        if action == "plan_accept":                                       # SPEC_ACCEPT_PLAN 6: the attempt line says the money the card asks for; the line before the second command carries the queue
+            rec.update(usd=card["queue_usd"], stage=",".join(card["stage"]), auto_next=card["auto_next"])
+            if card.get("queue"):
+                rec["queue"] = card["queue"]
+            if card.get("reason"):
+                rec["reason_sha256"] = hashlib.sha256(card["reason"].encode()).hexdigest()
         if action in ("queue_step", "draft_approve"):                     # SPEC_CHAT_T4B 5: the audit net of the daily cap reads usd (non-zero only outside the 24 hours)
             rec.update(queue=card["queue"], item=card["item"], usd=a.exposure_of(card))
             if card.get("draft_sha"):
@@ -495,6 +502,8 @@ class Handler(BaseHTTPRequestHandler):
             r = card.get("readers") if isinstance(card.get("readers"), dict) else {}
             if r.get("auto") is True:                                     # SPEC_AUTO_PATCH_READERS 3.4/3.6: the readers' money is in usd above; this says why
                 rec.update(readers_auto=True, readers_cap_usd=r.get("cap_usd"))
+        if action == "code_apply" and card.get("then_step"):              # SPEC_ACCEPT_PLAN 4: the confirmed card says the next issue's drafter starts after the install
+            rec.update(then_queue=card["then_step"]["queue"], then_item=card["then_step"]["item"])
         if action in ("prd_reply", "patch_read_run", "code_apply"):          # SPEC_CHAT_APPLY_REPLY 12 F3: the audit net of the daily cap reads usd of a reply or a reading; the reason only as a hash
             rec.update(usd=a.exposure_of(card))
             if card.get("reason"):
@@ -514,6 +523,8 @@ class Handler(BaseHTTPRequestHandler):
             if a.last_exit is not None:
                 rec["exit"] = a.last_exit
         rec["executed"] = True
+        if action == "plan_accept":                                       # where it got to, in the line after the run
+            rec.update(queue=out.get("queue"), released=out.get("released"), started=out.get("started"), stopped_at=out.get("stopped_at"))
         self._audit(a, **{**rec, "ok": "confirm", "job": out.get("job")})
         self._json(200, out)
 

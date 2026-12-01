@@ -283,7 +283,7 @@ def test_the_three_blocks_of_the_draft_say_what_the_drafter_declared_and_never_c
 
 def test_the_step_code_builds_no_body_of_its_own_and_reads_nothing_it_derives():
     box = JS.split("var stepSeen")[1].split("function nextStepsBox")[0]
-    assert "innerHTML" not in box and "/api/confirm" not in box and "token" not in box and box.count("prepare(") == 2 and box.count("prepare(body)") == 1            # F48: + the reply box's own prepare
+    assert "innerHTML" not in box and "/api/confirm" not in box and "token" not in box and box.count("prepare(") == 3 and box.count("prepare(body)") == 2            # F48: + the reply box's own prepare; F60: + the accept panel's prepare(body) (the job, what was ticked or typed, auto_next)
     assert "sha12" in box and "usd" not in box.split("function topicStepsBox")[0]
 
 

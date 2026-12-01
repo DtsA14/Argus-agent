@@ -334,7 +334,8 @@
                 job_approve: "Let the agent write the code from this draft. It only prepares a patch; nothing is installed.",
                 queue_step: "Start the next issue of the queue: the drafter writes the tests and a plan. Nothing is changed in the repository yet.",
                 draft_approve: "Let the agent write the code from this draft of the queue. It only prepares a patch; nothing is installed.", patch_read_run: "Have two models read the patch. They only read.",
-                code_apply: "Install the patch into the repository as one commit on this machine. Nothing is pushed." };
+                code_apply: "Install the patch into the repository as one commit on this machine. Nothing is pushed.",
+                plan_accept: "Three things in a row: accept this plan, release the queue's money, start the drafter of issue 1. You still decide on every draft and every install yourself." };
   var CAP_KEY = { issue_new: "turn_cap_usd", issue_start: "job_cap_usd", job_approve: "agent_cap_usd", patch_read_run: "remaining_usd" };
   function renderCard(prep, done) {
     var card = prep.card;
@@ -418,7 +419,8 @@
         clear(c);
         c.appendChild(el("h2", null, "Started"));
         if (r.job) { fact(c, "Job", r.job); }
-        c.appendChild(el("p", "note", card.action === "manager_new" ? "The session is being made; it appears in the Foreman view in a few seconds. Its turns are not confirmed again." : card.action === "queue_go" ? "Queue money is released up to the limit on the card. Nothing runs yet; start the first issue from the queue card in the Queue tab." : card.action === "prd_reply" ? "The writer is writing the plan again (one turn). It appears on the plan card; an approval of the old plan no longer counts." : card.action === "patch_read_run" ? "The two readers are running (a few minutes). Their notes appear on the install card." : card.action === "code_apply" ? "The command is running. It makes one commit in the repository on this machine: nothing is pushed or deployed. The job state shows on the install card." : card.action === "job_approve" ? "The code agent is running (5 to 17 minutes). Nothing is applied. When it finishes, the job shows in Decisions with an Open install card button." : card.draft_sha ? "The code agent is running (5 to 17 minutes). The result appears on the queue card; the install card then offers the readers and the install." : (card.queue && card.item) ? "The drafter is writing tests and the contract (a few minutes). The draft appears on the queue card; you still confirm it yourself." : card.action === "prd_new" ? "The PRD is being written (one turn). The result appears in the Queue tab. A refusal before the job is made (queue waiting, repo changed) shows only in the terminal. Running the queue is still done from the terminal." : card.action === "research_new" ? "The result is in the research list." : (card.action.indexOf("job_") === 0 ? "Decision recorded; the job state is in the Decisions tab." : "The result is in the issue list.")));
+        if (card.action === "plan_accept") { acceptResult(c, r); }
+        c.appendChild(el("p", "note", card.action === "plan_accept" ? "You decide on each draft yourself, and on each install." : card.action === "manager_new" ? "The session is being made; it appears in the Foreman view in a few seconds. Its turns are not confirmed again." : card.action === "queue_go" ? "Queue money is released up to the limit on the card. Nothing runs yet; start the first issue from the queue card in the Queue tab." : card.action === "prd_reply" ? "The writer is writing the plan again (one turn). It appears on the plan card; an approval of the old plan no longer counts." : card.action === "patch_read_run" ? "The two readers are running (a few minutes). Their notes appear on the install card." : card.action === "code_apply" ? "The command is running. It makes one commit in the repository on this machine: nothing is pushed or deployed. The job state shows on the install card." : card.action === "job_approve" ? "The code agent is running (5 to 17 minutes). Nothing is applied. When it finishes, the job shows in Decisions with an Open install card button." : card.draft_sha ? "The code agent is running (5 to 17 minutes). The result appears on the queue card; the install card then offers the readers and the install." : (card.queue && card.item) ? "The drafter is writing tests and the contract (a few minutes). The draft appears on the queue card; you still confirm it yourself." : card.action === "prd_new" ? "The PRD is being written (one turn). The result appears in the Queue tab. A refusal before the job is made (queue waiting, repo changed) shows only in the terminal. Running the queue is still done from the terminal." : card.action === "research_new" ? "The result is in the research list." : (card.action.indexOf("job_") === 0 ? "Decision recorded; the job state is in the Decisions tab." : "The result is in the issue list.")));
         var close = el("button", null, "Close");
         close.type = "button";
         close.addEventListener("click", function () { removeCard(c); });
@@ -433,6 +435,7 @@
         } else {                                        // no answer: the server may have run it; do not prepare the same thing again blind
           c.appendChild(el("p", "note", "Status unknown, it may already be running. Check the " + (applies ? "card" : card.action === "prd_new" ? "Queue tab" : card.action === "manager_new" ? "Foreman view" : card.action === "research_new" ? "research list" : (card.action.indexOf("job_") === 0 ? "Decisions tab" : "issue list")) + " before trying again."));
           no.disabled = false;
+          if (card.action === "plan_accept" && mode === "manager") { fastReload(); }          // a lost answer: read the steps again, they say where it got to
           if (applies) { if (mode === "cards" && openCard !== null) { if (openKind === "install") { showInstall(openCard); } else if (openKind === "plan") { showPlan(openCard); } } else if (mode === "manager") { dropInstall(); mgr.seq++; loadManager(); } }
           else if (card.action === "research_new") { loadResearch(); }
           else if (card.action === "manager_new") { mgr.expect = 12; if (mode === "manager") { loadManager(); } }
@@ -488,7 +491,7 @@
         if (mode === "manager") {
           if (body.action === "manager_new") { mgr.expect = 12; mgr.want = r.job || null; mgr.newTopic = false; loadManager(); }
           else if ((body.action === "issue_new" || body.action === "prd_new") && r.job) { fastReload(); }                    // F48: stay in the chat: the writer's steps come under the conversation       // the writer is working on it: go and watch it; the Started card stays on screen (setMode would drop it)
-          if (body.action === "issue_start" || body.action === "job_approve" || body.action === "patch_read_run" || body.action === "code_apply" || body.action === "issue_reply" || body.action === "prd_reply") { dropInstall(); fastReload(); }          // the step moved on: read the steps again (the next card comes by itself)
+          if (body.action === "issue_start" || body.action === "job_approve" || body.action === "patch_read_run" || body.action === "code_apply" || body.action === "issue_reply" || body.action === "prd_reply" || body.action === "plan_accept") { dropInstall(); fastReload(); }          // the step moved on: read the steps again (the next card comes by itself)
           return;                                         // research and PRD: the Started card says where it went
         }
         if (mode === "research") { loadResearch(); if (r.job) { showResearch(r.job); } return; }
@@ -742,7 +745,8 @@
     return c;
   }
   function reasonTyped() {                              // the poll must not wipe a reason that is being typed
-    return Array.prototype.some.call(document.querySelectorAll("#stream input.reason"), function (i) {
+    return Array.prototype.some.call(document.querySelectorAll("#stream input.reason, #stream input.accept-in"), function (i) {
+      if (i.type === "checkbox") { return i.checked !== i.defaultChecked || i === document.activeElement; }          // F60: a ticked acknowledgement or a changed auto-next tick is typed too
       return i.value.trim() !== "" || i === document.activeElement;
     });
   }
@@ -928,7 +932,7 @@
     var box = el("div", "nav");
     if (!t4) { return box; }
     if (t4.action === "prd_approve") {
-      var b = el("button", "go", "Accept plan");
+      var b = el("button", "go", "Make queue (no money)");
       b.type = "button";
       b.addEventListener("click", function () { prepare({ action: "prd_approve", job: id }); });
       box.appendChild(b);
@@ -2013,10 +2017,78 @@
     b.addEventListener("click", function () { if (!b.disabled) { prepare({ action: action === "prd_reply" ? "prd_reply" : "issue_reply", job: job, message: ta.value }); } });
     var line = el("div", "actions");
     line.appendChild(b);
-    if (extra) { line.appendChild(extra); }                // F49: the step's own button sits beside "Prepare reply"
+    (Array.isArray(extra) ? extra : (extra ? [extra] : [])).forEach(function (x) { line.appendChild(x); });      // F49: the step's own button sits beside "Prepare reply" (F60: and the composite accept button)
     box.appendChild(ta);
     box.appendChild(line);
     return box;
+  }
+  var acceptPanels = {};                                  // F60: PRD job -> its accept panel, kept at a redraw so a tick or a reason that was typed stays
+  function acceptResult(c, r) {                           // the server's own words about where the three commands got to: fixed sentences, the reason as text
+    var steps = [["accepted", "The plan was accepted."], ["released", "The queue's money was released."], ["started", "The drafter of issue 1 started (a few minutes)."]];
+    steps.forEach(function (x) { c.appendChild(el("p", "note", (r[x[0]] === true ? "Done: " : "Not done: ") + x[1])); });
+    if (r.stopped_at) { c.appendChild(el("p", "note banner", "It stopped at the \"" + String(r.stopped_at) + "\" command" + (r.why ? ": " + String(r.why) : "") + ". Press the button again to continue from there.")); }
+  }
+  function buildAcceptPanel(panel, job, acc) {            // acc: the server's `accept` state; the page sends the job, what was ticked or typed and the auto-next choice, nothing else
+    clear(panel);
+    if (!acc || acc.action !== "plan_accept") { panel.appendChild(el("p", "note", (acc && acc.why) || "The plan cannot be accepted now.")); return; }
+    var stage = acc.stage || [];
+    panel.appendChild(el("p", "note", "This will: " + (stage.indexOf("plan") >= 0 ? "accept the plan, " : "") + "release the queue's money, start the drafter of issue 1. You see all of it on the next card before anything runs."));
+    var needs = acc.needs || [], ackItems = acc.ack_items || [], tick = null, why = null;
+    if (needs.indexOf("ack") >= 0) {
+      var lab = el("label", "small");
+      tick = el("input", "accept-in");
+      tick.type = "checkbox";
+      lab.appendChild(tick);
+      lab.appendChild(document.createTextNode(" I accept: issue " + ackItems.join(", ") + " has no example of new behaviour, so the machine cannot check its numbers."));
+      panel.appendChild(lab);
+    }
+    if (needs.indexOf("reason") >= 0) {
+      why = el("input", "reason accept-in");
+      why.type = "text";
+      why.maxLength = 500;
+      why.autocomplete = "off";
+      why.placeholder = "Reason for accepting this cost (10 to 500 characters)";
+      why.setAttribute("aria-label", "Reason");
+      panel.appendChild(why);
+    }
+    var autoLab = el("label", "small");
+    var auto = el("input", "accept-in");
+    auto.type = "checkbox";
+    auto.checked = true;
+    auto.defaultChecked = true;
+    autoLab.appendChild(auto);
+    autoLab.appendChild(document.createTextNode(" Start the next issue by itself after each install I confirm here. I still decide on every draft."));
+    panel.appendChild(autoLab);
+    var go = el("button", "go", "Prepare the card");
+    go.type = "button";
+    var ready = function () { go.disabled = (tick !== null && !tick.checked) || (why !== null && why.value.trim().length < 10); };
+    if (tick) { tick.addEventListener("change", ready); }
+    if (why) { why.addEventListener("input", ready); }
+    ready();
+    go.addEventListener("click", function () {
+      if (go.disabled) { return; }
+      var body = { action: "plan_accept", job: job, auto_next: auto.checked ? "1" : "0" };
+      if (tick) { body.ack = ackItems.join(","); }
+      if (why) { body.reason = why.value.trim(); }
+      prepare(body);
+    });
+    panel.appendChild(go);
+  }
+  function acceptButton(st) {                             // beside "Prepare reply": asks the server whether the three commands may run now (the same builders and the daily cap), then shows what it needs
+    var job = st.kind === "prd" ? st.job : st.prd;
+    var b = el("button", "go", "Accept plan");
+    b.type = "button";
+    b.addEventListener("click", function () {
+      var panel = acceptPanels[job];
+      if (panel && panel.parentNode) { panel.parentNode.removeChild(panel); delete acceptPanels[job]; return; }
+      panel = el("div", "nav accept-panel");
+      panel.appendChild(el("p", "note", "Checking..."));
+      acceptPanels[job] = panel;
+      var line = b.parentNode;
+      if (line && line.parentNode) { line.parentNode.insertBefore(panel, line.nextSibling); }
+      get(SUMMARY_ROUTE.prd + encodeURIComponent(job)).then(function (d) { buildAcceptPanel(panel, job, d && d.accept); }).catch(function () { clear(panel); panel.appendChild(el("p", "note", "The plan could not be read. Try again.")); });
+    });
+    return b;
   }
   function topicStepsBox(items, banner) {                 // SPEC_FOREMAN_STEPS D1 and F48: the issue and code steps of this topic as plain summaries (a title, one sentence, what the writer said); the codes and the cost are in a fold
     var box = el("div", "nextsteps");
@@ -2024,7 +2096,7 @@
     if (banner) { box.appendChild(el("p", "note banner", banner)); }
     var instJob = pickInstall(items);
     progressNodes = {};
-    var keepReply = {};
+    var keepReply = {}, keepAccept = {};
     items.forEach(function (st) {
       var row = el("div", "step");
       row.appendChild(el("p", "step-title", st.kind === "code" ? "Code job" : st.kind === "prd" ? "PRD writer" : st.kind === "queue" ? "Queue" : st.kind === "item" ? "Queue issue " + (typeof st.n === "number" ? st.n : "") : "Issue writer"));        // F49: who it is; the model's words below carry no label of their own
@@ -2036,13 +2108,17 @@
       }
       var goBtn = null;
       if (STEP_BODY[st.act]) { goBtn = el("button", "go", STEP_LABEL[st.act]); goBtn.type = "button"; goBtn.addEventListener("click", function () { showStepCard(st); }); }
+      var accBtn = (st.act === "plan" && ((st.kind === "prd" && st.state === "AWAITING_HUMAN") || (st.kind === "queue" && st.prd))) ? acceptButton(st) : null;      // F60
+      if (accBtn) { keepAccept[st.kind === "prd" ? st.job : st.prd] = true; }
       if (st.writer && st.writer.can_reply) {
         var rk = st.job + "|" + st.state + "|" + st.act;
         keepReply[rk] = true;
-        if (!replyNodes[rk]) { replyNodes[rk] = issueReplyBox(st.job, goBtn, st.kind === "prd" ? "prd_reply" : "issue_reply"); }
+        if (!replyNodes[rk]) { replyNodes[rk] = issueReplyBox(st.job, [goBtn, accBtn].filter(Boolean), st.kind === "prd" ? "prd_reply" : "issue_reply"); }
         row.appendChild(replyNodes[rk]);
       }
-      else if (goBtn) { var arow = el("div", "actions"); arow.appendChild(goBtn); row.appendChild(arow); }
+      else if (goBtn || accBtn) { var arow = el("div", "actions"); if (goBtn) { arow.appendChild(goBtn); } if (accBtn) { arow.appendChild(accBtn); } row.appendChild(arow); }
+      var panelJob = st.kind === "prd" ? st.job : st.kind === "queue" ? st.prd : null;
+      if (accBtn && panelJob && acceptPanels[panelJob]) { row.appendChild(acceptPanels[panelJob]); }
       if (st.act === "plan" || st.act === "queue") {         // F54, first stage: the money and approval forms are the Queue view's own; the step opens that card (the card's buttons are unchanged)
         var lk = el("button", null, st.act === "plan" ? "Open the plan card" : "Open the queue card");
         lk.type = "button";
@@ -2061,6 +2137,7 @@
       row.appendChild(det);
       box.appendChild(row);
     });
+    Object.keys(acceptPanels).forEach(function (k) { if (!keepAccept[k]) { delete acceptPanels[k]; } });      // a panel of a plan that is gone or has moved on is let go
     Object.keys(replyNodes).forEach(function (k) { if (!keepReply[k]) { delete replyNodes[k]; } });      // a reply box of a step that is gone or has moved on is let go
     return box;
   }
