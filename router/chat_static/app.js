@@ -2099,7 +2099,9 @@
     var keepReply = {}, keepAccept = {};
     var running = {};                                      // F61: a PRD whose queue is already running (a queue step of it that no longer waits for the plan card) offers no accept button
     items.forEach(function (q) { if (q.kind === "queue" && q.prd && q.act !== "plan") { running[q.prd] = true; } });
-    items.forEach(function (st) {
+    var gOf = [], gi = -1, doneG = {}, groupRows = {};     // F62: the steps come as [PRD, its queue, its issues] groups, newest group first; a group whose queue is DONE is folded, the others read oldest to newest
+    items.forEach(function (s0, i) { if (s0.kind === "prd" || gi < 0) { gi++; } gOf[i] = gi; if (s0.kind === "queue" && s0.state === "DONE") { doneG[gi] = true; } });
+    items.forEach(function (st, idx) {
       var row = el("div", "step");
       row.appendChild(el("p", "step-title", st.kind === "code" ? "Code job" : st.kind === "prd" ? "PRD writer" : st.kind === "queue" ? "Queue" : st.kind === "item" ? "Queue issue " + (typeof st.n === "number" ? st.n : "") : "Issue writer"));        // F49: who it is; the model's words below carry no label of their own
       row.appendChild(el("p", "note", st.text));
@@ -2112,7 +2114,7 @@
       if (STEP_BODY[st.act]) { goBtn = el("button", "go", STEP_LABEL[st.act]); goBtn.type = "button"; goBtn.addEventListener("click", function () { showStepCard(st); }); }
       var accBtn = (st.act === "plan" && !running[st.kind === "prd" ? st.job : st.prd] && ((st.kind === "prd" && st.state === "AWAITING_HUMAN") || (st.kind === "queue" && st.prd))) ? acceptButton(st) : null;      // F60
       if (accBtn) { keepAccept[st.kind === "prd" ? st.job : st.prd] = true; }
-      if (st.writer && st.writer.can_reply) {
+      if (st.writer && st.writer.can_reply && !doneG[gOf[idx]]) {
         var rk = st.job + "|" + st.state + "|" + st.act;
         keepReply[rk] = true;
         if (!replyNodes[rk]) { replyNodes[rk] = issueReplyBox(st.job, [goBtn, accBtn].filter(Boolean), st.kind === "prd" ? "prd_reply" : "issue_reply"); }
@@ -2121,7 +2123,7 @@
       else if (goBtn || accBtn) { var arow = el("div", "actions"); if (goBtn) { arow.appendChild(goBtn); } if (accBtn) { arow.appendChild(accBtn); } row.appendChild(arow); }
       var panelJob = st.kind === "prd" ? st.job : st.kind === "queue" ? st.prd : null;
       if (accBtn && panelJob && acceptPanels[panelJob]) { row.appendChild(acceptPanels[panelJob]); }
-      if (st.act === "plan" || st.act === "queue") {         // F54, first stage: the money and approval forms are the Queue view's own; the step opens that card (the card's buttons are unchanged)
+      if ((st.act === "plan" || st.act === "queue") && !doneG[gOf[idx]]) {         // F54, first stage: the money and approval forms are the Queue view's own; the step opens that card (the card's buttons are unchanged)
         var lk = el("button", null, st.act === "plan" ? "Open the plan card" : "Open the queue card");
         lk.type = "button";
         lk.addEventListener("click", function () { setMode("cards"); if (st.act === "plan") { showPlan(st.prd || st.job); } else { showCard("queue", st.job); } });
@@ -2137,8 +2139,16 @@
       det.appendChild(el("summary", null, "Details"));
       det.appendChild(el("p", "small", (st.kind === "code" ? "Code job " : "Issue job ") + st.job + " · " + st.state + (typeof st.usd === "number" ? " · cost so far " + usd(st.usd) : "")));
       row.appendChild(det);
-      box.appendChild(row);
+      (groupRows[gOf[idx]] = groupRows[gOf[idx]] || []).push(row);
     });
+    var gorder = Object.keys(groupRows).map(Number), fin = gorder.filter(function (k) { return doneG[k]; }), live = gorder.filter(function (k) { return !doneG[k]; }).reverse();
+    if (fin.length) {
+      var fd = el("details", "more finished");
+      fd.appendChild(el("summary", null, "Finished (" + fin.length + ")"));
+      fin.forEach(function (k) { groupRows[k].forEach(function (r) { fd.appendChild(r); }); });
+      box.appendChild(fd);
+    }
+    live.forEach(function (k) { groupRows[k].forEach(function (r) { box.appendChild(r); }); });          // the newest group last, next to the composer
     Object.keys(acceptPanels).forEach(function (k) { if (!keepAccept[k]) { delete acceptPanels[k]; } });      // a panel of a plan that is gone or has moved on is let go
     Object.keys(replyNodes).forEach(function (k) { if (!keepReply[k]) { delete replyNodes[k]; } });      // a reply box of a step that is gone or has moved on is let go
     return box;
