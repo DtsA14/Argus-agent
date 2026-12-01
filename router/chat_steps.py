@@ -66,7 +66,7 @@ QUEUE_SENTENCE = {
 QUEUE_NOT_UI = "This queue was approved from the terminal: its steps stay in the terminal."
 ITEM_NEXT = "Not started yet. It is next: open the queue card to start it."
 ITEM_LATER = "Not started yet. It waits for the issues before it."
-ITEM_DRAFT = "The draft waits for you: open the queue card to accept it."
+ITEM_DRAFT = "The draft waits for you: read it, then accept it or open the queue card."
 ITEM_NOT_BOUND = "This job is not an issue of this queue at this commit: open the queue card."
 ITEM_FAILED = "This issue stopped. The queue card says what to do (it is done from the terminal)."
 QUEUES_PER_PRD, ITEM_STEPS_MAX, QUEUE_ID_LEN = 3, 8, 64
@@ -320,7 +320,16 @@ class TopicSteps:
             nxt = next((info for item, info in zip(q.get("items") or [], facts) if not (isinstance(info, dict) and info.get("applied"))), None)
             if not isinstance(nxt, dict) or not nxt.get("job") or nxt.get("job_state") == rj.AWAITING_APPROVAL:
                 act = "queue"
-        out = [{"job": qid, "kind": "queue", "state": state if isinstance(state, str) else "UNKNOWN", "usd": None, "text": text, "act": act, "prd": prd_id, "items": n_items}]
+        nxt_n = nxt_kind = None                                           # F65: the one thing the queue card would offer now, named for a button in the topic; the server still builds and refuses the real card
+        if ui and state == "WAITING":
+            first = next(((item, info) for item, info in zip(q.get("items") or [], facts) if not (isinstance(info, dict) and info.get("applied"))), None)
+            if first is not None and isinstance(first[1], dict) and isinstance(first[0].get("n"), int):
+                if not first[1].get("job"):
+                    nxt_n, nxt_kind = first[0]["n"], "queue_step"
+                elif first[1].get("job_state") == rj.AWAITING_APPROVAL and first[1].get("bound"):
+                    nxt_n, nxt_kind = first[0]["n"], "draft_approve"
+        out = [{"job": qid, "kind": "queue", "state": state if isinstance(state, str) else "UNKNOWN", "usd": None, "text": text, "act": act, "prd": prd_id, "items": n_items,
+                **({"next": nxt_kind, "next_n": nxt_n} if nxt_kind == "queue_step" else {})}]
         if not (expand and state in ("WAITING", "STOPPED", "DONE")):
             return out
         for item, info in zip(q.get("items") or [], facts):
@@ -331,7 +340,10 @@ class TopicSteps:
                 continue
             listed.add(code_id)
             self.items_left -= 1
-            out.append(self._item_step(qid, item, info))
+            st = self._item_step(qid, item, info)
+            if nxt_kind == "draft_approve" and item.get("n") == nxt_n and st.get("job") == info.get("job"):
+                st["next"], st["next_n"] = nxt_kind, nxt_n
+            out.append(st)
         return out
 
     def _item_step(self, qid, item, info):
