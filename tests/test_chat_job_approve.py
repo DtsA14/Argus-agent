@@ -40,8 +40,9 @@ def test_the_draft_approve_card_of_a_queue_item_is_unchanged_by_the_refactor(svc
     t4.awaiting(svc, J1, TEXT)
     status, out = t4.prep(svc, "draft_approve")
     assert status == 200
-    c = {k: v for k, v in out["card"].items() if k not in ("list_sha", "approved_sha", "draft_sha")}
+    c = {k: v for k, v in out["card"].items() if k not in ("list_sha", "approved_sha", "draft_sha", "readers")}
     assert c == GOLDEN_CARD and out["card"]["draft_sha"] == rj.draft_sha_of(t4.draft())
+    assert out["card"]["readers"]["auto"] is False                 # F59: the block exists; here the readers have their own key, so they do not follow
 
 
 # ---- the action -----------------------------------------------------------------------------------------------------------------------
