@@ -78,6 +78,13 @@ it is strict-lane. A hint that becomes a gate (refuses, fails or blocks somethin
   `--allow-failed-examples`, `--note`, `--reader claude`, `--rebase` or `--cap-usd` from the client, applies a patch the page cannot show whole and clean, applies in Argus's own checkout, takes
   a reason a model wrote, counts a paid reply or reading from the in-memory pending list instead of the audit, or can be started by the foreman.
 
+- `plan_accept` (SPEC_ACCEPT_PLAN Rev 1, Atha 2026-12-01): one card for `prd_approve` + `queue_go` + the first `queue_step`; the three builders and the three CLI commands are the old ones, in order. The client sends the PRD job,
+  the `ack` and `reason` a machine flag asks for, and `auto_next` ("1" or "0", the one client choice here: it narrows, never widens). The card binds the folder sha, the money, the issues, the config parts the queue will take
+  (job cap, environment, repository, drafter cap) and the stage; after the first command the queue found must equal the card or nothing is released; the audit has a line BEFORE the money (`attempt: "go"`, with the queue) that the
+  daily cap's net counts, and its failure stops the run; nothing raises after the first command. `code_apply` may carry `--then-step` (only from its card, `then_step`, bound by the digest): after the commit the apply process itself
+  starts the next issue's drafter of a queue approved from the chat with `auto_next` (`approved.auto_next is True`, via ui, not closed, inside 24 hours of the approval); a terminal apply never does. There is no other trigger: flag any
+  start of a drafter that is not the tap of `queue_step`, `plan_accept`'s third command, or an apply with `--then-step`, any auto approve of a draft or install, and any client-chosen item, queue, sha or amount.
+
 ### Proportional process and real use first (Atha, 2026-11-19)
 Atha spent a month building Argus without really using it; the goal is to reach **T6** (`argus env init`, environment node, new repos from a prompt) fast, and a
 small PR is not a goal. So:

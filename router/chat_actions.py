@@ -39,6 +39,7 @@ from router import job as rj
 from router import manager_job as mj
 from router import manager_route as mr
 from router import prd_job as pj
+from router.chat_accept import PlanAccept
 from router.chat_plan import Plan
 from router.chat_apply import ApplyReply
 from router.chat_t4b import Steps
@@ -57,7 +58,7 @@ ROOT_REAL = os.path.realpath(rj.ROOT)                 # the checkout of Argus: a
 RESEARCH_KEY_ENV = "ARGUS_CHAT_RESEARCH_KEY_FILE"   # research uses DeepSeek's own search and fetch API: its own key, when the code key is another provider's
 UI_ID = re.compile(r"j[0-9]{8}_[0-9]{6}_[0-9a-f]{4}")
 SHA12 = re.compile(r"[0-9a-f]{12}")
-ACTIONS = ("issue_new", "issue_reply", "issue_start", "issue_abandon", "research_new", "prd_new", "manager_new", "prd_approve", "queue_go", "queue_step", "draft_approve", "job_approve", "job_reject", "job_abandon",
+ACTIONS = ("issue_new", "issue_reply", "issue_start", "issue_abandon", "research_new", "prd_new", "manager_new", "prd_approve", "queue_go", "plan_accept", "queue_step", "draft_approve", "job_approve", "job_reject", "job_abandon",
            "prd_reply", "patch_read_run", "code_apply")   # no retry/redraft of a code job from here (job_reject and job_abandon are the control UI's); approvals: prd_approve and queue_go (SPEC_CHAT_T4A), queue_step and draft_approve for a queue the chat itself approved (SPEC_CHAT_T4B), and prd_reply, patch_read_run and code_apply (SPEC_CHAT_APPLY_REPLY: no push, no PR, no merge, no deploy)
 SOURCE_KEYS = {"source_job", "source_turn"}   # SPEC_CHAT_MANAGER_P2B: the foreman's proposal a form was filled from, as two text fields
 SOURCE_NOTE = "the text was first written by the foreman (a model): read it before you confirm"
@@ -194,6 +195,7 @@ class Actions:
         self.approve_code = Install(self.approve)                                                # 5b: the install card, read only
         self.config_path = config_path
         self.plans = Plan(self, Refusal)                                                          # SPEC_CHAT_T4A: prd_approve and queue_go
+        self.accept = PlanAccept(self, Refusal)                                                   # SPEC_ACCEPT_PLAN: plan_accept (prd_approve + queue_go + the first queue_step, one card)
         self.steps = Steps(self, Refusal)                                                         # SPEC_CHAT_T4B: queue_step and draft_approve
         self.steps_view = TopicSteps(self)                                                       # SPEC_FOREMAN_STEPS: the topic's issue and code steps, read only
         self.apply_reply = ApplyReply(self, Refusal)                                              # SPEC_CHAT_APPLY_REPLY: prd_reply, patch_read_run and code_apply
@@ -490,6 +492,8 @@ class Actions:
             return self.plans.build_approve(params)
         if action == "queue_go":
             return self.plans.build_go(params)
+        if action == "plan_accept":
+            return self.accept.build(params)
         if action == "queue_step":
             return self.steps.build_step(params)
         if action == "draft_approve":
@@ -1466,8 +1470,8 @@ class Actions:
             return self.apply_reply.exposure_of(card)         # counted from the audit net (a paid reply or reading), 0 for an apply
         if card["action"] in ("queue_step", "draft_approve", "job_approve"):
             return self.steps.exposure_of(card)              # 0 inside the 24 hours of its queue's approval (that money is counted), else one job cap
-        if card["action"] == "queue_go":
-            return float(card["queue_usd"])                  # the money the queue is approved to spend; prd_approve spends none
+        if card["action"] in ("queue_go", "plan_accept"):
+            return float(card["queue_usd"])                  # the money the queue is approved to spend; prd_approve spends none (plan_accept: the same money, once; its first step is inside it)
         if card["action"] == "issue_reply" and not card.get("counted"):
             return float(card["turn_cap_usd"])           # a paid turn on a job whose creation the 24 hours do not hold
         return 0.0
@@ -1543,6 +1547,8 @@ class Actions:
             return {"job": rp["job"], "done": True}
         if a in ("prd_approve", "queue_go"):                 # no model and no key: the CLI approves what the card showed (SPEC_CHAT_T4A 5)
             return self.plans.execute(a, card, rp)
+        if a == "plan_accept":
+            return self.accept.execute(card, rp)
         if a in ("queue_step", "draft_approve"):
             return self.steps.execute(a, card, rp)
         if a == "job_approve":
