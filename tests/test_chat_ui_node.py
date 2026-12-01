@@ -291,3 +291,8 @@ def test_a_prd_whose_queue_is_already_approved_offers_no_accept_button():       
     js = APP.read_text() if hasattr(APP, "read_text") else open(APP).read()
     assert 'if (q.kind === "queue" && q.prd && q.act !== "plan") { running[q.prd] = true; }' in js
     assert 'st.act === "plan" && !running[st.kind === "prd" ? st.job : st.prd]' in js
+
+
+def test_the_install_card_says_that_the_next_issue_starts_by_itself():          # F63
+    js = open(APP).read() if not hasattr(APP, "read_text") else APP.read_text()
+    assert 'if (card.then_step) { say(c, "mesin", "then, by itself", "After the install, the drafter of issue " + String(card.then_step.item) + " starts by itself (at most " + usd(card.then_step.drafter_cap_usd) + "). Its draft still waits for you.", "say warn"); }' in js

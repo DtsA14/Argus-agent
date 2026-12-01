@@ -348,6 +348,7 @@
     if (typeof capv === "number" && isFinite(capv) && capv > 0) { c.appendChild(el("p", "note plain", "At most " + usd(capv) + " can be spent on this step.")); }       // the one number that matters, outside the fold
     (card.flags || []).forEach(function (f) { say(c, "mesin", "machine flag", f, "say warn"); });      // the machine's marks come first, above every green line (T3 light)
     if (card.change_view) { changeView(c, card.change_view); }
+    if (card.then_step) { say(c, "mesin", "then, by itself", "After the install, the drafter of issue " + String(card.then_step.item) + " starts by itself (at most " + usd(card.then_step.drafter_cap_usd) + "). Its draft still waits for you.", "say warn"); }          // F63 (SPEC_ACCEPT_PLAN 4): the card says what the confirm also starts
     if (card.readers) { fact(c, "Then, by itself", String(card.readers.note)); if (card.readers.auto === true) { fact(c, "Readers' money, at most", usd(card.readers.remaining_usd)); } }       // SPEC_AUTO_PATCH_READERS: the server's words, as text       // SPEC_FOREMAN_STEPS D3: the draft in plain blocks, to compare with what you asked for
     LABELS.forEach(function (kv) {
       var v = card[kv[0]];
