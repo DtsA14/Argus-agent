@@ -231,12 +231,14 @@ def ack_items_ok(ack, n_items):
     return sorted(ack)
 
 
-def go(qid, *, sha, deps, queues_dir=QUEUES, via=None, reason=None, ack_items=None):
+def go(qid, *, sha, deps, queues_dir=QUEUES, via=None, reason=None, ack_items=None, auto_next=False):
     """The human approves the list and the money: sha is (12+ hex of) the list sha `new` printed. via: where it was decided (SPEC_CHAT_T4A 4: the chat's
     daily cap counts a queue approved via the UI); reason: the human's typed reason (SPEC_CHAT_T4A 3), stored with the approval; ack_items: the issues the human accepted
     although they have no example of new behaviour (the chat's `queue_go` ticks), stored as `approved.ack_items` (SPEC_GATE_H_ACK: the install card's (h) reads it)."""
     if via is not None and via not in rj.VIA:
         raise Refused(f"via {via!r} is not one of {', '.join(rj.VIA)}; nothing was approved")
+    if auto_next and via != "ui":                      # SPEC_ACCEPT_PLAN 4: the consent of the Accept card, only from the chat
+        raise Refused("--auto-next needs --via ui; nothing was approved")
     if reason is not None:
         from router import reason as reason_rule
         try:
@@ -260,7 +262,8 @@ def go(qid, *, sha, deps, queues_dir=QUEUES, via=None, reason=None, ack_items=No
             if acked is None:
                 raise Refused(f"--ack-items must be distinct issue numbers from 1 to {len(q['items'])}; nothing was approved")
         q["approved"] = {"sha": want, "at": deps.clock(), "by": os.environ.get("USER"), "actor": rj.actor(via), **({"via": via} if via else {}),
-                         **({"reason": reason} if reason else {}), **({"ack_items": acked} if acked else {})}
+                         **({"reason": reason} if reason else {}), **({"ack_items": acked} if acked else {}),
+                         **({"auto_next": True} if auto_next else {})}
         _save(d, q)
         return q
 
@@ -443,12 +446,14 @@ def status(qid, *, queues_dir=QUEUES, jobs_dir=None):
 
 # ---- step ---------------------------------------------------------------------------------------------------------
 
-def step(qid, *, cfg, deps, queues_dir=QUEUES, jobs_dir=rj.JOBS, via=None, item_n=None):
+def step(qid, *, cfg, deps, queues_dir=QUEUES, jobs_dir=rj.JOBS, via=None, item_n=None, auto=False):
     """At most one drafter run. Returns the text for the human. Never approves, applies, pushes or merges.
     via: where the start was decided (SPEC_CHAT_T4B 6; recorded as the item's and the job's actor). item_n: the item number the human saw as next (SPEC_CHAT_T4B 3):
     refused, before anything is written, unless that is the item `derive` says is next now."""
     if via is not None and via not in rj.VIA:
         raise Refused(f"via {via!r} is not one of {', '.join(rj.VIA)}; nothing was started")
+    if auto and (via != "ui" or item_n is None):       # SPEC_ACCEPT_PLAN 4: only the install card's `--then-step` starts a drafter by itself, and it names the item
+        raise Refused("--auto needs --via ui and --item; nothing was started")
     with _locked(queues_dir, qid) as (d, q):
         if q.get("closed"):
             raise Refused(f"queue {qid} is closed")
@@ -477,8 +482,11 @@ def step(qid, *, cfg, deps, queues_dir=QUEUES, jobs_dir=rj.JOBS, via=None, item_
         item["job"], item["at"] = job_id, deps.clock()  # recorded before the job exists: a start cut off never starts a second one
         item["actor"] = rj.actor(via)                   # the actor of THIS start: a retried item's next step overwrites the earlier one's
         item.pop("via", None)
+        item.pop("auto", None)
         if via:
             item["via"] = via
+        if auto:
+            item["auto"] = True                         # started by the install of the item before it (`apply --then-step`), not by a tap
         _save(d, q)
         try:
             note = item.get("retry_note") if isinstance(item.get("retry_note"), str) and item.get("retry_note") else None
@@ -488,3 +496,71 @@ def step(qid, *, cfg, deps, queues_dir=QUEUES, jobs_dir=rj.JOBS, via=None, item_
         except rj.Refused:
             raise                                       # the id stays recorded: the next step settles it (forget, abandon NEW)
         return status_lines(q)
+
+
+# ---- auto-next (SPEC_ACCEPT_PLAN 4): the next issue starts by itself after a chat-confirmed install ------------------------------------------------------
+
+AUTO_WINDOW = 24 * 3600
+
+
+def _parse_utc(text):
+    import calendar
+    import time
+    return calendar.timegm(time.strptime(text, "%Y-%m-%dT%H:%M:%SZ"))
+
+
+def auto_next_after(q, job_id, now):
+    """(next item number, None) when the install of job `job_id` may start the next issue of queue q by itself, else (None, why). Read only, no file, no clock but `now` (epoch
+    seconds). Strict: `approved.auto_next is True` (never truthy), approved via ui, the list unchanged, not closed, inside 24 hours of the approval (outside it a step counts one
+    job cap in the chat's daily cap), the job is an item's current job and the item after it exists."""
+    try:
+        ap = q.get("approved")
+        if q.get("closed"):
+            return None, "the queue is closed"
+        if not isinstance(ap, dict) or ap.get("via") != "ui" or ap.get("auto_next") is not True:
+            return None, "the queue was not approved with auto-next from the chat"
+        if ap.get("sha") != list_sha(q):
+            return None, "the queue's list changed since it was approved"
+        if now - _parse_utc(ap["at"]) > AUTO_WINDOW:
+            return None, "the queue was approved more than 24 hours ago"
+        mine = [i for i in q["items"] if i.get("job") == job_id]
+        if len(mine) != 1:
+            return None, "the job is not the current job of one item of this queue"
+        n = mine[0]["n"] + 1
+        if not any(i["n"] == n for i in q["items"]):
+            return None, "this was the last issue"
+        return n, None
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return None, "the queue's record cannot be read"
+
+
+def find_item_queue(job_id, queues_dir=QUEUES):
+    """The queue (as read from its file, no lock) one of whose items has `job_id` as its job, or None; a queue that cannot be read is skipped."""
+    root = Path(queues_dir)
+    try:
+        names = sorted(n for n in os.listdir(root) if QUEUE_ID.fullmatch(n))
+    except OSError:
+        return None
+    for name in names:
+        try:
+            q = _load(_dir(queues_dir, name), name)
+        except (Refused, OSError, ValueError, KeyError, TypeError):
+            continue
+        if any(i.get("job") == job_id for i in q["items"]):
+            return q
+    return None
+
+
+def step_after_apply(job_id, *, cfg, deps, queues_dir=QUEUES, jobs_dir=rj.JOBS):
+    """After an install confirmed in the chat (`apply --then-step`): start the next issue's drafter, or say why not. Never raises; the install stands whatever happens here."""
+    try:
+        q = find_item_queue(job_id, queues_dir)
+        if q is None:
+            return "auto-next: not run (the job is not an item of a queue)"
+        n, why = auto_next_after(q, job_id, _parse_utc(deps.clock()))
+        if n is None:
+            return f"auto-next: not run ({why})"
+        step(q["id"], cfg=cfg, deps=deps, queues_dir=queues_dir, jobs_dir=jobs_dir, via="ui", item_n=n, auto=True)
+        return f"auto-next: issue {n} of queue {q['id']} started"
+    except (Exception, KeyboardInterrupt) as e:
+        return f"auto-next: not run ({type(e).__name__}: {str(e)[:200]})"
