@@ -2097,6 +2097,8 @@
     var instJob = pickInstall(items);
     progressNodes = {};
     var keepReply = {}, keepAccept = {};
+    var running = {};                                      // F61: a PRD whose queue is already running (a queue step of it that no longer waits for the plan card) offers no accept button
+    items.forEach(function (q) { if (q.kind === "queue" && q.prd && q.act !== "plan") { running[q.prd] = true; } });
     items.forEach(function (st) {
       var row = el("div", "step");
       row.appendChild(el("p", "step-title", st.kind === "code" ? "Code job" : st.kind === "prd" ? "PRD writer" : st.kind === "queue" ? "Queue" : st.kind === "item" ? "Queue issue " + (typeof st.n === "number" ? st.n : "") : "Issue writer"));        // F49: who it is; the model's words below carry no label of their own
@@ -2108,7 +2110,7 @@
       }
       var goBtn = null;
       if (STEP_BODY[st.act]) { goBtn = el("button", "go", STEP_LABEL[st.act]); goBtn.type = "button"; goBtn.addEventListener("click", function () { showStepCard(st); }); }
-      var accBtn = (st.act === "plan" && ((st.kind === "prd" && st.state === "AWAITING_HUMAN") || (st.kind === "queue" && st.prd))) ? acceptButton(st) : null;      // F60
+      var accBtn = (st.act === "plan" && !running[st.kind === "prd" ? st.job : st.prd] && ((st.kind === "prd" && st.state === "AWAITING_HUMAN") || (st.kind === "queue" && st.prd))) ? acceptButton(st) : null;      // F60
       if (accBtn) { keepAccept[st.kind === "prd" ? st.job : st.prd] = true; }
       if (st.writer && st.writer.can_reply) {
         var rk = st.job + "|" + st.state + "|" + st.act;

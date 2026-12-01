@@ -285,3 +285,9 @@ def test_accept_plan_panel_sends_only_the_job_the_ticks_and_the_auto_next_choice
     assert out["plain"] == [{"action": "plan_accept", "job": "j1", "auto_next": "1"}]
     assert (out["untouched"], out["ticked"], out["changedAuto"], out["typed"]) == (False, True, True, True)
     assert out["result"][:3] == ["Done: The plan was accepted.", "Done: The queue's money was released.", "Not done: The drafter of issue 1 started (a few minutes)."] and "stopped at the" in out["result"][3]
+
+
+def test_a_prd_whose_queue_is_already_approved_offers_no_accept_button():          # F61: the old PRD of yesterday still showed it; the server refuses, the page must not offer it
+    js = APP.read_text() if hasattr(APP, "read_text") else open(APP).read()
+    assert 'if (q.kind === "queue" && q.prd && q.act !== "plan") { running[q.prd] = true; }' in js
+    assert 'st.act === "plan" && !running[st.kind === "prd" ? st.job : st.prd]' in js
