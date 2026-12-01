@@ -495,6 +495,13 @@
           if (body.action === "issue_start" || body.action === "job_approve" || body.action === "patch_read_run" || body.action === "code_apply" || body.action === "issue_reply" || body.action === "prd_reply" || body.action === "plan_accept") { dropInstall(); fastReload(); }          // the step moved on: read the steps again (the next card comes by itself)
           return;                                         // research and PRD: the Started card says where it went
         }
+        if (mode !== "manager" && (body.action === "prd_new" || body.action === "research_new" || body.action === "issue_new")) {          // F66: a direct request was sent: back to the foreman, the Started card stays
+          var kept = c;
+          setMode("manager");
+          slot.appendChild(kept);
+          pending = kept;
+          return;
+        }
         if (mode === "research") { loadResearch(); if (r.job) { showResearch(r.job); } return; }
         if (mode === "prd") { return; }
         if (mode === "cards" && openCard !== null) { if (openKind === "queue") { showCard("queue", openCard); } else if (openKind === "install") { showInstall(openCard); } else if (openKind === "draft") { showDraft(openCard); } else { showPlan(openCard); } return; }
@@ -1475,7 +1482,7 @@
   }
   function setChrome() {                              // the box sits above the tab bar in the Chat tab only; the "+" menu closes with every move
     var inChat = mode === "status" || mode === "issue" || mode === "prd" || mode === "research" || mode === "manager";
-    document.getElementById("dock").hidden = !inChat;
+    document.getElementById("dock").hidden = !inChat || mode === "status";          // F66: a job card opened from a list has no box of its own (it used to turn into "New issue")
     closeMenu();
   }
   function closeMenu() {
@@ -1665,11 +1672,19 @@
   Array.prototype.forEach.call(document.querySelectorAll("#plus-menu button[data-mode]"), function (b) {
     b.addEventListener("click", function () { setMode(b.getAttribute("data-mode")); });
   });
-  document.getElementById("plus-more").addEventListener("click", function () {        // PRD and Research stay one tap away: the foreman proposes them, the menu keeps them for when it cannot
-    var open = this.getAttribute("aria-expanded") !== "true";
-    this.setAttribute("aria-expanded", open ? "true" : "false");
-    Array.prototype.forEach.call(document.querySelectorAll("#plus-menu .more-type"), function (x) { x.hidden = !open; });
+  var DIRECT_KEY = "argus.direct_modes";                // F66: the "+" menu offers the foreman only; PRD and Research (direct) show when this switch is on; a per-device convenience, off when it cannot be read
+  function directOn() { try { return window.localStorage.getItem(DIRECT_KEY) === "1"; } catch (e) { return false; } }
+  function drawDirect() {
+    var on = directOn(), sw = document.getElementById("plus-direct");
+    sw.setAttribute("aria-checked", on ? "true" : "false");
+    sw.textContent = "Direct modes: " + (on ? "on" : "off");
+    Array.prototype.forEach.call(document.querySelectorAll("#plus-menu .more-type"), function (x) { x.hidden = !on; });
+  }
+  document.getElementById("plus-direct").addEventListener("click", function () {
+    try { window.localStorage.setItem(DIRECT_KEY, directOn() ? "0" : "1"); } catch (e) { }
+    drawDirect();
   });
+  drawDirect();
   document.getElementById("more").addEventListener("click", function () {
     var menu = document.getElementById("more-menu"), now = menu.hidden;
     closeMenu();
@@ -1683,7 +1698,7 @@
     this.setAttribute("aria-expanded", now ? "true" : "false");
   });
   Array.prototype.forEach.call(document.querySelectorAll("#tabs button"), function (b) {
-    b.addEventListener("click", function () { var t = b.getAttribute("data-tab"); setMode(t === "chat" ? (mode === lastChat && lastChat !== "status" ? "status" : lastChat) : t); });
+    b.addEventListener("click", function () { var t = b.getAttribute("data-tab"); setMode(t === "chat" ? "manager" : t); });          // F66: the Chat tab is the foreman, whatever was open before
   });
   Array.prototype.forEach.call(document.querySelectorAll("#filters button"), function (b) {
     b.addEventListener("click", function () {

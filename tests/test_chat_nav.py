@@ -152,7 +152,7 @@ def test_the_poll_in_load_only_refreshes_and_never_redraws_the_decisions_page():
 
 
 def test_the_box_is_in_the_chat_tab_only_and_the_plus_menu_closes_with_every_move():
-    assert 'document.getElementById("dock").hidden = !inChat;' in JS and "closeMenu();" in JS.split("function setChrome")[1].split("function closeMenu")[0]
+    assert 'document.getElementById("dock").hidden = !inChat || mode === "status";' in JS and "closeMenu();" in JS.split("function setChrome")[1].split("function closeMenu")[0]
     assert "issueForm.hidden = !inChat;" in JS and "chipsOpen" not in JS and "#chips" not in JS
     assert re.search(r'<button id="plus"[^>]*aria-haspopup="menu"[^>]*aria-expanded="false"', HTML) and 'id="plus-menu" role="menu"' in HTML
     assert HTML.index('id="plus"') < HTML.index('<form id="issue-form"') and HTML.count("<button") - HTML.count('data-tab=') >= 8
@@ -172,7 +172,7 @@ def test_the_header_has_an_ellipsis_menu_with_refresh_and_the_viewer_and_no_plus
 def test_the_chat_tab_opens_on_the_foreman_and_prd_and_research_start_folded():
     assert 'var lastChat = "manager";' in JS
     assert 'else { setMode("manager"); }' in JS and 'if (deep) { setMode("decide")' in JS      # a deep link to a job still opens that job
-    assert re.search(r'id="plus-more"[^>]*aria-expanded="false"', HTML)
+    assert re.search(r'id="plus-direct"[^>]*aria-checked="false"[^>]*>Direct modes: off<', HTML)          # F66: the switch replaces "More types…"; the choice is kept per device
     for m in ("prd", "research"):
         assert re.search(r'data-mode="%s" class="more-type" hidden' % m, HTML)
     assert re.search(r'data-mode="manager"(?! class="more-type")(?![^>]*hidden)', HTML) and 'data-mode="issue"' not in HTML          # F53: New issue left the menu
