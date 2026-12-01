@@ -307,11 +307,12 @@ def test_the_install_card_reads_the_readers_in_plain_sentences_and_folds_the_tec
     assert body.count("modelLine(") == 2                                                 # the second one is inside the fold
 
 
-def test_direct_modes_show_only_when_the_per_device_switch_is_on_and_a_broken_storage_means_off():          # F66
+def test_direct_modes_show_only_while_the_in_page_switch_is_on_and_nothing_is_kept_in_the_browser():          # F66
     out = json.loads(node(HERE / "chat_ui_smoke_direct.js", APP))
     assert out["off"] == {"text": "Direct modes: off", "checked": "false", "hidden": [True, True]}
     assert out["on"] == {"text": "Direct modes: on", "checked": "true", "hidden": [False, False]}
-    assert out["broken"] == {"text": "Direct modes: off", "hidden": [True, True]} and out["junk"] == [True, True]
+    assert out["junk"] == [True, True]                                                    # only the boolean true turns it on
+    assert "localStorage" not in (open(APP).read() if not hasattr(APP, "read_text") else APP.read_text())
 
 
 def test_the_chat_tab_is_always_the_foreman_and_a_sent_direct_request_goes_back_to_it():          # F66

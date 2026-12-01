@@ -1672,8 +1672,8 @@
   Array.prototype.forEach.call(document.querySelectorAll("#plus-menu button[data-mode]"), function (b) {
     b.addEventListener("click", function () { setMode(b.getAttribute("data-mode")); });
   });
-  var DIRECT_KEY = "argus.direct_modes";                // F66: the "+" menu offers the foreman only; PRD and Research (direct) show when this switch is on; a per-device convenience, off when it cannot be read
-  function directOn() { try { return window.localStorage.getItem(DIRECT_KEY) === "1"; } catch (e) { return false; } }
+  var directModes = false;                              // F66: the "+" menu offers the foreman only; PRD and Research (direct) show while this switch is on; kept in the page only (the chat page keeps nothing in the browser), off after a reload
+  function directOn() { return directModes === true; }
   function drawDirect() {
     var on = directOn(), sw = document.getElementById("plus-direct");
     sw.setAttribute("aria-checked", on ? "true" : "false");
@@ -1681,7 +1681,7 @@
     Array.prototype.forEach.call(document.querySelectorAll("#plus-menu .more-type"), function (x) { x.hidden = !on; });
   }
   document.getElementById("plus-direct").addEventListener("click", function () {
-    try { window.localStorage.setItem(DIRECT_KEY, directOn() ? "0" : "1"); } catch (e) { }
+    directModes = !directModes;
     drawDirect();
   });
   drawDirect();
