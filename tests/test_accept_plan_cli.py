@@ -186,3 +186,79 @@ def test_go_auto_next_without_via_ui_is_refused_on_the_command_line(qe, tmp_path
     r = run("--jobs-dir", str(qe.jobs), "--queues-dir", str(qe.queues), "queue", "go", q["id"], "--sha", rq.list_sha(q)[:12], "--auto-next")
     assert r.returncode == 2 and "--auto-next needs --via ui" in r.stderr
     assert not qe.q(q).get("approved")
+
+
+# ---- the apply command line (review finding 2) -------------------------------------------------------------------------
+
+def _apply_main(monkeypatch, tmp_path, extra, step_raises=None, config_raises=False):
+    """`argus apply` through main() with the apply and the step faked: returns (exit code, output, calls of step_after_apply)."""
+    import io
+    import contextlib
+    sys.path.insert(0, str(Path(ARGUS).parent))
+    import argus as A
+    from router import apply as ra
+    calls = []
+
+    class Done:
+        id = "j1"
+        data = {"log": [{"branch": "b", "head_before": "h" * 12}]}
+    monkeypatch.setattr(ra, "apply", lambda *a, **k: Done())
+    monkeypatch.setattr(rj, "status", lambda *a, **k: "status")
+    monkeypatch.setattr(rj, "open_job", lambda *a, **k: (_ for _ in ()).throw(rj.Refused("no")))
+
+    def fake(job_id, **k):
+        calls.append((job_id, k.get("item")))
+        if step_raises:
+            raise step_raises
+        return "auto-next: issue 2 of queue q started"
+    monkeypatch.setattr(rq, "step_after_apply", fake)
+    if config_raises:
+        monkeypatch.setattr(A, "load_config", lambda *a, **k: (_ for _ in ()).throw(TypeError("empty config")))
+    key = tmp_path / "k"
+    key.write_text("x")
+    key.chmod(0o600)
+    argv = ["apply", "j1", "--read-sha", "a" * 12, "--via", "ui", *extra]
+    buf, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(err):
+        code = A.main(argv + (["--key-file", str(key), "--yes"] if "--then-step" in extra else []))
+    return code, buf.getvalue() + err.getvalue(), calls
+
+
+def test_a_plain_apply_never_starts_the_next_issue(monkeypatch, tmp_path):
+    code, out, calls = _apply_main(monkeypatch, tmp_path, [])
+    assert code == 0 and calls == [] and "auto-next" not in out
+
+
+def test_apply_with_then_step_reports_the_step_once_and_passes_the_card_item(monkeypatch, tmp_path):
+    code, out, calls = _apply_main(monkeypatch, tmp_path, ["--then-step", "--then-step-item", "2"])
+    assert code == 0 and calls == [("j1", 2)] and "auto-next: issue 2" in out
+
+
+@pytest.mark.parametrize("kw", [{"step_raises": RuntimeError("boom")}, {"step_raises": KeyboardInterrupt()}, {"config_raises": True}])
+def test_a_failure_of_the_step_never_changes_the_exit_code_of_an_apply_that_committed(monkeypatch, tmp_path, kw):
+    code, out, calls = _apply_main(monkeypatch, tmp_path, ["--then-step"], **kw)
+    assert code == 0 and "auto-next: not run" in out and not any(ln.startswith("refused:") for ln in out.splitlines())
+
+
+def test_then_step_item_needs_then_step():
+    r = run("apply", "j", "--read-sha", "a" * 12, "--via", "ui", "--then-step-item", "2")
+    assert r.returncode == 2 and "--then-step-item needs --then-step" in r.stderr
+
+
+def test_a_card_item_that_is_not_the_next_one_starts_nothing(qe):
+    q = qe.new()
+    go_auto(qe, q)
+    job = started(qe, q)
+    qe.apply(q, 0)
+    out = rq.step_after_apply(job, cfg=qe.cfg, deps=qe.env.deps, queues_dir=qe.queues, jobs_dir=qe.jobs, item=3)
+    assert "not run" in out and len(qe.calls) == 1
+
+
+def test_the_window_ends_after_24_hours_exactly(qe):
+    q = qe.new()
+    go_auto(qe, q)
+    job = started(qe, q)
+    d = qe.q(q)
+    at = rq._parse_utc(d["approved"]["at"])
+    assert rq.auto_next_after(d, job, at + rq.AUTO_WINDOW)[0] == 2
+    assert rq.auto_next_after(d, job, at + rq.AUTO_WINDOW + 1)[0] is None

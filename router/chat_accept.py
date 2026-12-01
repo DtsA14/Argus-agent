@@ -89,7 +89,10 @@ class PlanAccept:
         ack, reason = plans.human_inputs(params, need_ack, need_reason, ratio_text)
         t = f["turn"]
         repo_name = f["data"]["inputs"].get("repo_name")
-        job_cap, environment, repo_real = self.config_parts(repo_name)
+        if q is not None:                                               # the queue exists: bind what IT holds (a terminal `prd approve` may have made it under another config), as `queue_go` does
+            job_cap, environment, repo_real = float(q["job_cap_usd"]), q.get("environment"), os.path.realpath(q["repo"])
+        else:
+            job_cap, environment, repo_real = self.config_parts(repo_name)
         card = {"action": "plan_accept", "title": "Accept the plan (approve, release the money, start issue 1)", "job": f["job"], "repo": repo_name, "stage": list(stage),
                 "commit": str(t.get("commit"))[:12], "flags": plans.flags(cf, ratio_text, need_ack, bool(need_reason)), **plans.request_fields(cf),
                 "summary": cf["summary"], "issues": cf["items"], "queue_usd": float(t["max_usd"]), "job_cap_usd": job_cap,
@@ -105,6 +108,8 @@ class PlanAccept:
         try:
             f, q, stage, cf, need_ack, need_reason, ratio_text = self.facts(job_id)
             self.a._need_key(False)
+            cap, _env, _repo = self.config_parts(f["data"]["inputs"].get("repo_name")) if q is None else (float(q["job_cap_usd"]), None, None)
+            self.drafter_cap(cap)                                       # what prepare would refuse for the config or the drafter's money, the page does not offer
             money = float(f["turn"]["max_usd"])
             self.a.check_cap({"action": "plan_accept", "queue_usd": money})
             return {"action": "plan_accept", "why": None, "stage": list(stage), "needs": (["ack"] if need_ack else []) + (["reason"] if need_reason else []),
@@ -152,6 +157,8 @@ class PlanAccept:
                 return self._stop(out, "go", "the queue's list changed since the card was shown: nothing was released")
             params = {"job": rp["job"], **({"ack": rp["ack"]} if rp.get("ack") else {}), **({"reason": rp["reason"]} if rp.get("reason") else {})}
             go_card, go_rp = plans.build_go(params)
+            if go_rp["sha"] != rq.list_sha(q):                       # the list the money step would approve is the list checked above (it covers repo, name, commit, money, caps, environment, jobs_dir, issues, prd)
+                return self._stop(out, "go", "the queue changed while it was being checked: nothing was released")
             if (go_card["queue"] != q["id"] or rq_nano(go_card["queue_usd"]) != rq_nano(card["queue_usd"]) or rq_nano(go_card["job_cap_usd"]) != rq_nano(job_cap)
                     or go_card["issues"] != card["issues"] or go_card["flags"] != card["flags"]):
                 return self._stop(out, "go", "the money step would show something other than the card: nothing was released")
@@ -164,6 +171,9 @@ class PlanAccept:
             plans.execute("queue_go", go_card, go_rp)                    # appends the money to the pending list as soon as it returns
             out["released"] = True
         except self.Refusal as e:
+            if a.last_exit == "timeout":                                 # `queue go` was cut: the CLI may have approved before it was cut (its money is in the pending list); never say "not released"
+                out["released"] = None
+                return self._stop(out, "go", "unknown: the money command was cut; the queue card says whether it went through")
             return self._stop(out, "go", e.why)
         except Exception as e:                                           # nothing raises after command 1
             return self._stop(out, "go", f"{type(e).__name__}")

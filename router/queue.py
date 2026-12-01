@@ -551,7 +551,7 @@ def find_item_queue(job_id, queues_dir=QUEUES):
     return None
 
 
-def step_after_apply(job_id, *, cfg, deps, queues_dir=QUEUES, jobs_dir=rj.JOBS):
+def step_after_apply(job_id, *, cfg, deps, queues_dir=QUEUES, jobs_dir=rj.JOBS, item=None):
     """After an install confirmed in the chat (`apply --then-step`): start the next issue's drafter, or say why not. Never raises; the install stands whatever happens here."""
     try:
         q = find_item_queue(job_id, queues_dir)
@@ -560,6 +560,8 @@ def step_after_apply(job_id, *, cfg, deps, queues_dir=QUEUES, jobs_dir=rj.JOBS):
         n, why = auto_next_after(q, job_id, _parse_utc(deps.clock()))
         if n is None:
             return f"auto-next: not run ({why})"
+        if item is not None and item != n:
+            return f"auto-next: not run (the card showed issue {item} as the next one, the queue says {n})"
         step(q["id"], cfg=cfg, deps=deps, queues_dir=queues_dir, jobs_dir=jobs_dir, via="ui", item_n=n, auto=True)
         return f"auto-next: issue {n} of queue {q['id']} started"
     except (Exception, KeyboardInterrupt) as e:

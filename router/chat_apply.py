@@ -445,7 +445,7 @@ class ApplyReply:
         else:
             tail = ["apply", "--read-sha", rp["sha"], "--reader", "argus", "--via", "ui"] + ([f"--accept-concerns={rp['reason']}"] if rp.get("reason") else [])
             if rp.get("then_step"):                                        # SPEC_ACCEPT_PLAN 4: the card said it; the command checks the queue again and the install stands whatever the step does
-                tail += ["--then-step", "--key-file", str(a.key_file(False)), "--yes"]
+                tail += ["--then-step", "--then-step-item", str(int(rp["then_step"]["item"])), "--key-file", str(a.key_file(False)), "--yes"]
             tail += ["--", rp["job"]]
             a.spawner.spawn(rp["job"], a.with_config(base + tail), None, action="code_apply")
         return {"job": rp["job"], "started": True}

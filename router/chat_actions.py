@@ -59,7 +59,7 @@ RESEARCH_KEY_ENV = "ARGUS_CHAT_RESEARCH_KEY_FILE"   # research uses DeepSeek's o
 UI_ID = re.compile(r"j[0-9]{8}_[0-9]{6}_[0-9a-f]{4}")
 SHA12 = re.compile(r"[0-9a-f]{12}")
 ACTIONS = ("issue_new", "issue_reply", "issue_start", "issue_abandon", "research_new", "prd_new", "manager_new", "prd_approve", "queue_go", "plan_accept", "queue_step", "draft_approve", "job_approve", "job_reject", "job_abandon",
-           "prd_reply", "patch_read_run", "code_apply")   # no retry/redraft of a code job from here (job_reject and job_abandon are the control UI's); approvals: prd_approve and queue_go (SPEC_CHAT_T4A), queue_step and draft_approve for a queue the chat itself approved (SPEC_CHAT_T4B), and prd_reply, patch_read_run and code_apply (SPEC_CHAT_APPLY_REPLY: no push, no PR, no merge, no deploy)
+           "prd_reply", "patch_read_run", "code_apply")   # no retry/redraft of a code job from here (job_reject and job_abandon are the control UI's); approvals: prd_approve and queue_go (SPEC_CHAT_T4A), plan_accept (SPEC_ACCEPT_PLAN: those two and the first queue_step in one card), queue_step and draft_approve for a queue the chat itself approved (SPEC_CHAT_T4B), and prd_reply, patch_read_run and code_apply (SPEC_CHAT_APPLY_REPLY: no push, no PR, no merge, no deploy)
 SOURCE_KEYS = {"source_job", "source_turn"}   # SPEC_CHAT_MANAGER_P2B: the foreman's proposal a form was filled from, as two text fields
 SOURCE_NOTE = "the text was first written by the foreman (a model): read it before you confirm"
 ROUTE_ACTION = {"research": "research_new", "prd": "prd_new", "issue": "issue_new"}
@@ -1490,6 +1490,9 @@ class Actions:
             raise Refusal(503, "cap", f"the daily exposure cannot be checked (the amount a {card.get('action')} adds is not a valid number: a configured cap)")
         if extra:
             used = self.exposure()
+            if card.get("action") in ("queue_go", "plan_accept") and card.get("queue"):
+                again = sum(u for q, u, _at in self.plans.audited(self.clock()) if q == card["queue"])      # a `go` that failed after its audit line is in the net as this very queue (the card exists only while it is not approved): a second press is not a second queue
+                used = max(0.0, used - again)
             if used + extra > self.daily_cap() + 1e-9:
                 raise Refusal(403, "cap", f"the daily cap would be passed (${used:.2f} of ${self.daily_cap():.2f} in use, "
                                           f"this adds ${extra:.2f})")

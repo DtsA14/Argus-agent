@@ -160,6 +160,7 @@ def main(argv=None, deps=None):
     ap_.add_argument("--via", choices=rj.VIA, help="where the apply was decided (SPEC_CHAT_APPLY_REPLY: recorded as the actor in the log)")
     ap_.add_argument("--then-step", action="store_true", help="SPEC_ACCEPT_PLAN 4: after the commit, start the next issue's drafter of the queue in this same process when its approval allows it "
                      "(approved via ui with auto-next, inside 24 hours, not closed); needs --via ui, --key-file and --yes; the apply stands whatever happens to the step")
+    ap_.add_argument("--then-step-item", type=int, help="with --then-step: the item the install card showed as the next one; any other next item starts nothing")
     ap_.add_argument("--accept-concerns", metavar="REASON", help="apply although a patch reader said `concerns` (both readings must exist, by two readers; two `ok` needs no flag): "
                      "REASON is YOUR words, 10-500 characters, quoted by you, never written by a model; every other check of apply still runs; recorded in the job log and in the commit message")
     t3b = sub.add_parser("t3b-run", help="one round of the T3b test of the domain reader with an Argus model (GLM, role code_judge) as the reader, outside the approval card: costs money, has its own cap (SPEC_KARTU_SETUJU 8)")
@@ -399,6 +400,9 @@ def main(argv=None, deps=None):
             return 2
     if o.cmd == "apply" and o.then_step and (o.via != "ui" or not o.yes or not o.key_file):    # SPEC_ACCEPT_PLAN 4: refused before anything runs
         print("refused: --then-step needs --via ui, --key-file and --yes; nothing was changed", file=sys.stderr)
+        return 2
+    if o.cmd == "apply" and o.then_step_item is not None and not o.then_step:
+        print("refused: --then-step-item needs --then-step; nothing was changed", file=sys.stderr)
         return 2
     if o.cmd == "queue" and o.queue_cmd == "step" and o.auto and (o.via != "ui" or o.item is None):
         print("refused: --auto needs --via ui and --item; nothing was started", file=sys.stderr)
@@ -655,15 +659,8 @@ def main(argv=None, deps=None):
             e = done.data["log"][-1]
             print(f"applied on branch {e.get('branch')} (the commit above; was {str(e.get('head_before'))[:12]}; if the branch name starts with argus/, apply made it and the repository stays on it); not pushed, not deployed.\n"
                   f"next: `argus stage deploy {done.id}` needs its PLAN.md and your go live.")
-            if o.then_step:                                     # the apply stands: this line is only a report, and the exit code is the apply's
-                from router import queue as rq_
-                try:
-                    cfg_ = load_config(o.config)
-                    cfg_["sandbox"] = sandbox_cfg(o.config)
-                except (ConfigError, OSError) as e_:
-                    print(f"auto-next: not run ({type(e_).__name__})")
-                else:
-                    print(rq_.step_after_apply(done.id, cfg=cfg_, deps=deps, queues_dir=o.queues_dir, jobs_dir=o.jobs_dir))
+            if o.then_step:                                     # the apply stands: this line is only a report, and the exit code is the apply's (nothing here raises, never a line that starts with `refused:`)
+                print(_auto_next_after_apply(o, done.id, deps))
             return 0
         if o.cmd == "applied":
             print(rj.status(rj.applied(o.job, o.commit, deps=deps, jobs_dir=o.jobs_dir, note=o.note,
@@ -804,6 +801,17 @@ def main(argv=None, deps=None):
     from router.research import REPORT_READY              # a resumed research job
     return 0 if job.data["state"] in (rj.AWAITING_APPROVAL, rj.REVIEW_READY, rj.AWAITING_RESEARCH_REVIEW,
                                       REPORT_READY) else 1
+
+
+def _auto_next_after_apply(o, job_id, deps):
+    """SPEC_ACCEPT_PLAN 4: the report line of `apply --then-step`. Whatever fails here (a config that cannot be read, a queue, a Ctrl-C) is a line, never an exception: the commit stands."""
+    try:
+        from router import queue as rq_
+        cfg_ = load_config(o.config)
+        cfg_["sandbox"] = sandbox_cfg(o.config)
+        return rq_.step_after_apply(job_id, cfg=cfg_, deps=deps, queues_dir=o.queues_dir, jobs_dir=o.jobs_dir, item=o.then_step_item)
+    except (Exception, KeyboardInterrupt) as e:
+        return f"auto-next: not run ({type(e).__name__})"
 
 
 def _readers_after_approve(o, cfg, deps):

@@ -333,3 +333,121 @@ def test_the_apply_command_carries_then_step_only_from_the_card(svc):
     full = apply_argv(svc, {"queue": QID, "item": 2, "drafter_cap_usd": 0.5})
     assert "--then-step" in full and "--yes" in full and full[full.index("--key-file") + 1] == t.KEY and "--via" in full and full[full.index("--via") + 1] == "ui"
     assert full[-2:] == ["--", "j20261117_120000_aaa1"]
+
+
+# ---- review findings ---------------------------------------------------------------------------------------------------
+
+def test_the_install_cards_digest_binds_then_step_and_the_drafter_cap(svc):
+    ap = svc.actions.apply_reply
+    queue_with_job(svc)
+    base = {"job": "j20261117_120000_aaa1"}
+    assert ap.then_step(base["job"]) is not None
+    a = svc.actions
+    before = a.digest({"then_step": ap.then_step(base["job"])})
+    svc.actions.cfg["router"] = {"draft_max_usd": 0.3}
+    assert a.digest({"then_step": ap.then_step(base["job"])}) != before             # a changed drafter cap is a changed card
+    queue_with_job(svc, auto=False)
+    assert ap.then_step(base["job"]) is None                                        # a queue that lost the consent: the card now says nothing starts
+
+
+def test_build_apply_puts_then_step_into_the_card_and_its_run_params(svc, monkeypatch):
+    ap = svc.actions.apply_reply
+    seen = {}
+    monkeypatch.setattr(ap, "_install", lambda job_id: ({"patch_sha12": "a" * 12, "patch_sha256": "a" * 64, "checks": [], "patch_read_kind": "ok", "patch_read": {"reader": {"kind": "argus", "id": "r1"}},
+                                                         "patch_read_second": None, "files": []}, b"x", "a" * 64))
+    monkeypatch.setattr(ap, "_second", lambda card: {"reader": {"kind": "argus", "id": "r2"}})
+    monkeypatch.setattr(ap, "final_readings", lambda card: True)
+    monkeypatch.setattr(ap, "_repo_ok", lambda job_id: ("athena", svc.repo))
+    monkeypatch.setattr(ap, "patch_text", lambda job_id, have=None: ("a" * 64, "x", None))
+    monkeypatch.setattr(ap, "_git_state", lambda repo: ("feature", "h" * 40, False))
+    monkeypatch.setattr(ap, "then_step", lambda job_id: seen.setdefault("then", {"queue": QID, "item": 2, "drafter_cap_usd": 0.5}))
+    card, rp = ap.build_apply({"job": "j20261117_120000_aaa1", "sha": "a" * 12})
+    assert card["then_step"] == {"queue": QID, "item": 2, "drafter_cap_usd": 0.5} and rp["then_step"] == card["then_step"]
+    seen.clear()
+    monkeypatch.setattr(ap, "then_step", lambda job_id: None)
+    card, rp = ap.build_apply({"job": "j20261117_120000_aaa1", "sha": "a" * 12})
+    assert card["then_step"] is None and rp["then_step"] is None
+
+
+def test_a_flag_that_changes_between_prepare_and_confirm_gives_409(svc, monkeypatch):
+    setup(svc)
+    token = accept(svc, **ACK)[1]["token"]
+    real = svc.actions.plans.card_facts
+
+    def changed(f):
+        cf = real(f)
+        cf["items"][0]["warning"] = False
+        return cf
+    monkeypatch.setattr(svc.actions.plans, "card_facts", changed)
+    status, out = svc.confirm(token)
+    assert status in (400, 409) and svc.cli == []
+
+
+def test_a_drafter_cap_that_is_not_the_cards_stops_before_the_step(svc, monkeypatch):
+    setup(svc)
+    token = accept(svc, **ACK)[1]["token"]
+    real = svc.actions.steps.build_step
+
+    def other(params):
+        card, rp = real(params)
+        return {**card, "drafter_cap_usd": card["drafter_cap_usd"] + 0.01}, rp
+    monkeypatch.setattr(svc.actions.steps, "build_step", other)
+    status, out = svc.confirm(token)
+    assert status == 200 and out["released"] is True and out["started"] is False and out["stopped_at"] == "step" and "drafter" in out["why"] and svc.spawner.calls == []
+
+
+def test_an_unexpected_error_between_the_checks_and_the_money_releases_nothing(svc, monkeypatch):
+    setup(svc)
+    token = accept(svc, **ACK)[1]["token"]
+
+    def boom(params):
+        raise RuntimeError("x")
+    monkeypatch.setattr(svc.actions.plans, "build_go", boom)
+    status, out = svc.confirm(token)
+    assert status == 200 and out["accepted"] is True and out["released"] is False and out["stopped_at"] == "go" and len(svc.cli) == 1
+
+
+def test_a_cut_money_command_is_reported_as_unknown_not_as_not_released(svc):
+    setup(svc)
+    token = accept(svc, **ACK)[1]["token"]
+    real = svc.actions.plans.run
+
+    def run(argv):
+        if "queue" in argv and "go" in argv:
+            return None, ""
+        return real(argv)
+    svc.actions.plans.run = run
+    status, out = svc.confirm(token)
+    assert status == 200 and out["released"] is None and out["stopped_at"] == "go" and "unknown" in out["why"] and svc.spawner.calls == []
+    assert svc.actions.pending and svc.actions.pending[-1][2] == 2.0
+
+
+def test_the_card_with_auto_next_off_says_so_and_differs_from_the_one_with_it_on(svc):
+    setup(svc)
+    off = accept(svc, **ACK, auto_next="0")[1]["card"]
+    on = accept(svc, **ACK, auto_next="1")[1]["card"]
+    assert off["auto_next"] is False and on["auto_next"] is True and off["auto_next_note"] is None and on["auto_next_note"]
+    assert svc.actions.digest(off) != svc.actions.digest(on)
+
+
+def test_a_second_press_after_a_failed_money_command_is_not_counted_twice(svc):
+    setup(svc, queue=True, qkw={"repo": svc.repo, "job_cap_usd": 1.0})
+    svc.actions.audit(action="plan_accept", attempt="go", job=PJOB, queue=QID, usd=2.0)          # the line a press left before its `queue go` failed
+    svc.actions.cfg["chat"]["daily_cap_usd"] = 3.0                                              # 2.0 in the net and 2.0 again would pass 3.0
+    status, out = accept(svc, **ACK)
+    assert status == 200 and out["card"]["stage"] == ["go", "step"]
+
+
+def test_the_page_never_offers_what_prepare_refuses_for_the_config(svc):
+    setup(svc)
+    svc.actions.cfg["issue_writer"]["repos"] = {}
+    st = svc.actions.accept.state(PJOB)
+    assert st["action"] is None and accept(svc, **ACK)[0] == 409
+
+
+def test_a_queue_made_under_another_config_is_bound_from_the_queue_not_the_config(svc):
+    setup(svc, queue=True, qkw={"repo": svc.repo, "job_cap_usd": 0.9})                         # a terminal `prd approve` under another code_max_usd
+    status, out = accept(svc, **ACK)
+    assert status == 200 and out["card"]["job_cap_usd"] == 0.9
+    status, body = svc.confirm(out["token"])
+    assert status == 200 and body["released"] is True and body["started"] is True
