@@ -72,7 +72,7 @@ def test_a_reply_or_discard_is_prepared_from_a_button_not_from_the_card():
     for a in ("issue_reply", "issue_start", "issue_abandon", "issue_new"):
         assert f'action: "{a}"' in JS
     assert 'action: "prd_new"' in JS                                # the PRD chip prepares prd_new from the composer, with the repo and the message only
-    assert JS.count("action:") == 26                                # (P3: + manager_new twice, the proposal buttons; F44: + the issue proposal's Prepare; F47-C2: the new topic and the continue cards instead of the two session buttons; F47-D: the three step bodies) (SPEC_CHAT_T4B: + the queue card's one prepare, `action: t4b.action`) the reply is prepared from a button and from the composer; research_new and prd_new from the composer; prd_approve from the plan card
+    assert JS.count("action:") == 27                                # (F60: + plan_accept, the Accept plan panel's one prepare) (P3: + manager_new twice, the proposal buttons; F44: + the issue proposal's Prepare; F47-C2: the new topic and the continue cards instead of the two session buttons; F47-D: the three step bodies) (SPEC_CHAT_T4B: + the queue card's one prepare, `action: t4b.action`) the reply is prepared from a button and from the composer; research_new and prd_new from the composer; prd_approve from the plan card
 
 
 def test_the_one_viewer_link_is_still_the_only_link_and_the_handoff_goes_through_its_guard():
@@ -266,7 +266,7 @@ def test_the_decisions_chip_is_on_and_the_only_approve_in_the_page_is_the_plan_b
     assert blk.count("prepare(") == 1 and 'prepare({ action: "job_approve", job: r.id, sha: r.sha12 })' in blk and "reason" not in blk and blk.count("Approve draft") == 1
     js = js.replace(blk, "")
     plain = "var PLAIN = {" + js.split("var PLAIN = {")[1].split("};\n")[0] + "};\n"                  # F48: the one plain sentence of each card, by action: fixed text, no field of the card
-    assert re.findall(r'(\w+): "', plain) == ["manager_new", "issue_new", "issue_start", "job_approve", "queue_step", "draft_approve", "patch_read_run", "code_apply"] and "card." not in plain
+    assert re.findall(r'(\w+): "', plain) == ["manager_new", "issue_new", "issue_start", "job_approve", "queue_step", "draft_approve", "patch_read_run", "code_apply", "plan_accept"] and "card." not in plain
     js = js.replace(plain, "")
     label = "var STEP_LABEL = {" + js.split("var STEP_LABEL = {")[1].split("};\n")[0] + "};\n"                 # F49: the button text of a step's card, fixed text
     assert re.findall(r'(\w+): "', label) == ["issue_start", "job_approve", "patch_read_run"] and "card." not in label
@@ -279,13 +279,13 @@ def test_the_decisions_chip_is_on_and_the_only_approve_in_the_page_is_the_plan_b
     assert sb.count('action: "job_approve", job: st.job, sha: st.sha12') == 1 and sb.count('action: "issue_start", job: st.job') == 1 and sb.count('action: "patch_read_run", job: st.job') == 1
     assert "reason" not in sb and "usd" not in sb and "queue" not in sb and "message" not in sb and sb.count("action:") == 3
     js = js.replace(sb, "")
-    cb = 'if (body.action === "issue_start" || body.action === "job_approve" || body.action === "patch_read_run" || body.action === "code_apply" || body.action === "issue_reply" || body.action === "prd_reply") { dropInstall(); fastReload(); }'
+    cb = 'if (body.action === "issue_start" || body.action === "job_approve" || body.action === "patch_read_run" || body.action === "code_apply" || body.action === "issue_reply" || body.action === "prd_reply" || body.action === "plan_accept") { dropInstall(); fastReload(); }'
     assert js.count(cb) == 1
     js = js.replace(cb, "")
     js = js.replace('"The code agent is running (5 to 17 minutes). Nothing is applied. When it finishes, the job shows in Decisions with an Open install card button."', '""').replace('card.action === "job_approve"', 'card.action === ""')       # its confirm card's text and label
     assert js.count('prepare({ action: "prd_approve", job: id })') == 1 and js.count("prd_approve") == 2          # the call, and the server's name for the button
     assert "job_approve" not in js and "Approve" not in js and "approve" not in js.replace("prd_approve", "")
-    assert js.count("Accept plan") == 1 and 'el("button", "go", "Accept plan")' in js and "setujui" not in js
+    assert js.count("Accept plan") == 1 and 'el("button", "go", "Accept plan")' in js and 'el("button", "go", "Make queue (no money)")' in js and "setujui" not in js          # F60: the topic's Accept plan is the composite (plan_accept); the plan card's own button only makes the queue
     assert "setujui" not in HTML and "approve" not in HTML.lower()
 
 
@@ -368,7 +368,7 @@ def test_the_form_does_not_submit_in_decisions():
 
 def test_the_poll_does_not_redraw_the_decision_list_while_a_reason_is_typed_or_focused():
     body = JS.split("function reasonTyped")[1].split("function renderDecisions")[0]
-    assert 'querySelectorAll("#stream input.reason")' in body and 'i.value.trim() !== ""' in body and "i === document.activeElement" in body
+    assert 'querySelectorAll("#stream input.reason, #stream input.accept-in")' in body and 'i.value.trim() !== ""' in body and "i === document.activeElement" in body
     assert "reasonTyped()" in JS.split("setInterval")[1]
 
 

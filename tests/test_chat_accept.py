@@ -87,7 +87,7 @@ def test_the_card_binds_the_plan_and_runs_nothing(svc):
     status, out = accept(svc, **ACK, auto_next="1")
     assert status == 200 and svc.cli == [] and svc.spawner.calls == []
     c = out["card"]
-    assert c["action"] == "plan_accept" and c["stage"] == ["approve", "go", "step"] and c["job"] == PJOB and c["queue"] is None and c["list_sha"] is None
+    assert c["action"] == "plan_accept" and c["stage"] == ["plan", "go", "step"] and c["job"] == PJOB and c["queue"] is None and c["list_sha"] is None
     assert c["queue_usd"] == 2.0 and c["job_cap_usd"] == 1.0 and c["environment"] == "athena_py312" and c["auto_next"] is True and c["ack"] == "1,2"
     assert c["drafter_cap_usd"] > 0 and len(c["repo_sha256"]) == 64 and out["exposure_usd"] == 2.0
     assert len(c["flags"]) == 3 and "you still approve every draft" in c["money"]
@@ -144,7 +144,7 @@ def run_all(svc, **kw):
 def test_confirm_runs_the_three_commands_in_order_and_reports_each(svc):
     setup(svc)
     status, out = run_all(svc, auto_next="1")
-    assert status == 200 and out == {"job": PJOB, "queue": QID, "approved": True, "released": True, "started": True, "stopped_at": None, "why": None}
+    assert status == 200 and out == {"job": PJOB, "queue": QID, "accepted": True, "released": True, "started": True, "stopped_at": None, "why": None}
     a, g = clis(svc)
     assert a.startswith("prd approve") and g.startswith(f"queue go {QID}") and "--via ui" in g and "--auto-next" in g and "--ack-items 1,2" in g
     (call,) = svc.spawner.calls
@@ -169,7 +169,7 @@ def test_the_audit_has_the_line_before_the_money_with_the_queue_and_the_net_coun
     go = [r for r in lines if r.get("attempt") == "go"]
     assert len(go) == 1 and go[0]["queue"] == QID and go[0]["usd"] == 2.0 and go[0]["auto_next"] is True
     first = [r for r in lines if r.get("attempt") == "confirm"]
-    assert first and first[0]["usd"] == 2.0 and first[0]["stage"] == "approve,go,step"
+    assert first and first[0]["usd"] == 2.0 and first[0]["stage"] == "plan,go,step"
     ok = [r for r in lines if r.get("ok") == "confirm"]
     assert ok and ok[0]["queue"] == QID and ok[0]["released"] is True and ok[0]["started"] is True
     now = svc.actions.clock()
@@ -219,7 +219,7 @@ def test_a_queue_that_is_not_the_one_the_card_showed_releases_nothing(svc, made)
     setup(svc)
     svc.made = made
     status, out = run_all(svc)
-    assert status == 200 and out["approved"] is True and out["released"] is False and out["stopped_at"] == "go" and out["queue"] == QID
+    assert status == 200 and out["accepted"] is True and out["released"] is False and out["stopped_at"] == "go" and out["queue"] == QID
     assert len(svc.cli) == 1 and svc.spawner.calls == []                       # `prd approve` ran, `queue go` and the step did not
 
 
@@ -278,7 +278,7 @@ def test_the_step_argv_is_the_one_queue_step_builds(svc):
 def test_the_page_state_offers_the_button_from_the_same_builders(svc):
     setup(svc)
     st = svc.actions.accept.state(PJOB)
-    assert st["action"] == "plan_accept" and st["stage"] == ["approve", "go", "step"] and st["needs"] == ["ack"] and st["ack_items"] == [1, 2]
+    assert st["action"] == "plan_accept" and st["stage"] == ["plan", "go", "step"] and st["needs"] == ["ack"] and st["ack_items"] == [1, 2]
     svc.actions.pending.append((svc.clock(), ("go", "qother"), 6.0))
     st = svc.actions.accept.state(PJOB)
     assert st["action"] is None and "daily cap" in st["why"]

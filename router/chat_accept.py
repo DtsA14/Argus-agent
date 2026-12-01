@@ -14,7 +14,7 @@ from router import queue as rq
 from router.cards import UI_ID
 
 PARAMS = {"job", "ack", "reason", "auto_next"}
-STAGE_FULL = ("approve", "go", "step")
+STAGE_FULL = ("plan", "go", "step")
 STAGE_GO = ("go", "step")
 
 
@@ -128,12 +128,12 @@ class PlanAccept:
         """The three commands in the card's stage order. Nothing here raises once the first command ran: the body says where it stopped. A refusal of the first command raises."""
         a, plans = self.a, self.a.plans
         stage = tuple(rp["stage"])
-        out = {"job": rp["job"], "queue": card.get("queue"), "approved": "approve" not in stage, "released": False, "started": False, "stopped_at": None, "why": None}
+        out = {"job": rp["job"], "queue": card.get("queue"), "accepted": "plan" not in stage, "released": False, "started": False, "stopped_at": None, "why": None}
         f = plans.facts(rp["job"])
-        if "approve" in stage:
+        if "plan" in stage:
             c1 = {"action": "prd_approve", "job": rp["job"]}
             plans.execute("prd_approve", c1, {"job": rp["job"], "dir": f["folder"], "sha": card["folder_sha"]})        # a Refusal here: nothing was changed
-            out["approved"] = True
+            out["accepted"] = True
         try:
             q, _ok = plans.queue_of(plans.facts(rp["job"]))
             if q is None:

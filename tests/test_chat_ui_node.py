@@ -274,3 +274,14 @@ def test_a_writers_start_confirms_its_own_card_after_the_servers_delay_only_when
     assert out["tap"] == {"timers": [1400], "confirms": 0} and out["tapDelay"]["timers"] == [2900]                    # the delay is the server's (min_delay_s) plus 400 ms, then one confirm
     assert out["noTap"]["timers"] == [] and out["flagged"]["timers"] == [] and out["big"]["timers"] == [] and out["research"]["timers"] == []
     assert out["otherCard"] == 0 and out["sentAlready"] == 0 and out["fires"] == 1                                    # another card on screen, or a confirm on its way: nothing is confirmed twice or wrongly
+
+
+def test_accept_plan_panel_sends_only_the_job_the_ticks_and_the_auto_next_choice_and_the_guard_counts_them():          # F60 (SPEC_ACCEPT_PLAN)
+    out = json.loads(node(HERE / "chat_ui_smoke_accept.js", APP))
+    assert out["refused"] == {"text": ["queue q1 is already approved"], "buttons": 0}
+    assert out["initial"] == {"disabled": True, "inputs": 3, "autoDefault": True} and out["afterTick"] is True and out["shortReason"] is True and out["ready"] is False
+    assert out["sentOn"] == [{"action": "plan_accept", "job": "j1", "auto_next": "1", "ack": "1,2", "reason": "a long enough reason"}]
+    assert out["sentOff"][0]["auto_next"] == "0" and out["sentWhileDisabled"] == 0
+    assert out["plain"] == [{"action": "plan_accept", "job": "j1", "auto_next": "1"}]
+    assert (out["untouched"], out["ticked"], out["changedAuto"], out["typed"]) == (False, True, True, True)
+    assert out["result"][:3] == ["Done: The plan was accepted.", "Done: The queue's money was released.", "Not done: The drafter of issue 1 started (a few minutes)."] and "stopped at the" in out["result"][3]
