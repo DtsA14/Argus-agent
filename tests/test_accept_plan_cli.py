@@ -262,3 +262,14 @@ def test_the_window_ends_after_24_hours_exactly(qe):
     at = rq._parse_utc(d["approved"]["at"])
     assert rq.auto_next_after(d, job, at + rq.AUTO_WINDOW)[0] == 2
     assert rq.auto_next_after(d, job, at + rq.AUTO_WINDOW + 1)[0] is None
+
+
+def test_a_plain_step_clears_an_auto_mark_left_on_the_item(qe):
+    q = qe.new()
+    go_auto(qe, q)
+    p = qe.queues / q["id"] / "queue.json"
+    d = json.loads(p.read_text())
+    d["items"][0]["auto"] = True                                          # left by an earlier automatic start of this item (a retry starts it again)
+    p.write_text(json.dumps(d))
+    qe.step(q)
+    assert "auto" not in qe.q(q)["items"][0]

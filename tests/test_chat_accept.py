@@ -443,3 +443,26 @@ def test_a_queue_made_under_another_config_is_bound_from_the_queue_not_the_confi
     assert status == 200 and out["card"]["job_cap_usd"] == 0.9
     status, body = svc.confirm(out["token"])
     assert status == 200 and body["released"] is True and body["started"] is True
+
+
+def test_a_queue_whose_list_changed_while_checking_releases_nothing(svc, monkeypatch):
+    setup(svc)
+    token = accept(svc, **ACK)[1]["token"]
+    real = svc.actions.plans.build_go
+
+    def other(params):
+        card, rp = real(params)
+        return card, {**rp, "sha": "0" * 64}
+    monkeypatch.setattr(svc.actions.plans, "build_go", other)
+    status, out = svc.confirm(token)
+    assert status == 200 and out["released"] is False and out["stopped_at"] == "go" and "changed" in out["why"] and len(svc.cli) == 1
+
+
+def test_a_cost_that_needs_a_reason_is_asked_for_before_anything_runs(svc):
+    setup(svc, reference=False)                                           # no applied job to compare with: the machine asks for a reason
+    status, out = accept(svc, **ACK)
+    assert status == 409 and "type why you accept it" in out["refused"] and svc.cli == []
+    status, out = accept(svc, **ACK, reason="the cost is fine, two small issues")
+    assert status == 200 and out["card"]["reason"] == "the cost is fine, two small issues"
+    status, body = svc.confirm(out["token"])
+    assert status == 200 and body["released"] is True and any("--reason-file" in " ".join(c) for c in svc.cli)
