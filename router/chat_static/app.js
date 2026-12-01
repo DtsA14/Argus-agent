@@ -1111,19 +1111,32 @@
       stream.appendChild(cardButtons());
     });
   }
-  function installReader(box, title, r, label) {
+  function installReader(box, title, r, label, extra) {          // F64: plain sentences first (built from the readers' verdicts, never from a model's words); what a doubtful reader said, as its own words; everything technical in a fold
     box.appendChild(el("h4", null, title));
     if (!r) { box.appendChild(el("p", "note", "no note yet")); return; }
-    var line = function (x, n) {
+    var rs = r.second ? [r, r.second] : [r];
+    var kind = function (x) { return x.verdict === "ok" ? "ok" : (x.verdict === "concerns" && x.severity === "nit") ? "nit" : "doubt"; };
+    rs.forEach(function (x, i) {
+      var k = kind(x);
+      say(box, "pembaca", "patch reader " + (i + 1), k === "ok" ? "Reader " + (i + 1) + " found nothing wrong." : k === "nit" ? "Reader " + (i + 1) + " has a small remark." : "Reader " + (i + 1) + " is doubtful about this patch.", k === "doubt" ? "say warn" : "say");
+      if (k !== "ok") { modelLine(box, x.note); }                              // what a reader flagged is what you decide on: its own words, labelled
+    });
+    var ks = rs.map(kind);
+    var all = function (v) { return ks.every(function (k) { return k === v; }); };
+    box.appendChild(el("p", all("ok") && rs.length === 2 ? "say" : "say warn", rs.length < 2 ? "Only one reader has read it so far." : all("ok") ? "Both readers found nothing wrong." : all("doubt") ? "Both readers are doubtful: read what they say before you install." : "The two readers do not fully agree: read what the doubtful one says, then decide."));
+    box.appendChild(el("p", "small", "These are statements by models: not proof, and not read by a human."));
+    var more = el("details", "more");
+    more.appendChild(el("summary", null, "Technical details of the readings"));
+    rs.forEach(function (x, n) {
       var by = who_(x.reader) ? " (" + who_(x.reader) + ")" : "";
       var nit = x.verdict === "concerns" && x.severity === "nit";
       var who = (x.reader && x.reader.kind === "argus") ? "Model" : "Claude";
-      say(box, "pembaca", "patch reader " + n, who + ", " + x.at + ": " + (x.verdict === "ok" ? "ok" : nit ? "minor note (nit)" : "something is doubtful") + by, x.verdict === "ok" || nit ? "say" : "say warn");
-      modelLine(box, x.note);
-    };
-    line(r, 1);
-    if (r.second) { line(r.second, 2); }
-    box.appendChild(el("p", "small", label));
+      say(more, "pembaca", "patch reader " + (n + 1), who + ", " + x.at + ": " + (x.verdict === "ok" ? "ok" : nit ? "minor note (nit)" : "something is doubtful") + by, x.verdict === "ok" || nit ? "say" : "say warn");
+      modelLine(more, x.note);
+    });
+    more.appendChild(el("p", "small", label));
+    if (extra) { extra(more); }
+    box.appendChild(more);
   }
   // SPEC_CHAT_UI3D: the detail of a job's last draft. Read only: GET only, text nodes only. The diff lines carry their own + and - so colour is never the only mark;
   // the writer's words are labelled model text; what the machine checked (the old text's hash) is labelled machine.
@@ -1237,10 +1250,11 @@
       s4.appendChild(el("p", c.ok === false ? "cond bad" : "cond", "(" + c.key + ") " + (c.ok === true ? "yes" : c.ok === false ? "NO" : "not applicable") + ": " + c.label + (c.why ? " - " + c.why : "")));
     });
     var s5 = sec(card, "5. Who reads the patch?");
-    installReader(s5, "Patch reader", d.patch_read, d.patch_read_label);
-    s5.appendChild(el("p", "small", d.patch_reader_tested ? "patch reader has been tested" : "patch reader has not been tested"));
-    s5.appendChild(el("p", "small", d.domain_reader_tested ? "number reader has been tested" : "number reader has not been tested"));
-    if (d.approval) { s5.appendChild(el("p", "small", "draft decision: " + d.approval.at + " by " + d.approval.by + " (" + d.approval.note + ")")); }
+    installReader(s5, "Patch reader", d.patch_read, d.patch_read_label, function (more) {
+      more.appendChild(el("p", "small", d.patch_reader_tested ? "patch reader has been tested" : "patch reader has not been tested"));
+      more.appendChild(el("p", "small", d.domain_reader_tested ? "number reader has been tested" : "number reader has not been tested"));
+      if (d.approval) { more.appendChild(el("p", "small", "draft decision: " + d.approval.at + " by " + d.approval.by + " (" + d.approval.note + ")")); }
+    });
     var s6 = sec(card, "6. What does it cost?");
     if (d.cost) {
       s6.appendChild(el("p", "say", "job cost " + usd(d.cost.spent) + "; job limit " + usd(d.cost.cap) + (d.cost.reference && d.cost.reference.cap_median !== null && d.cost.reference.cap_median !== undefined ? "; usual job limit (median) " + usd(d.cost.reference.cap_median) : "")));

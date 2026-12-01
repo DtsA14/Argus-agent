@@ -32,7 +32,7 @@ def test_every_field_the_old_cards_showed_is_still_read_by_the_drawing_code(fiel
 SNIPPETS = ['r.verdict === "ok" ? "say" : "say warn"', 'x.verdict === "ok" || nit ? "say" : "say warn"', 's5.appendChild(el("p", "say", d.fixed_line))', 's7.appendChild(el("p", "say", d.fixed_line))', 'if (d.why) { card.appendChild(el("p", "note", d.why)); }', 'if (d.stale) {', 'if (d.superseded) {', 'if (d.request_truncated)', "s2.appendChild(el(\"p\", \"note\", d.summary_why))",
             'if (d.defects) {', 'kv(d, "Assume", a.name + " = " + a.shown)', 'kv(d, "input " + i.name, i.shown)', 'kv(d, "function", e.call)', "e.proof.wording",
             'if (it.warning) { c.appendChild(el("p", "note", it.warning)); }', 'modelLine(c, "no examples: " + it.no_examples)', 'if (it.why) {', '"examples withheld by the harness"',
-            'if (r.second) { line(r.second, 2); }', 'who_(r.reader2)', "(r.sources || []).join", "r.at + \": \"", "if (d.approval) {", 'f.marks.join("; ")', 'if (d.files_cut)', 'if (d.scope_note)',
+            'var rs = r.second ? [r, r.second] : [r];', 'who_(r.reader2)', "(r.sources || []).join", "r.at + \": \"", "if (d.approval) {", 'f.marks.join("; ")', 'if (d.files_cut)', 'if (d.scope_note)',
             'd.patch_sha12 ? [{ text: "patch " + d.patch_sha12', 'd.turn ? [{ text: "turn " + d.turn }]', "c.why ? \" - \" + c.why : \"\"", 'modelLine(s1, d.purpose.text)',
             'd.patch_reader_tested ?', 'c.ok === false ? "cond bad"', 'p.appendChild(who("mesin", "machine"))', '"say big"', 'd.domain_reader_tested ?', "if (d.item) { s2.appendChild(planItem(d.item, false)); }", "d.cost.reference.cap_median"]
 

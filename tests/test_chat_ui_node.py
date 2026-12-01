@@ -296,3 +296,12 @@ def test_a_prd_whose_queue_is_already_approved_offers_no_accept_button():       
 def test_the_install_card_says_that_the_next_issue_starts_by_itself():          # F63
     js = open(APP).read() if not hasattr(APP, "read_text") else APP.read_text()
     assert 'if (card.then_step) { say(c, "mesin", "then, by itself", "After the install, the drafter of issue " + String(card.then_step.item) + " starts by itself (at most " + usd(card.then_step.drafter_cap_usd) + "). Its draft still waits for you.", "say warn"); }' in js
+
+
+def test_the_install_card_reads_the_readers_in_plain_sentences_and_folds_the_technical_part():          # F64
+    js = open(APP).read() if not hasattr(APP, "read_text") else APP.read_text()
+    body = js.split("function installReader")[1].split("function diffBlock")[0]
+    assert '"Reader " + (i + 1) + " found nothing wrong."' in body and '" is doubtful about this patch."' in body and '"The two readers do not fully agree: read what the doubtful one says, then decide."' in body
+    assert 'if (k !== "ok") { modelLine(box, x.note); }' in body                       # only what a doubtful or remarking reader said is on top, as its own labelled words
+    assert body.index('el("details", "more")') > body.index("These are statements by models") and '"Technical details of the readings"' in body
+    assert body.count("modelLine(") == 2                                                 # the second one is inside the fold
