@@ -1,3 +1,5 @@
+# F67 PR 3b (2026-12-02): 52 of 60 killed first run; the findings-bound pattern pointed at the wrong line (fixed, killed), 'narrow before read check' was an identical
+# replacement (removed; the order is pinned by test_narrowing_runs_after_the_read_check...), 'single-line shortcut off' is equivalent (a one-line range is never changed).
 # First run (2026-12-02): 39 of 45 killed. Survivors: "only ends covered" (killed after test_every_line_of_the_range_must_be_read...); four equivalent or
 # unreachable: "whole = start only" (an end_line-only read never equals the whole text: its answer has a header), "seen keys: all cov counted" and
 # "search gives coverage" (no-ops: a SearchFiles call has no `path` argument, and the ghost key has no record), and "gate content not cleaned" / "target not
@@ -20,8 +22,7 @@ M = [  # (name, old, new)
  ("cov not put in memo", "                memo.put(COV + key, list(shown) if shown else [])", "                pass"),
  ("bool lines allowed", "return isinstance(v, int) and not isinstance(v, bool)", "return isinstance(v, int)"),
  ("extra keys in finding", "if not isinstance(f, dict) or set(f) != FINDING_KEYS:", "if not isinstance(f, dict) or not FINDING_KEYS <= set(f):"),
- ("extra top keys", "    extra = set(args) - TOP_KEYS\n    if extra or ", "    extra = set()\n    if extra or "),
- ("findings bound +1", "len(findings) > FINDINGS_MAX:", "len(findings) > FINDINGS_MAX + 1:"),
+ ("findings bound +1", "(not isinstance(findings, list) or len(findings) > FINDINGS_MAX):", "(not isinstance(findings, list) or len(findings) > FINDINGS_MAX + 1):"),
  ("unknown count unbounded", "or len(unknown) > UNKNOWN_COUNT:", ":"),
  ("unknown multiline ok", "f\"unknown[{i}]\", UNKNOWN_MAX, newlines=False)", "f\"unknown[{i}]\", UNKNOWN_MAX)"),
  ("note unchecked", "        why = iw.text_problem(f[\"note\"], f\"finding {i + 1} note\", NOTE_MAX, newlines=False)\n        if why:\n            out.append(why)\n", ""),
@@ -35,14 +36,11 @@ M = [  # (name, old, new)
  ("only ends covered", "missing = [i for i in range(a, b + 1) if i not in seen]", "missing = [i for i in (a, b) if i not in seen]"),
  ("no squash", "    nq = squash(quote)", "    nq = quote"),
  ("casefold", "    nq = squash(quote)\n    span = lambda x, y: squash(\"\\n\".join(lines[x - 1:y]))", "    nq = squash(quote).lower()\n    span = lambda x, y: squash(\"\\n\".join(lines[x - 1:y])).lower()"),
- ("minimal from below off", " or nq in span(a, b - 1)):", "):"),
- ("minimal from above off", "(nq in span(a + 1, b) or ", "(False or "),
  ("last ignores step", "    last = last or n >= max_submits", "    last = n >= max_submits"),
  ("last = n > max", "    last = last or n >= max_submits", "    last = last or n > max_submits"),
  ("malformed at last rejected", "        if last:\n            return {\"content\": \"Stopped: the report is malformed", "        if False:\n            return {\"content\": \"Stopped: the report is malformed"),
  ("never drop", "    if not last:\n        return _rejected([f\"finding", "    if True:\n        return _rejected([f\"finding"),
  ("empty after drop accepted", "    if not kept and not unknown:", "    if False:"),
- ("dropped count zero", "\"unknown\": list(unknown), \"dropped\": len(bad)}", "\"unknown\": list(unknown), \"dropped\": 0}"),
  ("tool list +WriteFile", "tools=[ListFiles, SearchFiles, ReadFile, SubmitReport]", "tools=[ListFiles, SearchFiles, ReadFile, WriteFile, SubmitReport]"),
  ("tool list -ReadFile", "tools=[ListFiles, SearchFiles, ReadFile, SubmitReport]", "tools=[ListFiles, SearchFiles, SubmitReport]"),
  ("failed branch off", "        if a[\"end\"] == \"submitted\" and a[\"result\"].get(\"failed\"):", "        if False:"),
@@ -53,6 +51,25 @@ M = [  # (name, old, new)
  ("fence dropped in report", "fence(f[\"quote\"])", "f[\"quote\"]"),
  ("not-a-proof line dropped", " \"A model's reading, not a proof.\"", " \"\""),
  ("FAILED named as writer's", 'REPORTED, FAILED, BLOCKED, FAILED_BUDGET = "REPORTED", "READ_FAILED"', 'REPORTED, FAILED, BLOCKED, FAILED_BUDGET = "REPORTED", "WRITE_FAILED"'),
+
+ ("extra top keys", "    extra = set(args) - TOP_KEYS\n    if extra:", "    extra = set()\n    if extra:"),
+ ("dropped count zero", "\"unknown\": list(unknown), \"dropped\": len(bad), \"narrowed\": moved}", "\"unknown\": list(unknown), \"dropped\": 0, \"narrowed\": moved}"),
+ ("narrow: first end loop off", "    while first_end > a and nq in span(a, first_end - 1):", "    while False:"),
+ ("narrow: first end off by one", "    while first_end > a and nq in span(a, first_end - 1):", "    while first_end > a + 1 and nq in span(a, first_end - 1):"),
+ ("narrow: first start loop off", "    while first_start < first_end and nq in span(first_start + 1, first_end):", "    while False:"),
+ ("narrow: first start off by one", "    while first_start < first_end and nq in span(first_start + 1, first_end):", "    while first_start < first_end - 1 and nq in span(first_start + 1, first_end):"),
+ ("narrow: last occurrence ignored", "    lo, hi = first_start, max(first_end, last_end)", "    lo, hi = first_start, first_end"),
+ ("narrow: last start loop off", "    while last_start < b and nq in span(last_start + 1, b):", "    while False:"),
+ ("narrow: no squash", "    nq = squash(f[\"quote\"])\n    span = lambda x, y: squash(\"\\n\".join(lines[x - 1:y]))\n    first_end = b", "    nq = f[\"quote\"]\n    span = lambda x, y: squash(\"\\n\".join(lines[x - 1:y]))\n    first_end = b"),
+ ("narrow: always a new dict", "    return f if (lo, hi) == (a, b) else {**f, \"start_line\": lo, \"end_line\": hi}", "    return {**f, \"start_line\": lo, \"end_line\": hi}"),
+ ("narrow: single-line shortcut off", "    if b == a:\n        return f\n    lines = jail", "    lines = jail"),
+ ("accepted returns originals", "\"findings\": tight, \"unknown\": list(unknown), \"dropped\": 0", "\"findings\": findings, \"unknown\": list(unknown), \"dropped\": 0"),
+ ("last submit keeps originals", "    kept = tight\n    if not kept and not unknown:", "    if not kept and not unknown:"),
+ ("narrowed count over all", "    moved = sum(1 for a, b in zip(kept, tight) if a is not b)\n    kept = tight", "    moved = len(bad) + sum(1 for a, b in zip(kept, tight) if a is not b)\n    kept = tight"),
+ ("unknown required", "    findings, unknown = args[\"findings\"], args.get(\"unknown\", [])", "    findings, unknown = args[\"findings\"], args[\"unknown\"]"),
+ ("answer missing not named", "for need, what in ((\"answer\", \"the answer text\"), ", "for need, what in ("),
+ ("findings schema optional", "    findings: List[Finding] = Field(description=f\"REQUIRED:", "    findings: List[Finding] = Field(default_factory=list, description=f\"REQUIRED:"),
+ ("unknown schema optional", "    unknown: List[str] = Field(description=f\"REQUIRED:", "    unknown: List[str] = Field(default_factory=list, description=f\"REQUIRED:"),
 ]
 only = sys.argv[1:]
 res = []
