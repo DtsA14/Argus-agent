@@ -294,11 +294,38 @@ def test_chunking_keeps_every_verdict(tmp_path, monkeypatch):
     assert list(p.kept) == ["a.txt", "d.txt"] and p.withheld_content == ("b.txt",) and p.binary == ("c.bin",)
 
 
-def test_public_form_caps_the_name_lists(tmp_path, monkeypatch):
-    monkeypatch.setattr(sp, "NAMES_SHOWN", 2)
-    _, _, p = plan(tmp_path, {f"s{i}.pem": "x" for i in range(5)})
+def test_public_form_caps_the_name_lists(tmp_path):
+    _, _, p = plan(tmp_path, {f"s{i}.pem": "x" for i in range(sp.NAMES_SHOWN + 5)})
     pub = p.public()
-    assert pub["counts"]["withheld_name"] == 5 and len(pub["withheld_name"]) == 2
+    assert sp.NAMES_SHOWN == 200
+    assert pub["counts"]["withheld_name"] == 205 and len(pub["withheld_name"]) == 200
+
+
+def test_make_source_refuses_a_commit_with_the_same_files_and_a_ref(tmp_path):
+    r, c = make_repo(tmp_path, {"a.py": "1\n"})
+    p = sp.plan_snapshot(r, c)
+    git(r, "commit", "-q", "--allow-empty", "-m", "same tree")           # another commit, the very same blobs
+    later = git(r, "rev-parse", "HEAD")
+    assert later != c
+    for bad in (later, "HEAD", c[:12]):
+        with pytest.raises(intake.IntakeError):
+            sp.make_source(tmp_path, r, bad, p)
+
+
+def test_cache_get_evict_and_set_happen_under_the_lock(tmp_path, monkeypatch):
+    class Counting:
+        n = 0
+
+        def __enter__(self):
+            Counting.n += 1
+
+        def __exit__(self, *a):
+            return False
+    monkeypatch.setattr(sp, "_cache_lock", Counting())
+    monkeypatch.setattr(sp, "_cache", {("x", str(i)): None for i in range(8)})
+    r, c = make_repo(tmp_path, {"a.py": "1\n"})
+    sp.plan_snapshot(r, c)
+    assert Counting.n == 2 and len(sp._cache) == 8
 
 
 def test_rules_version_is_part_of_the_rules_sha(monkeypatch):
