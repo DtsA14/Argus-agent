@@ -1,5 +1,5 @@
 """SPEC_PROJECT_RESEARCH Rev 1, the stage (codetask/project_reader.py): the tool list, the quote gate (read before cited, verbatim,
-minimal, bounded), the last-submit rule, the coverage that survives a crash, and the money through the real ledger. The model is a fake."""
+narrowed, bounded), the last-submit rule, the coverage that survives a crash, and the money through the real ledger. The model is a fake."""
 import copy
 import json
 import os
@@ -203,7 +203,7 @@ def test_a_range_wider_than_the_quote_needs_is_narrowed_not_refused(tmp_path):
 def test_a_quote_over_two_lines_with_the_whole_range_passes(tmp_path):
     q = "# sum the price of every item\n    return sum(i.price for i in items)"
     r, _ = run(tmp_path, [read(), report([finding(start_line=2, end_line=3, quote=q)])])
-    assert r["status"] == pr.REPORTED and r["written"]["dropped"] == 0
+    assert r["status"] == pr.REPORTED and r["written"]["dropped"] == 0 and r["written"]["narrowed"] == 0
 
 
 def test_span_bound_and_count_bound(tmp_path):
@@ -396,13 +396,13 @@ def test_a_quote_in_the_first_line_of_a_wider_range_is_narrowed_to_that_line(tmp
     assert (f["start_line"], f["end_line"]) == (3, 3)
 
 
-def test_narrowing_picks_the_first_occurrence_and_never_leaves_the_read_lines(tmp_path):
+def test_narrowing_keeps_every_occurrence_and_never_leaves_the_read_lines(tmp_path):
     src = make_source(tmp_path / "rep")
     (src / "src" / "rep.txt").write_text("alpha\nthe repeated phrase here\nbeta\ngamma\nthe repeated phrase here\ndelta\n")
     f = finding(file="src/rep.txt", start_line=1, end_line=6, quote="the repeated phrase here")
     r, _ = run(tmp_path, [read("src/rep.txt"), report([f])], source=src)
     got = r["written"]["findings"][0]
-    assert (got["start_line"], got["end_line"]) == (2, 2)
+    assert (got["start_line"], got["end_line"]) == (2, 5)                 # both occurrences: the harness cannot know which was meant
 
 
 def test_a_multi_line_quote_narrows_to_exactly_its_lines(tmp_path):
@@ -479,3 +479,51 @@ def test_every_line_of_the_range_must_be_read_not_only_the_two_ends(tmp_path):
                               report([wide], id="s1"), read("src/three.txt", id="r3", start_line=2, end_line=2), report([wide], id="s2")], source=src)
     assert "have not read line(s) 2" in answers(model)[0]
     assert r["status"] == pr.REPORTED and r["written"]["dropped"] == 0            # once line 2 is read too, the same finding passes
+
+
+def test_an_ambiguous_quote_is_never_moved_to_the_wrong_variable(tmp_path):
+    src = make_source(tmp_path / "amb")
+    (src / "src" / "rate.txt").write_text("discount_rate = 0.5\n\n\nrate = 0.5\n")
+    f = finding(file="src/rate.txt", start_line=1, end_line=4, quote="rate = 0.5")
+    r, _ = run(tmp_path, [read("src/rate.txt"), report([f])], source=src)
+    got = r["written"]["findings"][0]
+    assert (got["start_line"], got["end_line"]) == (1, 4) and r["written"]["narrowed"] == 0
+
+
+def test_a_quote_inside_a_longer_line_and_across_two_lines_keeps_both_places(tmp_path):
+    src = make_source(tmp_path / "two")
+    (src / "src" / "two.txt").write_text("aa bb cc dd ee ff gg hh ii\nxx\nyy\ndd ee ff gg hh ii\njj kk\n")
+    f = finding(file="src/two.txt", start_line=1, end_line=5, quote="dd ee ff gg hh ii")
+    r, _ = run(tmp_path, [read("src/two.txt"), report([f])], source=src)
+    got = r["written"]["findings"][0]
+    assert (got["start_line"], got["end_line"]) == (1, 4)
+
+
+def test_narrowing_runs_after_the_read_check_so_a_wide_unread_range_is_still_refused(tmp_path):
+    src = make_source(tmp_path / "unread")
+    (src / "src" / "five.txt").write_text("one one one one\ntwo two two two\nthree three three\nfour four four four\nfive five five five\n")
+    f = finding(file="src/five.txt", start_line=1, end_line=5, quote="three three three")
+    r, model = run(tmp_path, [read("src/five.txt", start_line=3, end_line=3), report([f], id="s1"),
+                              read("src/five.txt", id="r2", start_line=1, end_line=5), report([f], id="s2")], source=src)
+    assert "have not read line(s) 1-5" in answers(model)[0] and r["status"] == pr.REPORTED
+    assert (r["written"]["findings"][0]["start_line"], r["written"]["findings"][0]["end_line"]) == (3, 3)
+
+
+def test_the_last_submit_counts_only_the_narrowed_findings_it_keeps(tmp_path):
+    wide_bad = finding(start_line=1, end_line=7, quote="not in the file at all")
+    r, _ = run(tmp_path, [read(), report([finding(), wide_bad], id="s1"), report([finding(), wide_bad], id="s2"),
+                          report([finding(), wide_bad], id="s3"), report([finding(), wide_bad], id="s4")])
+    assert r["written"]["dropped"] == 1 and r["written"]["narrowed"] == 0
+
+
+def test_a_missing_unknown_is_taken_as_empty_and_a_missing_answer_is_named(tmp_path):
+    r, _ = run(tmp_path, [read(), call("SubmitReport", {"answer": "Jawaban yang cukup panjang.", "findings": [finding()]}, "a")])
+    assert r["status"] == pr.REPORTED and r["written"]["unknown"] == []
+    _, model = run(tmp_path, [read(), call("SubmitReport", {"findings": [finding()]}, "a"), report(id="s2")], run_id="p2")
+    assert "`answer` is missing" in answers(model)[0]
+
+
+def test_a_missing_findings_is_one_message_not_two(tmp_path):
+    _, model = run(tmp_path, [read(), call("SubmitReport", {"answer": "Jawaban yang cukup panjang."}, "a"), report(id="s2")])
+    got = answers(model)[0]
+    assert "`findings` is missing" in got and "must be a list of at most" not in got

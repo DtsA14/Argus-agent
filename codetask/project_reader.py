@@ -6,8 +6,8 @@ The gate is the point of the stage. A finding names a file, a line range and a v
   - the file is a path of the snapshot (normalised by the jail, so `a/../b` is `b`),
   - every line of the range was SHOWN to the model by a ReadFile in this run (an outline or a refused read shows nothing; a search hit
     shows one truncated line and counts for nothing in v0),
-  - the quote, after whitespace normalisation (no case folding), occurs whole in those lines, has at least 8 non-space characters, and the
-    range is minimal (the quote is not found in the range without its first line, nor without its last).
+  - the quote, after whitespace normalisation (no case folding), occurs whole in those lines and has at least 8 non-space characters. A range wider
+    than the quote needs is NARROWED by the harness (to the first-to-last occurrence of the quote inside it), not refused.
 What was shown is recorded in `<run>/coverage.jsonl` BEFORE the tool step is committed to the memo, so a resumed run rebuilds it from the
 steps it will not run again. A finding that fails is sent back to the model as a problem; at the last allowed submit the failing findings are
 dropped and counted (`dropped`), never kept as fact.
@@ -28,7 +28,7 @@ from .tools import READ_MAX_FILE, ListFiles, ReadFile, SearchFiles, Toolbox
 READ_ONLY = iw.READ_ONLY
 
 REPORTED, FAILED, BLOCKED, FAILED_BUDGET = "REPORTED", "READ_FAILED", iw.BLOCKED, iw.FAILED_BUDGET
-VERSIONS = {"ListFiles": "2", "SearchFiles": "2", "ReadFile": "3", "SubmitReport": "1"}
+VERSIONS = {"ListFiles": "2", "SearchFiles": "2", "ReadFile": "3", "SubmitReport": "2"}      # 2: the gate narrows a range, findings are required in the schema
 ANSWER_MAX, NOTE_MAX, UNKNOWN_MAX, QUOTE_MAX = 3000, 300, 200, 600
 FINDINGS_MAX, UNKNOWN_COUNT, SPAN_MAX, QUOTE_MIN = 12, 5, 40, 8
 TOP_KEYS = {"answer", "findings", "unknown"}
@@ -167,8 +167,9 @@ def shape_problems(args):
     if why:
         out.append(why)
     findings, unknown = args.get("findings"), args.get("unknown", [])
-    if not isinstance(findings, list) or len(findings) > FINDINGS_MAX:
+    if "findings" in args and (not isinstance(findings, list) or len(findings) > FINDINGS_MAX):
         out.append(f"findings must be a list of at most {FINDINGS_MAX}")
+    if not isinstance(findings, list) or len(findings) > FINDINGS_MAX:
         findings = []
     if not isinstance(unknown, list) or len(unknown) > UNKNOWN_COUNT:
         out.append(f"unknown must be a list of at most {UNKNOWN_COUNT} short texts")
@@ -231,20 +232,30 @@ def finding_problem(f, covered, jail):
 
 
 def narrowed(f, jail):
-    """The finding with the fewest lines of its own range that still hold the quote (the first occurrence): a model that cites 16 lines for a
-    one-line quote is right about where the evidence is, so the harness points at the exact lines instead of refusing. The new range is inside
-    the old one, so every line of it was read. Called only for a finding that passed."""
+    """The finding with the fewest lines of its own range that still hold EVERY occurrence of the quote: from where the first occurrence starts to where
+    the last one ends. A model that cites 16 lines for a one-line quote is right about where the evidence is, so the harness points at the exact lines
+    instead of refusing; when the quote occurs more than once in the range the harness cannot know which one was meant, so it keeps them all. The new
+    range is inside the old one, so every line of it was read. Called only for a finding that passed."""
     a, b = f["start_line"], f["end_line"]
     if b == a:
         return f
     lines = jail.read_text(f["file"], max_bytes=READ_MAX_FILE).splitlines()
     nq = squash(f["quote"])
     span = lambda x, y: squash("\n".join(lines[x - 1:y]))
-    while b > a and nq in span(a, b - 1):
-        b -= 1
-    while a < b and nq in span(a + 1, b):
-        a += 1
-    return f if (a, b) == (f["start_line"], f["end_line"]) else {**f, "start_line": a, "end_line": b}
+    first_end = b
+    while first_end > a and nq in span(a, first_end - 1):
+        first_end -= 1
+    first_start = a
+    while first_start < first_end and nq in span(first_start + 1, first_end):
+        first_start += 1
+    last_start = a
+    while last_start < b and nq in span(last_start + 1, b):
+        last_start += 1
+    last_end = b
+    while last_end > last_start and nq in span(last_start, last_end - 1):
+        last_end -= 1
+    lo, hi = first_start, max(first_end, last_end)
+    return f if (lo, hi) == (a, b) else {**f, "start_line": lo, "end_line": hi}
 
 
 def gate(args, n, last, *, source, covered, max_submits):
@@ -265,19 +276,20 @@ def gate(args, n, last, *, source, covered, max_submits):
             bad[i] = why
     if not bad:
         tight = [narrowed(f, jail) for f in findings]
-        n = sum(1 for a, b in zip(findings, tight) if a is not b)
-        return {"content": "Accepted: the report passed the harness gate" + (f" ({n} range(s) narrowed to the lines that hold the quote)." if n else "."),
-                "finished": True, "result": {"answer": args["answer"], "findings": tight, "unknown": list(unknown), "dropped": 0, "narrowed": n}}
+        moved = sum(1 for a, b in zip(findings, tight) if a is not b)
+        return {"content": "Accepted: the report passed the harness gate" + (f" ({moved} range(s) narrowed to the lines that hold the quote)." if moved else "."),
+                "finished": True, "result": {"answer": args["answer"], "findings": tight, "unknown": list(unknown), "dropped": 0, "narrowed": moved}}
     if not last:
         return _rejected([f"finding {i + 1}: {w}" for i, w in bad.items()], max_submits - n)
     kept = [f for i, f in enumerate(findings) if i not in bad]
-    n = sum(1 for f in kept if narrowed(f, jail) is not f)
-    kept = [narrowed(f, jail) for f in kept]
+    tight = [narrowed(f, jail) for f in kept]
+    moved = sum(1 for a, b in zip(kept, tight) if a is not b)
+    kept = tight
     if not kept and not unknown:
         return {"content": "Stopped: no finding passed and there is nothing in unknown.", "finished": True,
                 "result": {"failed": "no finding passed the gate and unknown is empty"}}
-    return {"content": f"Accepted: {len(kept)} finding(s) passed; {len(bad)} failed and were dropped.", "finished": True,
-            "result": {"answer": args["answer"], "findings": kept, "unknown": list(unknown), "dropped": len(bad), "narrowed": n}}
+    return {"content": f"Accepted: {len(kept)} finding(s) passed" + (f" ({moved} range(s) narrowed)" if moved else "") + f"; {len(bad)} failed and were dropped.",
+            "finished": True, "result": {"answer": args["answer"], "findings": kept, "unknown": list(unknown), "dropped": len(bad), "narrowed": moved}}
 
 
 def _rejected(problems, left):
@@ -296,7 +308,7 @@ SYSTEM = (
     "look, ReadFile shows the lines. Each finding is a file, a line range, a quote copied exactly from it and a note; the harness checks that "
     "you read the lines and that the quote is in them, and drops what fails. Prefer a few findings that settle the question over many that "
     "touch it. What the code does not settle goes in `unknown`, never in the answer as a fact. Answer in the language of the question, plainly, in at most 3000 characters (2000 is better: the report is for a person to read). "
-    "Cite the lines around the evidence; the harness narrows each range to the fewest lines that hold your quote. "
+    "Cite lines you have read, around the evidence; the harness narrows each range to the fewest lines that hold your quote (all of them when it occurs more than once). "
     "Some files may be missing from the copy (withheld as secrets, binary or too large): say so in `unknown` if the answer depends on one.")
 
 
@@ -311,7 +323,7 @@ def prompt(inputs, lim):
 
 def run_reader(*, run_id, runs_dir, cfg, inputs=None, resume=False, models=None, crash_at=None, prepare=None, section="project_research"):
     """One run. prepare(run_dir) -> the snapshot directory the read tools see (made once; a resume finds it). The result: status REPORTED
-    with `written` = {answer, findings, unknown, dropped}, or FAILED / BLOCKED / FAILED_BUDGET with a reason."""
+    with `written` = {answer, findings, unknown, dropped, narrowed}, or FAILED / BLOCKED / FAILED_BUDGET with a reason."""
     lim = iw.settings(cfg, section)
     role = cfg[section]["role"]
 
@@ -379,5 +391,5 @@ def render_report(written, meta):
     if written["unknown"]:
         out += ["## Not settled by the code", ""] + [f"- {u}" for u in written["unknown"]] + [""]
     if written.get("dropped"):
-        out += [f"{written['dropped']} finding(s) were dropped: the quote was not in the lines the reader read.", ""]
+        out += [f"{written['dropped']} finding(s) were dropped: they failed the harness check (lines not read, quote not in the lines, or a range or quote out of bounds).", ""]
     return "\n".join(out)
