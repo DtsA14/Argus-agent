@@ -100,10 +100,10 @@ def _plain(path):
             and all(p not in ("", ".", "..") for p in path.split("/")))
 
 
-def tree_entries(repo, commit):
+def tree_entries(repo, commit, clean=False):
     """[(mode, type, blob sha, path)] of every entry in the commit's tree."""
     out = []
-    for rec in git(repo, "ls-tree", "-r", "-z", "--full-tree", commit).split(b"\0"):
+    for rec in git(repo, "ls-tree", "-r", "-z", "--full-tree", commit, **({"clean": True} if clean else {})).split(b"\0"):
         if not rec:
             continue
         meta, path = rec.split(b"\t", 1)
@@ -116,16 +116,19 @@ def excluded(path, exclude):
     return any(path == e or path.startswith(e + "/") for e in exclude)
 
 
-def write_tree(repo, commit, dest, exclude, only=None):
+def write_tree(repo, commit, dest, exclude, only=None, clean=False):
     """Write the commit's files (minus exclude) below dest. Returns the sorted executable paths.
-    only: a set of exact paths (SPEC_PROJECT_RESEARCH Rev 1): write those and no others, so a caller that has already decided
-    what may be copied (codetask/snapshot_plan.py) copies exactly that; a name that is not in the tree is an IntakeError."""
-    entries = tree_entries(repo, commit)
+    only: {path: blob sha} (SPEC_PROJECT_RESEARCH Rev 1): write those paths and no others, each only if the tree still holds that very blob, so
+    a caller that has already scanned and decided (codetask/snapshot_plan.py) copies exactly what it scanned; it excludes `exclude` (the two do
+    not mix) and a path or blob that is not in the tree is an IntakeError. clean: git without inherited GIT_* variables."""
+    entries = tree_entries(repo, commit, clean=clean)
     if only is not None:
-        have = {p for _, _, _, p in entries}
-        missing = sorted(set(only) - have)
-        if missing:
-            raise IntakeError(f"only names paths that are not in {commit[:12]}: {missing[:10]}")
+        if exclude:
+            raise IntakeError("only and exclude do not mix")
+        by_path = {p: s for _, _, s, p in entries}
+        bad = sorted(p for p, sha in only.items() if by_path.get(p) != sha)
+        if bad:
+            raise IntakeError(f"only names paths or blobs that are not in {commit[:12]}: {bad[:10]}")
         keep = [(m, k, s, p) for m, k, s, p in entries if p in only]
     else:
         unused = [e for e in exclude if not any(excluded(p, [e]) for _, _, _, p in entries)]
@@ -137,7 +140,7 @@ def write_tree(repo, commit, dest, exclude, only=None):
         raise IntakeError(f"not regular files (symlink or submodule); exclude them or leave the repo: {odd[:10]}")
     if any(p.split("/")[-1] == "__pycache__" or "/__pycache__/" in f"/{p}/" for _, _, _, p in keep):
         raise IntakeError("the commit tracks __pycache__ files, which workspaces never contain")
-    blobs = git(repo, "cat-file", "--batch", data="".join(f"{s}\n" for _, _, s, _ in keep).encode())
+    blobs = git(repo, "cat-file", "--batch", data="".join(f"{s}\n" for _, _, s, _ in keep).encode(), **({"clean": True} if clean else {}))
     pos, executable = 0, []
     for mode, _, sha, path in keep:
         header_end = blobs.index(b"\n", pos)
