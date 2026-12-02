@@ -72,6 +72,15 @@ def question_problem(cfg, text):
     return None
 
 
+def branch_of(path, ref):
+    """The branch name `ref` stands for ('HEAD' is whatever the checkout is on, a job branch for a project Argus built), for the screen; '' when detached."""
+    try:
+        b = intake.git(path, "rev-parse", "--abbrev-ref", ref, clean=True).decode().strip()
+    except intake.IntakeError:
+        return ""
+    return "" if b == "HEAD" and ref == "HEAD" else b
+
+
 def resolve_commit(path, ref):
     """The full sha `ref` names in the project (clean git: no inherited GIT_* variable)."""
     return intake.git(path, "rev-parse", "--verify", f"{ref}^{{commit}}", clean=True).decode().strip()
@@ -109,7 +118,7 @@ def _screen(job, cfg, what):
     model = cfg["roles"][s["role"]]["model"]
     return "\n".join([
         f"project reader: {what} for job {job.id}",
-        f"project {i['repo_name']} ({i['ref']}) at {i['commit'][:12]}: {c['kept']} files in a read-only copy, {held} left out "
+        f"project {i['repo_name']} ({i['ref']}{' = ' + i['branch'] if i.get('branch') and i['branch'] != i['ref'] else ''}) at {i['commit'][:12]}: {c['kept']} files in a read-only copy, {held} left out "
         f"({c['withheld_name']} by name, {c['withheld_content']} by content, {c['binary']} binary, {c['large']} large)",
         f"model {model}; run cap ${float(s['turn']['cap_usd']):.2f}; job cap ${job.data['max_usd']:.2f}, spent ${rj.spent_nano(job) / 1e9:.4f}",
         f"the files of the copy and your question go to {_provider(cfg, model)}; nothing else leaves the machine"])
@@ -141,7 +150,12 @@ def new(*, repo, question, cfg, deps, jobs_dir=rj.JOBS, commit=None):
         raise rj.Refused(f"project {repo} ({ref}): {e}; nothing was started") from e
     if commit is not None and commit != sha:
         raise rj.Refused(f"project {repo}: {ref} is {sha[:12]} now, not {commit[:12]} (it moved since the card); nothing was started")
+    if deps.assume_yes and not rj.key_files(deps.key_file):
+        raise rj.Refused("--yes needs --key-file: without a key file the run is confirmed in the terminal; nothing was started")
     _preread_key(cfg, deps, jobs_dir, path)
+    why = question_problem(cfg, question)                   # again: a key value registered just now may be in the question
+    if why:
+        raise rj.Refused(f"{why}; nothing was started")
     try:
         plan = sp.plan_snapshot(path, sha)
     except (intake.IntakeError, OSError) as e:
@@ -154,7 +168,7 @@ def new(*, repo, question, cfg, deps, jobs_dir=rj.JOBS, commit=None):
         if job.data is not None:
             raise rj.Refused(f"job {job_id} already exists")
         job.data = {"job": job_id, "kind": "project_research", "state": NEW, "created_at": deps.clock(), "max_usd": cap,
-                    "inputs": {"repo": path, "repo_name": repo, "ref": ref, "commit": sha, "question": question.strip()},
+                    "inputs": {"repo": path, "repo_name": repo, "ref": ref, "branch": branch_of(path, ref), "commit": sha, "question": question.strip()},
                     "snapshot": plan.public(), "stages": {}, "log": []}
         job.note(deps, "created", by=os.environ.get("USER"))
         try:
@@ -196,7 +210,8 @@ def _run(job, cfg, deps, *, fresh):
         if left + 1e-12 < cap:
             job.move(BLOCKED, deps, stage=STAGE, reason=f"budget: ${left:.4f} left, the run's cap is ${cap:.2f}")
             return
-        job.move(READING, deps, stage=STAGE, by=os.environ.get("USER"))
+        if job.data["state"] == NEW:                       # a crash between this move and the stage record leaves READING without a stage: the resume goes on from here
+            job.move(READING, deps, stage=STAGE, by=os.environ.get("USER"))
         job.data["stages"][STAGE] = {"kind": "project_read", "run_id": f"{job.id}-{STAGE}", "cap_usd": cap, "started_at": deps.clock()}
         job.note(deps, "stage_started", stage=STAGE)
         st = job.data["stages"][STAGE]
@@ -206,13 +221,14 @@ def _run(job, cfg, deps, *, fresh):
     finished = (run_dir / "result.json").exists()           # a run that ended replays from its memo without the copy
     source = run_dir / "source"
     plan = None
-    if not finished:
+    if not finished and not source.is_dir():
         try:
             plan = sp.plan_snapshot(i["repo"], i["commit"])  # the key is registered by now (live): the plan the confirmation showed must be this one
         except (intake.IntakeError, OSError) as e:
             return _cannot_copy(job, st, deps, fresh, e)
         if plan.snapshot_sha256 != job.data["snapshot"]["snapshot_sha256"]:
             if fresh:
+                st.update(ended_at=deps.clock(), status=pr.BLOCKED, usd=0.0)
                 job.move(ABANDONED, deps, reason="the copy changed after the confirmation (a key value or a file); nothing was read")
             raise rj.Refused("the project's copy is not the one this job was confirmed for (a key value or a file changed): `argus abandon` it "
                              "and ask again; nothing was read" if not fresh else "the copy changed after the confirmation; the job was abandoned, nothing was read")

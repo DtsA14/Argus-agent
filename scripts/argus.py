@@ -708,7 +708,10 @@ def main(argv=None, deps=None):
                 for line in ppr.report_text(rj.open_job(o.job, o.jobs_dir)).splitlines():
                     print(rj.clean(line))                       # text from project files: no escape sequence reaches the terminal
                 return 0
-            question = o.question if o.question is not None else Path(o.question_file).read_text(encoding="utf-8")
+            try:
+                question = o.question if o.question is not None else Path(o.question_file).read_text(encoding="utf-8")
+            except UnicodeDecodeError:
+                raise rj.Refused("the question file is not UTF-8 text; nothing was started") from None
             job = ppr.new(repo=o.repo, question=question, cfg=cfg, deps=deps, jobs_dir=o.jobs_dir, commit=o.commit)
             print(rj.status(job.id, jobs_dir=o.jobs_dir, cfg=cfg))
             return 0 if job.data["state"] == ppr.REPORT_READY else 1

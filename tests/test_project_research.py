@@ -108,10 +108,28 @@ def test_the_shared_projects_have_the_same_paths_in_both_blocks():
 
 def test_a_free_model_is_refused_for_the_role():
     c = load_config()
-    free = next(m for m in c["roles"].values() if str(m.get("model", "")).endswith(":free"))["model"]
+    free = next(m for m, v in c["gateway_models"].items() if v.get("free"))
     c["roles"]["project_reader"]["model"] = free
     with pytest.raises((ConfigError, rj.Refused, ValueError)):
         gateway.check_use(c, "project_reader", ModelRef.parse(free))
+
+
+def test_a_free_or_unpriced_model_is_refused_by_new_before_anything_is_made(tmp_path):
+    env = Env(tmp_path, [READ, GOOD])
+    free = next(m for m, v in env.cfg["gateway_models"].items() if v.get("free"))
+    for model in (free, "fake:unpriced-model"):
+        env.cfg["roles"]["project_reader"]["model"] = model
+        with pytest.raises(rj.Refused):
+            env.new()
+    assert env.jobs_made() == [] and env.model.calls == []
+
+
+def test_pins_the_output_room_the_equal_caps_and_the_provider_line():
+    c = load_config()
+    assert c["roles"]["project_reader"]["max_output_tokens"] == 16384
+    assert c["project_research"]["turn"]["cap_usd"] == c["project_research"]["max_usd"] == 0.30
+    assert ppr._provider(c, "openrouter:anthropic/claude-haiku-5.5") == "OpenRouter -> Anthropic"
+    assert ppr._provider(c, "fake:scripted") == "fake"
 
 
 def test_turn_cap_over_the_job_cap_is_refused(tmp_path):
@@ -180,7 +198,7 @@ def test_the_screen_names_project_ref_commit_counts_model_cap_and_provider(tmp_p
     env.new()
     screen = env.confirms[0]
     sha = sha_of(env.repo)
-    assert "project demo (HEAD)" in screen and sha[:12] in screen and "2 left out" in screen and "2 by name" in screen
+    assert "project demo (HEAD = main)" in screen and sha[:12] in screen and "2 left out" in screen and "2 by name" in screen
     assert "fake:scripted" in screen and "run cap $0.30" in screen and "job cap $0.30" in screen
     assert "go to fake" in screen and "nothing else leaves the machine" in screen
 
@@ -348,6 +366,8 @@ def test_resume_refuses_when_the_copy_must_be_rebuilt_and_is_not_the_confirmed_o
     data = json.loads(jf.read_text())
     data["snapshot"]["snapshot_sha256"] = "0" * 64
     jf.write_text(json.dumps(data))
+    import shutil
+    shutil.rmtree(env.jobs / name / "runs" / f"{name}-r1" / "source")           # the copy must be rebuilt now, so the plan is compared
     with pytest.raises(rj.Refused, match="argus abandon"):
         rj.resume(name, cfg=env.cfg, deps=env.deps, sandbox_cfg={}, jobs_dir=env.jobs)
 
@@ -370,6 +390,7 @@ def test_abandon_removes_a_leftover_copy_and_works_from_every_state(tmp_path, mo
     (run / "source.part").mkdir()
     job = rj.abandon(name, "not wanted", deps=env.deps, jobs_dir=env.jobs)
     assert job.data["state"] == ppr.ABANDONED and not (run / "source").exists() and not (run / "source.part").exists()
+    monkeypatch.undo()
     env2 = Env(tmp_path / "e2", [READ, GOOD])
     done = env2.new()
     assert rj.abandon(done.id, "not wanted", deps=env2.deps, jobs_dir=env2.jobs).data["state"] == ppr.ABANDONED
@@ -400,6 +421,7 @@ def test_report_text_refuses_the_wrong_kind_state_and_a_tampered_file(tmp_path):
 
 def _main(argv, deps, tmp_path, cfg_dict):
     import argus as A
+    deps = rj.Deps(confirm=deps.confirm, get_key=deps.get_key, isatty=deps.isatty, models=deps.models, clock=deps.clock, echo=deps.echo)   # main() sets assume_yes on what it is given
     path = tmp_path / "config.yaml"
     path.write_text(yaml.safe_dump(cfg_dict))
     out, err = io.StringIO(), io.StringIO()
@@ -409,25 +431,38 @@ def _main(argv, deps, tmp_path, cfg_dict):
 
 
 def test_the_command_line_asks_then_prints_the_report_without_control_characters(tmp_path):
-    env = Env(tmp_path, [READ, tp.report([tp.finding(quote="return sum(i.price for i in items)")], answer="Total \x1b[31mdijumlahkan\x1b[0m dari harga.")])
+    esc = "\x1b[31mred text from a project file\x1b[0m"
+    env = Env(tmp_path, [tp.read("notes.txt"), tp.report([tp.finding(file="notes.txt", start_line=1, end_line=1, quote="red text from a project file")], answer="Catatan ada di notes.")],
+              extra={"notes.txt": esc + "\n"})
+    # the model cites the plain text; the escape sequence is in the file, so it can reach the report through a quote that includes it
+    env.model = StrictScriptedChatModel(script=[tp.read("notes.txt"), tp.report([tp.finding(file="notes.txt", start_line=1, end_line=1, quote=esc)], answer="Catatan ada di notes.")])
+    env.deps.models = {"project_reader": env.model}
     code, out, err = _main(["pread", "new", "--repo", "demo", "--question", Q], env.deps, tmp_path, env.cfg)
     assert code == 0 and "REPORT_READY (project_research)" in out, (out, err)
     (name,) = env.jobs_made()
+    assert "\x1b" not in (env.jobs / name / "REPORT.md").read_text()            # the fence already drops control characters from a quote...
     code, out, err = _main(["pread", "report", name], env.deps, tmp_path, env.cfg)
-    assert code == 0 and "\x1b" not in out and "dijumlahkan" in out and "A model's reading, not a proof." in out
+    assert code == 0 and "\x1b" not in out and "red text from a project file" in out and "A model's reading, not a proof." in out   # ...and `pread report` cleans what it prints on top of that
 
 
 def test_the_command_line_refuses_yes_without_a_key_file_and_a_non_ready_report(tmp_path):
     env = Env(tmp_path, [READ, GOOD])
     code, out, err = _main(["pread", "new", "--repo", "demo", "--question", Q, "--yes"], env.deps, tmp_path, env.cfg)
-    assert code == 2 and env.jobs_made() == [] or "key" in (out + err).lower()
+    assert code == 2 and "--yes needs --key-file" in err and env.jobs_made() == [] and env.confirms == []     # refused before any job is made
     job = env.new()
-    ppr_dir = job.id
-    j = rj.open_job(ppr_dir, env.jobs)
+    j = rj.open_job(job.id, env.jobs)
     j.data["state"] = ppr.READING
     j.save()
-    code, out, err = _main(["pread", "report", ppr_dir], env.deps, tmp_path, env.cfg)
+    code, out, err = _main(["pread", "report", job.id], env.deps, tmp_path, env.cfg)
     assert code == 2 and "only a finished job" in err
+
+
+def test_a_question_file_that_is_not_utf8_is_a_sentence_not_a_traceback(tmp_path):
+    env = Env(tmp_path, [READ, GOOD])
+    bad = tmp_path / "q.txt"
+    bad.write_bytes(b"\xff\xfe not utf-8 " * 5)
+    code, out, err = _main(["pread", "new", "--repo", "demo", "--question-file", str(bad)], env.deps, tmp_path, env.cfg)
+    assert code == 2 and "not UTF-8" in err and env.jobs_made() == []
 
 
 def test_argus_resume_exits_zero_for_a_resumed_report(tmp_path, monkeypatch):
@@ -439,3 +474,156 @@ def test_argus_resume_exits_zero_for_a_resumed_report(tmp_path, monkeypatch):
     monkeypatch.undo()
     code, out, err = _main(["resume", name], env.deps, tmp_path, env.cfg)
     assert code == 0, (out, err)
+
+
+# ---- review of PR 3 ------------------------------------------------------------------------------------------------------
+
+def test_a_key_file_whose_value_is_in_a_project_file_withholds_that_file_before_the_plan(tmp_path, monkeypatch):
+    monkeypatch.setattr(redact, "_secrets", set())
+    monkeypatch.setattr(redact, "_ordered", ())
+    key = tmp_path / "k" / "key"
+    key.parent.mkdir()
+    key.write_text("zz-a-key-value-that-no-pattern-matches\n")
+    key.chmod(0o600)
+    env = Env(tmp_path, [READ, GOOD], extra={"README.md": "# demo\nthe key is zz-a-key-value-that-no-pattern-matches ok\n"})
+    env.deps.key_file, env.deps.assume_yes = str(key), True
+    monkeypatch.setattr(rj, "_needs_key", lambda cfg, roles, providers=(): [("fake", "FAKE_KEY_VAR", "key", "")])
+    job = env.new()
+    assert job.data["state"] == ppr.REPORT_READY and job.data["snapshot"]["counts"]["withheld_content"] == 1
+    assert "1 by content" in "\n".join(env.said) or "1 by content" in job.data["log"][1]["screen"]
+
+
+def test_the_key_pre_read_refuses_a_key_file_inside_the_project(tmp_path, monkeypatch):
+    env = Env(tmp_path, [READ, GOOD])
+    key = env.repo / "key"
+    key.write_text("zz-a-key-value\n")
+    key.chmod(0o600)
+    env.deps.key_file, env.deps.assume_yes = str(key), True
+    monkeypatch.setattr(rj, "_needs_key", lambda cfg, roles, providers=(): [("fake", "FAKE_KEY_VAR", "key", "")])
+    with pytest.raises(rj.Refused, match="inside"):
+        env.new()
+    assert env.jobs_made() == []
+
+
+def test_a_registered_value_in_the_question_is_refused(tmp_path, monkeypatch):
+    monkeypatch.setattr(redact, "_secrets", set())
+    monkeypatch.setattr(redact, "_ordered", ())
+    redact.register("zz-question-secret-value-9")
+    env = Env(tmp_path, [READ, GOOD])
+    with pytest.raises(rj.Refused, match="holds a key"):
+        env.new("Apa arti zz-question-secret-value-9 di dalam toko ini?")
+
+
+def test_the_ref_is_resolved_and_a_name_that_could_be_an_option_is_refused(tmp_path):
+    env = Env(tmp_path, [READ, GOOD])
+    import subprocess
+    main_sha = sha_of(env.repo)
+    for cmd in (["checkout", "-q", "-b", "other"],):
+        subprocess.run(["git", "-C", str(env.repo), *cmd], check=True)
+    (env.repo / "extra.txt").write_text("more\n")
+    subprocess.run(["git", "-C", str(env.repo), "add", "-A"], check=True)
+    subprocess.run(["git", "-C", str(env.repo), "-c", "user.name=t", "-c", "user.email=t@x", "commit", "-qm", "x"], check=True)
+    assert sha_of(env.repo) != main_sha
+    env.cfg["project_research"]["repos"]["demo"]["ref"] = "main"
+    job = env.new()
+    assert job.data["inputs"]["commit"] == main_sha and job.data["inputs"]["ref"] == "main" and "project demo (main)" in env.confirms[0]
+    env.cfg["project_research"]["repos"]["demo"].pop("ref")
+    env2 = Env(tmp_path / "e2", [READ, GOOD])
+    subprocess.run(["git", "-C", str(env2.repo), "checkout", "-q", "-b", "argus/j1"], check=True)
+    env2.new()
+    assert "project demo (HEAD = argus/j1)" in env2.confirms[0]
+    env.cfg["project_research"]["repos"]["demo"]["ref"] = "-x"
+    with pytest.raises(rj.Refused, match="not a branch or commit name"):
+        env.new()
+
+
+def test_a_provider_refusal_is_a_blocked_job_without_a_copy(tmp_path):
+    env = Env(tmp_path, [RuntimeError("provider down")] * 6)
+    job = env.new()
+    assert job.data["state"] in (ppr.BLOCKED, ppr.FAILED)
+    if job.data["state"] == ppr.BLOCKED:
+        assert job.data["stages"]["r1"]["status"] == pr.BLOCKED
+    assert not (job.runs / f"{job.id}-r1" / "source").exists()
+
+
+def test_a_cut_between_the_move_and_the_stage_record_resumes(tmp_path, monkeypatch):
+    env = Env(tmp_path, [READ, GOOD])
+    real = rj.Job.note
+
+    def cut(self, deps, what, **d):
+        if what == "stage_started":
+            raise KeyboardInterrupt
+        return real(self, deps, what, **d)
+    monkeypatch.setattr(rj.Job, "note", cut)
+    with pytest.raises(KeyboardInterrupt):
+        env.new()
+    monkeypatch.undo()
+    (name,) = env.jobs_made()
+    job = rj.open_job(name, env.jobs)
+    assert job.data["state"] == ppr.READING and job.data["stages"] == {}
+    assert "READING" in rj.status(name, jobs_dir=env.jobs)
+    job, _ = rj.resume(name, cfg=env.cfg, deps=env.deps, sandbox_cfg={}, jobs_dir=env.jobs)
+    assert job.data["state"] == ppr.REPORT_READY
+
+
+def test_resume_with_the_copy_intact_does_not_replan_and_without_it_a_failed_copy_is_a_refusal(tmp_path, monkeypatch):
+    env = Env(tmp_path, [READ, GOOD])
+    monkeypatch.setattr(pr, "run_reader", lambda **k: (_ for _ in ()).throw(KeyboardInterrupt))
+    with pytest.raises(KeyboardInterrupt):
+        env.new()
+    (name,) = env.jobs_made()
+    jf = env.jobs / name / "job.json"
+    data = json.loads(jf.read_text())
+    data["snapshot"]["snapshot_sha256"] = "0" * 64                  # the rules or a key changed since: irrelevant while the copy is intact
+    jf.write_text(json.dumps(data))
+    monkeypatch.undo()
+    monkeypatch.setattr(sp, "plan_snapshot", lambda *a, **k: (_ for _ in ()).throw(AssertionError("planned again")))
+    job, _ = rj.resume(name, cfg=env.cfg, deps=env.deps, sandbox_cfg={}, jobs_dir=env.jobs)
+    assert job.data["state"] == ppr.REPORT_READY
+
+
+def test_a_copy_that_cannot_be_made_again_at_resume_is_a_refusal(tmp_path, monkeypatch):
+    env = Env(tmp_path, [READ, GOOD])
+    monkeypatch.setattr(pr, "run_reader", lambda **k: (_ for _ in ()).throw(KeyboardInterrupt))
+    with pytest.raises(KeyboardInterrupt):
+        env.new()
+    (name,) = env.jobs_made()
+    import shutil
+    shutil.rmtree(env.jobs / name / "runs" / f"{name}-r1" / "source")
+    monkeypatch.undo()
+    monkeypatch.setattr(sp, "make_source", lambda *a, **k: (_ for _ in ()).throw(OSError("gone")))
+    with pytest.raises(rj.Refused, match="cannot be made again"):
+        rj.resume(name, cfg=env.cfg, deps=env.deps, sandbox_cfg={}, jobs_dir=env.jobs)
+    assert rj.open_job(name, env.jobs).data["state"] == ppr.READING
+
+
+def test_status_before_and_during_a_run_and_publication_in_every_state(tmp_path):
+    from router import stage_data as sd
+    env = Env(tmp_path, [READ, GOOD])
+    job = env.new()
+    raw = json.loads((job.dir / "job.json").read_text())
+    for state in (ppr.NEW, ppr.READING, ppr.REPORT_READY, ppr.FAILED, ppr.BLOCKED, ppr.ABANDONED):
+        raw["state"] = state
+        sd.project_job(raw, job.id)                                  # every log `what` and the stage are publishable: nothing raises Excluded
+        job.data["state"] = state
+        job.data["stages"] = {} if state in (ppr.NEW, ppr.READING) else job.data["stages"]
+        job.save()
+        assert f"{state} (project_research)" in rj.status(job.id, jobs_dir=env.jobs)
+
+
+def test_the_report_files_are_scrubbed_of_a_registered_value(tmp_path, monkeypatch):
+    monkeypatch.setattr(redact, "_secrets", set())
+    monkeypatch.setattr(redact, "_ordered", ())
+    env = Env(tmp_path, [READ, tp.report(answer="Kuncinya zz-answer-secret-value-42 dan total dijumlahkan.")])
+    redact.register("zz-answer-secret-value-42")
+    job = env.new()
+    assert job.data["state"] == ppr.REPORT_READY
+    for name in ("REPORT.md", "report.json"):
+        assert "zz-answer-secret-value-42" not in (job.dir / name).read_text()
+
+
+def test_the_status_line_shows_at_most_300_characters_of_the_answer(tmp_path):
+    env = Env(tmp_path, [READ, tp.report(answer=("kata " * 200).strip())])
+    job = env.new()
+    line = next(l for l in rj.status(job.id, jobs_dir=env.jobs).splitlines() if l.startswith("the model's text:"))
+    assert len(line) <= len("the model's text: ") + 300
