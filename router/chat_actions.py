@@ -527,7 +527,7 @@ class Actions:
                 continue
             d = got[0]
             q = d["inputs"].get("question")
-            first = scrub(q.strip().splitlines()[0][:80]) if isinstance(q, str) and q.strip() else n
+            first = scrub(q.strip().splitlines()[0])[:80] if isinstance(q, str) and q.strip() else n
             out.append({"id": n, "state": d.get("state"), "title": first, "repo": self._text_field(d["inputs"].get("repo_name"), 80), "busy": self.spawner.busy(n)})
         try:
             repos = sorted(str(r) for r in ((self.cfg.get("project_research") or {}).get("repos") or {}))

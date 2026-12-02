@@ -566,3 +566,18 @@ def test_the_list_scrubs_the_title_and_is_bounded_and_get_only(svc):
 
 def test_the_list_of_an_empty_or_unreadable_directory_is_empty_not_a_500(svc):
     assert svc.request("GET", "/api/pread")[1] == {"pread": [], "repos": ["demo"]}
+
+
+def test_the_list_title_is_scrubbed_before_it_is_cut_and_is_at_most_80(svc):
+    key = "sk-ant-api03-" + "Q" * 30
+    d = make_job(svc.jobs, job_id="j20261115_224000_ab12", report=False)
+    data = json.loads((d / "job.json").read_text())
+    data["inputs"]["question"] = "x" * 60 + key + " tail"
+    (d / "job.json").write_text(json.dumps(data))
+    d2 = make_job(svc.jobs, job_id="j20261115_224001_ab12", report=False)
+    data = json.loads((d2 / "job.json").read_text())
+    data["inputs"]["question"] = "y" * 200
+    (d2 / "job.json").write_text(json.dumps(data))
+    rows = {r["id"]: r["title"] for r in svc.request("GET", "/api/pread")[1]["pread"]}
+    assert "sk-ant-api03" not in rows["j20261115_224000_ab12"] and "Q" * 10 not in rows["j20261115_224000_ab12"]
+    assert rows["j20261115_224001_ab12"] == "y" * 80

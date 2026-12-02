@@ -613,6 +613,7 @@
   function loadIssues() {
     get("/api/issues").then(function (d) {
       issues = d.issues || [];
+      if (mode === "project") { return; }               // the project list fills the select in this mode
       var keep = repoSel.value;
       clear(repoSel);
       (d.repos || []).forEach(function (r) { var o = el("option", null, r); o.value = r; repoSel.appendChild(o); });
@@ -731,10 +732,10 @@
         var keep = repoSel.value;
         clear(repoSel);
         preadRepos.forEach(function (r) { var o = el("option", null, r); o.value = r; repoSel.appendChild(o); });
-        if (keep) { repoSel.value = keep; }
+        if (keep && preadRepos.indexOf(keep) !== -1) { repoSel.value = keep; }
         if (openPread === null) { renderPreadList(); }
       }
-    }).catch(function () { summary.textContent = "failed to load project questions"; });
+    }).catch(function () { summary.textContent = "failed to load project questions"; if (mode === "project" && openPread === null) { clear(stream); stream.appendChild(el("p", "muted", "Cannot read the project questions. Try Refresh.")); } });
   }
   function preadLines(a, b) { return typeof a === "number" ? "lines " + a + (typeof b === "number" && b !== a ? "-" + b : "") : "lines unknown"; }
   function showPread(id) {
@@ -779,7 +780,7 @@
       back.type = "button";
       back.addEventListener("click", function () { preadSeq++; openPread = null; renderPreadList(); loadPread(); });
       stream.appendChild(back);
-    }).catch(function () { clear(stream); stream.appendChild(el("p", "muted", "Cannot read this project question.")); });
+    }).catch(function () { if (mode !== "project" || my !== preadSeq) { return; } clear(stream); stream.appendChild(el("p", "muted", "Cannot read this project question.")); });
   }
   // ---- C4: decisions. Reject and abandon of a job through the same prepare and confirm; no draft is accepted here. ------------------------
   var decisionRows = [];
@@ -1569,7 +1570,7 @@
     document.getElementById("panel-cost").textContent = "Recorded stage cost: " + usd(spent);
   }
   function setChrome() {                              // the box sits above the tab bar in the Chat tab only; the "+" menu closes with every move
-    var inChat = mode === "status" || mode === "issue" || mode === "prd" || mode === "research" || mode === "manager";
+    var inChat = mode === "status" || mode === "issue" || mode === "prd" || mode === "research" || mode === "project" || mode === "manager";
     document.getElementById("dock").hidden = !inChat || mode === "status";          // F66: a job card opened from a list has no box of its own (it used to turn into "New issue")
     closeMenu();
   }
@@ -1751,7 +1752,7 @@
     if (m === "issue") { openIssue = null; formState(); loadIssues(); renderIssues(); }
     else if (m === "prd") { openIssue = null; formState(); loadIssues(); clear(stream); stream.appendChild(el("p", "muted", "Write a request for the PRD writer below. One turn; the result appears in the Queue tab.")); }
     else if (m === "research") { loadResearch(); renderResearchList(); }
-    else if (m === "project") { loadPread(); renderPreadList(); }
+    else if (m === "project") { openIssue = null; clear(repoSel); formState(); loadPread(); renderPreadList(); }
     else if (m === "manager") { openIssue = null; formState(); loadManager(); }
     else if (m === "decide") { loadDecisions(); renderDecisions(); }
     else if (m === "cards") { loadCards(); renderCards(); }

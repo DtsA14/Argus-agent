@@ -42,3 +42,18 @@ def test_the_poll_redraws_only_a_job_that_can_still_change():
 
 def test_a_draw_that_was_overtaken_draws_nothing():
     assert 'if (mode !== "project" || my !== preadSeq) { return; }' in BLOCK and "preadSeq++" in JS.split("function setMode")[1].split("function drawDirect")[0]
+
+
+def test_the_box_and_the_menu_are_shown_in_project_mode():
+    chrome = JS.split("function setChrome()")[1].split("function closeMenu")[0]
+    assert 'mode === "project"' in chrome and chrome.index('mode === "project"') < chrome.index('document.getElementById("dock")')
+
+
+def test_the_project_select_is_never_hidden_by_an_open_issue_and_never_refilled_by_the_issue_list():
+    assert "(!p && openIssue !== null)" in JS      # a stale open issue is dropped on entering the mode (setMode), below
+    assert JS.split("function loadIssues")[1].split("}).catch")[0].index('if (mode === "project") { return; }') < JS.split("function loadIssues")[1].split("}).catch")[0].index("clear(repoSel)")
+    assert "preadRepos.indexOf(keep) !== -1" in BLOCK and 'else if (m === "project") { openIssue = null; clear(repoSel);' in JS
+
+
+def test_a_failed_read_after_the_user_left_draws_nothing():
+    assert 'catch(function () { if (mode !== "project" || my !== preadSeq) { return; } clear(stream);' in BLOCK
