@@ -1,3 +1,5 @@
+# F67 PR 3b (2026-12-02): 52 of 60 killed first run; the findings-bound pattern pointed at the wrong line (fixed, killed), 'narrow before read check' was an identical
+# replacement (removed; the order is pinned by test_narrowing_runs_after_the_read_check...), 'single-line shortcut off' is equivalent (a one-line range is never changed).
 # First run (2026-12-02): 39 of 45 killed. Survivors: "only ends covered" (killed after test_every_line_of_the_range_must_be_read...); four equivalent or
 # unreachable: "whole = start only" (an end_line-only read never equals the whole text: its answer has a header), "seen keys: all cov counted" and
 # "search gives coverage" (no-ops: a SearchFiles call has no `path` argument, and the ghost key has no record), and "gate content not cleaned" / "target not
@@ -20,7 +22,7 @@ M = [  # (name, old, new)
  ("cov not put in memo", "                memo.put(COV + key, list(shown) if shown else [])", "                pass"),
  ("bool lines allowed", "return isinstance(v, int) and not isinstance(v, bool)", "return isinstance(v, int)"),
  ("extra keys in finding", "if not isinstance(f, dict) or set(f) != FINDING_KEYS:", "if not isinstance(f, dict) or not FINDING_KEYS <= set(f):"),
- ("findings bound +1", "len(findings) > FINDINGS_MAX:", "len(findings) > FINDINGS_MAX + 1:"),
+ ("findings bound +1", "(not isinstance(findings, list) or len(findings) > FINDINGS_MAX):", "(not isinstance(findings, list) or len(findings) > FINDINGS_MAX + 1):"),
  ("unknown count unbounded", "or len(unknown) > UNKNOWN_COUNT:", ":"),
  ("unknown multiline ok", "f\"unknown[{i}]\", UNKNOWN_MAX, newlines=False)", "f\"unknown[{i}]\", UNKNOWN_MAX)"),
  ("note unchecked", "        why = iw.text_problem(f[\"note\"], f\"finding {i + 1} note\", NOTE_MAX, newlines=False)\n        if why:\n            out.append(why)\n", ""),
@@ -68,7 +70,6 @@ M = [  # (name, old, new)
  ("answer missing not named", "for need, what in ((\"answer\", \"the answer text\"), ", "for need, what in ("),
  ("findings schema optional", "    findings: List[Finding] = Field(description=f\"REQUIRED:", "    findings: List[Finding] = Field(default_factory=list, description=f\"REQUIRED:"),
  ("unknown schema optional", "    unknown: List[str] = Field(description=f\"REQUIRED:", "    unknown: List[str] = Field(default_factory=list, description=f\"REQUIRED:"),
- ("narrow before read check", "    if not bad:\n        tight = [narrowed(f, jail) for f in findings]", "    if not bad:\n        tight = [narrowed(f, jail) for f in findings]"),
 ]
 only = sys.argv[1:]
 res = []
