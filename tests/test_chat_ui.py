@@ -72,7 +72,7 @@ def test_a_reply_or_discard_is_prepared_from_a_button_not_from_the_card():
     for a in ("issue_reply", "issue_start", "issue_abandon", "issue_new"):
         assert f'action: "{a}"' in JS
     assert 'action: "prd_new"' in JS                                # the PRD chip prepares prd_new from the composer, with the repo and the message only
-    assert JS.count("action:") == 28                                # (F65: + the topic step's one queue button, `action: st.next`) (F60: + plan_accept, the Accept plan panel's one prepare) (P3: + manager_new twice, the proposal buttons; F44: + the issue proposal's Prepare; F47-C2: the new topic and the continue cards instead of the two session buttons; F47-D: the three step bodies) (SPEC_CHAT_T4B: + the queue card's one prepare, `action: t4b.action`) the reply is prepared from a button and from the composer; research_new and prd_new from the composer; prd_approve from the plan card
+    assert JS.count("action:") == 29                                # (F65: + the topic step's one queue button, `action: st.next`) (F60: + plan_accept, the Accept plan panel's one prepare) (P3: + manager_new twice, the proposal buttons; F44: + the issue proposal's Prepare; F47-C2: the new topic and the continue cards instead of the two session buttons; F47-D: the three step bodies) (SPEC_CHAT_T4B: + the queue card's one prepare, `action: t4b.action`) the reply is prepared from a button and from the composer; research_new and prd_new from the composer; prd_approve from the plan card
 
 
 def test_the_one_viewer_link_is_still_the_only_link_and_the_handoff_goes_through_its_guard():
@@ -266,13 +266,13 @@ def test_the_decisions_chip_is_on_and_the_only_approve_in_the_page_is_the_plan_b
     assert blk.count("prepare(") == 1 and 'prepare({ action: "job_approve", job: r.id, sha: r.sha12 })' in blk and "reason" not in blk and blk.count("Approve draft") == 1
     js = js.replace(blk, "")
     plain = "var PLAIN = {" + js.split("var PLAIN = {")[1].split("};\n")[0] + "};\n"                  # F48: the one plain sentence of each card, by action: fixed text, no field of the card
-    assert re.findall(r'(\w+): "', plain) == ["manager_new", "issue_new", "issue_start", "job_approve", "queue_step", "draft_approve", "patch_read_run", "code_apply", "plan_accept"] and "card." not in plain
+    assert re.findall(r'(\w+): "', plain) == ["manager_new", "issue_new", "issue_start", "job_approve", "queue_step", "draft_approve", "patch_read_run", "code_apply", "plan_accept", "project_research_new"] and "card." not in plain
     js = js.replace(plain, "")
     label = "var STEP_LABEL = {" + js.split("var STEP_LABEL = {")[1].split("};\n")[0] + "};\n"                 # F49: the button text of a step's card, fixed text
     assert re.findall(r'(\w+): "', label) == ["issue_start", "job_approve", "patch_read_run"] and "card." not in label
     js = js.replace(label, "")
     capk = "var CAP_KEY = {" + js.split("var CAP_KEY = {")[1].split("};\n")[0] + "};\n"                         # F50: which money field of a card is the one cap shown outside the fold: fixed names
-    assert re.findall(r'(\w+): "', capk) == ["issue_new", "issue_start", "job_approve", "patch_read_run"] and "card." not in capk
+    assert re.findall(r'(\w+): "', capk) == ["issue_new", "issue_start", "job_approve", "patch_read_run", "project_research_new"] and "card." not in capk
     js = js.replace(capk, "")
     # SPEC_FOREMAN_STEPS: the topic's steps ask for the cards of three existing actions (the job, and for the draft approval the sha the server gave; no reason, no amount, no queue); cut out and pinned
     sb = "var STEP_BODY = {" + js.split("var STEP_BODY = {")[1].split("function stepKey")[0]

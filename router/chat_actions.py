@@ -428,7 +428,7 @@ class Actions:
 
     # ---- project research jobs (SPEC_PROJECT_RESEARCH_PR3 Rev 1): job.json and report.json through directory fds, every text field scrubbed on its own ------------
 
-    def _read_pread(self, job_id):
+    def _read_pread(self, job_id, with_report=True):
         """(job.json dict, report) of a project research job, or None. report: a dict (report.json), None (no report yet) or a reason string (too large, not a
         regular file with one name, not JSON). One name at a time in an already opened directory, as for research."""
         if not UI_ID.fullmatch(job_id or ""):
@@ -442,14 +442,14 @@ class Actions:
             try:
                 data = json.loads(sd._read_at(jfd, "job.json", limit=JOB_JSON_MAX))
                 report = None
-                if isinstance(data, dict) and data.get("kind") == "project_research" and data.get("state") == ppr.REPORT_READY:
+                if with_report and isinstance(data, dict) and data.get("kind") == "project_research" and data.get("state") == ppr.REPORT_READY:
                     try:
                         report = json.loads(sd._read_at(jfd, "report.json", single=True, limit=REPORT_MAX))
                     except FileNotFoundError:
                         report = None
                     except (OSError, ValueError):
                         report = "terlalu besar atau bukan berkas biasa: baca di terminal"
-                spent = self._spent(jfd, job_id, data) if isinstance(data, dict) else None
+                spent = self._spent(jfd, job_id, data) if with_report and isinstance(data, dict) else None
             finally:
                 os.close(jfd)
         except (OSError, ValueError):
@@ -509,6 +509,31 @@ class Actions:
                 "cap_usd": d.get("max_usd") if isinstance(d.get("max_usd"), (int, float)) and not isinstance(d.get("max_usd"), bool) else None, "spent_usd": spent,
                 "counts": {k: v for k, v in counts.items() if isinstance(v, int) and not isinstance(v, bool)}, "banner": PBANNER, "report": report,
                 "prd_ok": bool(pr_ok), "last_run": None if out is None else {"code": out["code"], "line": scrub(out["line"] or "")}}
+
+    def pread_list(self):
+        """The project research jobs, newest first, for the chat's list (no report text, no money): id, state, project, the first line of the question; and the projects the
+        reader may read, for the form. Same bounds as the research list."""
+        out, scanned = [], 0
+        try:
+            names = sorted((n for n in os.listdir(self.jobs_dir) if UI_ID.fullmatch(n)), reverse=True)
+        except OSError:
+            names = []
+        for n in names:
+            if scanned >= RESEARCH_SCAN_MAX or len(out) >= RESEARCH_LIST_MAX:
+                break
+            scanned += 1
+            got = self._read_pread(n, False)
+            if got is None:
+                continue
+            d = got[0]
+            q = d["inputs"].get("question")
+            first = scrub(q.strip().splitlines()[0])[:80] if isinstance(q, str) and q.strip() else n
+            out.append({"id": n, "state": d.get("state"), "title": first, "repo": self._text_field(d["inputs"].get("repo_name"), 80), "busy": self.spawner.busy(n)})
+        try:
+            repos = sorted(str(r) for r in ((self.cfg.get("project_research") or {}).get("repos") or {}))
+        except (Refusal, AttributeError, TypeError):
+            repos = []
+        return {"pread": out, "repos": repos}
 
     def research_list(self):
         out, scanned = [], 0

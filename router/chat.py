@@ -43,8 +43,8 @@ STATIC_TYPES = {"index.html": "text/html; charset=utf-8", "app.js": "text/javasc
                 "app.css": "text/css; charset=utf-8"}
 # The shipped files are pinned (like the viewer's sw.js): changing one means changing this line in the same change.
 STATIC_SHA256 = {
-    "index.html": "88d85c0cbcc292ef183fc162af5e11cae88e2943dd14b3d45c1a64e37a27511f",
-    "app.js": "75ec0f85a3c9620ef39bd24efab0ab3883af821055d25dfd9e96fa12f790736c",
+    "index.html": "364fc691b3f8a905b46ec428d74efddc4bc4c38270397dcf3fca6dd07a3337e1",
+    "app.js": "1317fbd5a4a6a1630e78ad23577bb3bc760d741939760357316c61ebefa03b8e",
     "app.css": "2e4a15c310f007fb4fcfae44f524ba124edd2889ca0d67925ea2a1329fbfa5f6",
 }
 
@@ -363,6 +363,8 @@ class Handler(BaseHTTPRequestHandler):
             except Refusal as e:
                 return self._refuse(e.status, e.why)
             return self._json(200, {"job": m.group(1), "sha": full, "sha12": (full or "")[:12], "text": text, "why": why})
+        if a is not None and path == "/api/pread":
+            return self._json(200, a.pread_list())
         m = re.fullmatch(r"/api/pread/([^/?#%]+)", path)
         if a is not None and m:
             got = a.project_research_thread(m.group(1))

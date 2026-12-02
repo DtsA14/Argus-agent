@@ -57,7 +57,7 @@ def test_the_repo_is_read_from_the_job_file_and_the_path_of_the_repo_is_never_li
 def test_the_bottom_bar_has_the_four_tabs_in_order_and_the_chips_only_the_chat_modes():
     tabs = re.findall(r'<button type="button" data-tab="(\w+)"[^>]*>([A-Za-z]+)<', HTML)
     assert tabs == [("chat", "Chat"), ("topics", "Topics"), ("jobs", "Jobs"), ("cost", "Cost")]                 # F53: Topics and Jobs are pages; the Queue and the old Decisions are in the "..." menu
-    assert re.findall(r'data-mode="(\w+)"', HTML) == ["manager", "prd", "research"]               # the "+" menu of the one box: the foreman first, then New issue; PRD and Research sit behind "More types" (hidden at first); no chips, no Status (tapping the Chat tab again is the overview)
+    assert re.findall(r'data-mode="(\w+)"', HTML) == ["manager", "prd", "research", "project"]               # the "+" menu of the one box: the foreman first, then New issue; PRD and Research sit behind "More types" (hidden at first); no chips, no Status (tapping the Chat tab again is the overview)
     assert 'id="tabs"' in HTML and 'aria-label="Main navigation"' in HTML
 
 
