@@ -57,3 +57,8 @@ def test_the_project_select_is_never_hidden_by_an_open_issue_and_never_refilled_
 
 def test_a_failed_read_after_the_user_left_draws_nothing():
     assert 'catch(function () { if (mode !== "project" || my !== preadSeq) { return; } clear(stream);' in BLOCK
+
+
+def test_a_late_answer_is_dropped_before_anything_is_drawn_and_the_question_is_capped_at_2000():
+    assert 'if (mode !== "project" || my !== preadSeq) { return; }\n      preadLive = ' in BLOCK
+    assert "if (q) { message.maxLength = 2000; }" in JS
