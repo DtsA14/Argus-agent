@@ -116,13 +116,22 @@ def excluded(path, exclude):
     return any(path == e or path.startswith(e + "/") for e in exclude)
 
 
-def write_tree(repo, commit, dest, exclude):
-    """Write the commit's files (minus exclude) below dest. Returns the sorted executable paths."""
+def write_tree(repo, commit, dest, exclude, only=None):
+    """Write the commit's files (minus exclude) below dest. Returns the sorted executable paths.
+    only: a set of exact paths (SPEC_PROJECT_RESEARCH Rev 1): write those and no others, so a caller that has already decided
+    what may be copied (codetask/snapshot_plan.py) copies exactly that; a name that is not in the tree is an IntakeError."""
     entries = tree_entries(repo, commit)
-    unused = [e for e in exclude if not any(excluded(p, [e]) for _, _, _, p in entries)]
-    if unused:
-        raise IntakeError(f"exclude matches nothing in {commit[:12]}: {unused}")
-    keep = [(m, k, s, p) for m, k, s, p in entries if not excluded(p, exclude)]
+    if only is not None:
+        have = {p for _, _, _, p in entries}
+        missing = sorted(set(only) - have)
+        if missing:
+            raise IntakeError(f"only names paths that are not in {commit[:12]}: {missing[:10]}")
+        keep = [(m, k, s, p) for m, k, s, p in entries if p in only]
+    else:
+        unused = [e for e in exclude if not any(excluded(p, [e]) for _, _, _, p in entries)]
+        if unused:
+            raise IntakeError(f"exclude matches nothing in {commit[:12]}: {unused}")
+        keep = [(m, k, s, p) for m, k, s, p in entries if not excluded(p, exclude)]
     odd = [p for m, k, s, p in keep if k != "blob" or m not in ("100644", "100755")]
     if odd:
         raise IntakeError(f"not regular files (symlink or submodule); exclude them or leave the repo: {odd[:10]}")

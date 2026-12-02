@@ -43,6 +43,11 @@ def register(secret):
             _ordered = tuple(sorted(_secrets, key=len, reverse=True))
 
 
+def registered():
+    """The registered key values, longest first (a read-only tuple): for a caller that must find a key in bytes it is about to show a model."""
+    return _ordered
+
+
 def scrub(text):
     """text with every registered key value replaced by MARK (longest first, so a key that contains another is hidden
     whole); anything that is not a string comes back unchanged."""
