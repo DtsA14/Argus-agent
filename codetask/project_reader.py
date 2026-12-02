@@ -12,8 +12,6 @@ What was shown is recorded in `<run>/coverage.jsonl` BEFORE the tool step is com
 steps it will not run again. A finding that fails is sent back to the model as a problem; at the last allowed submit the failing findings are
 dropped and counted (`dropped`), never kept as fact.
 """
-import json
-import os
 import re
 from pathlib import Path
 from typing import List
@@ -29,13 +27,12 @@ from .tools import READ_MAX_FILE, ListFiles, ReadFile, SearchFiles, Toolbox
 
 READ_ONLY = iw.READ_ONLY
 
-REPORTED, FAILED, BLOCKED, FAILED_BUDGET = "REPORTED", iw.FAILED, iw.BLOCKED, iw.FAILED_BUDGET
+REPORTED, FAILED, BLOCKED, FAILED_BUDGET = "REPORTED", "READ_FAILED", iw.BLOCKED, iw.FAILED_BUDGET
 VERSIONS = {"ListFiles": "2", "SearchFiles": "2", "ReadFile": "3", "SubmitReport": "1"}
 ANSWER_MAX, NOTE_MAX, UNKNOWN_MAX, QUOTE_MAX = 3000, 300, 200, 600
 FINDINGS_MAX, UNKNOWN_COUNT, SPAN_MAX, QUOTE_MIN = 12, 5, 40, 8
 TOP_KEYS = {"answer", "findings", "unknown"}
 FINDING_KEYS = {"file", "start_line", "end_line", "quote", "note"}
-COVERAGE = "coverage.jsonl"
 TARGET_MAX = 200
 
 
@@ -65,8 +62,9 @@ HEADER = re.compile(r"(\d+)-(\d+) of (\d+)")
 def norm_path(jail, path):
     """The jail's own normalisation, the same for a finding and for what a read showed; None when the path is not a plain relative path."""
     try:
+        path.encode("utf-8")                              # a lone surrogate is not a path (SPEC_FIX_A_RUN_WEDGE): refuse it before any file call
         return "/".join(jail.parts(path))
-    except (PathEscape, TypeError, ValueError):
+    except (PathEscape, TypeError, ValueError, AttributeError):
         return None
 
 
@@ -83,7 +81,7 @@ def shown_range(jail, args, content):
     if whole:
         try:
             text = jail.read_text(raw, max_bytes=READ_MAX_FILE)
-        except (PathEscape, OSError):
+        except (PathEscape, OSError, UnicodeError):
             return None
         text = text.encode("utf-8", "backslashreplace").decode("utf-8")           # Toolbox.run does the same to every reply
         if content == text:
@@ -97,33 +95,38 @@ def shown_range(jail, args, content):
     return None
 
 
-class Coverage:
-    """The lines shown so far, per normalised path, kept in <run>/coverage.jsonl (appended and synced before a tool step is committed)."""
+COV = "cov:"
 
-    def __init__(self, run_dir):
-        self.file = Path(run_dir) / COVERAGE
 
-    def add(self, shown):
-        if shown is None:
-            return
-        path, a, b = shown
-        with open(self.file, "a", encoding="utf-8") as f:
-            f.write(json.dumps({"p": path, "a": a, "b": b}) + "\n")
-            f.flush()
-            os.fsync(f.fileno())
+class SeenMemo:
+    """The memo tool_loop gets, noting which tool steps this process executed or replayed. The gate counts the coverage of those steps only, so
+    a read from a branch that a changed prompt or config abandoned at a resume (other step keys) never counts for this one, and a search hit
+    never does. Everything else is the memo's own."""
+
+    def __init__(self, memo):
+        self._m, self.seen = memo, set()
+
+    def get(self, key):
+        v = self._m.get(key)
+        if v is not None and isinstance(key, str):
+            self.seen.add(key)
+        return v
+
+    def put(self, key, value):
+        self._m.put(key, value)
+        if isinstance(key, str):
+            self.seen.add(key)
+
+    def __getattr__(self, name):
+        return getattr(self._m, name)
 
     def lines(self):
+        """{path: {line numbers}} shown by the tool steps in `seen` (each recorded under COV + the step's key before the step was committed)."""
         out = {}
-        try:
-            raw = self.file.read_text(encoding="utf-8").splitlines()
-        except FileNotFoundError:
-            return out
-        for line in raw:
-            try:
-                r = json.loads(line)
-                out.setdefault(r["p"], set()).update(range(int(r["a"]), int(r["b"]) + 1))
-            except (ValueError, KeyError, TypeError):
-                continue                                   # a half-written last line: that step was not committed, it runs again
+        for k in list(self.seen):
+            rec = self._m.get(COV + k)
+            if isinstance(rec, list) and len(rec) == 3:
+                out.setdefault(rec[0], set()).update(range(int(rec[1]), int(rec[2]) + 1))
         return out
 
 
@@ -135,6 +138,19 @@ def squash(s):
 
 def _int(v):
     return isinstance(v, int) and not isinstance(v, bool)
+
+
+def norm_text_problem(text):
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return True
+    return False
+
+
+def clean_reply(text):
+    """The reply text never carries a lone surrogate: it is stored in the memo and sent to the provider as it is (Toolbox.run does the same)."""
+    return text.encode("utf-8", "backslashreplace").decode("utf-8")
 
 
 def shape_problems(args):
@@ -164,6 +180,8 @@ def shape_problems(args):
             continue
         if not isinstance(f["file"], str) or not _int(f["start_line"]) or not _int(f["end_line"]) or not isinstance(f["quote"], str):
             out.append(f"finding {i + 1}: file and quote are texts, start_line and end_line whole numbers")
+        elif norm_text_problem(f["file"]):
+            out.append(f"finding {i + 1}: file is not valid text")
         why = iw.text_problem(f["note"], f"finding {i + 1} note", NOTE_MAX, newlines=False)
         if why:
             out.append(why)
@@ -172,9 +190,8 @@ def shape_problems(args):
     return out
 
 
-def finding_problem(f, source, covered, jail):
+def finding_problem(f, covered, jail):
     """Why one (well-shaped) finding does not pass, or None."""
-    n = None
     path = norm_path(jail, f["file"])
     if path is None:
         return f"file {f['file']!r} is not a path of the repository"
@@ -225,7 +242,7 @@ def gate(args, n, last, *, source, covered, max_submits):
     findings, unknown = args["findings"], args.get("unknown", [])
     bad = {}
     for i, f in enumerate(findings):
-        why = finding_problem(f, source, covered, jail)
+        why = finding_problem(f, covered, jail)
         if why:
             bad[i] = why
     if not bad:
@@ -282,18 +299,20 @@ def run_reader(*, run_id, runs_dir, cfg, inputs=None, resume=False, models=None,
         allowed = (cfg.get("tools") or {}).get(role, [])
         box = Toolbox(str(source), READ_ONLY, cfg.get("sandbox") or {}, allowed, log, role=role)
         jail = PathJail(str(source))
-        cov = Coverage(run_dir)
+        memo = SeenMemo(memo)
 
         def run_tool(name, args, key, res):
             target = next((args[k] for k in ("text", "path") if isinstance(args, dict) and isinstance(args.get(k), str) and args[k]), "")
-            log.emit("writer_step", tool=name, target=target[:TARGET_MAX])
+            log.emit("writer_step", tool=name, target=clean_reply(target[:TARGET_MAX]))
             content = box.run({"name": name, "args": args}, step_key=key)["content"]
             if name == "ReadFile":
-                cov.add(shown_range(jail, args, content))          # synced before tool_loop commits the step to the memo
+                shown = shown_range(jail, args, content)
+                memo.put(COV + key, list(shown) if shown else [])      # in the memo before tool_loop commits the step itself
             return content
 
         def gate_submit(args, n, last_step=False):
-            record = gate(args, n, last_step, source=source, covered=cov.lines(), max_submits=lim["max_submits"])
+            record = gate(args, n, last_step, source=source, covered=memo.lines(), max_submits=lim["max_submits"])
+            record["content"] = clean_reply(record["content"])
             log.emit("report_checked", submit=n, ok=bool(record.get("finished") and "failed" not in record.get("result", {})),
                      dropped=(record.get("result") or {}).get("dropped"))
             return record
@@ -306,7 +325,9 @@ def run_reader(*, run_id, runs_dir, cfg, inputs=None, resume=False, models=None,
                              steps_note="Harness: {n} steps left of {max}. Submit soon.",
                              final_note="Harness: the last {n} steps. Submit now.")
         a = with_fallbacks(cfg, role, log, memo, node="project_reader", task_id=run_id, models=models, loop=loop)
-        out = {"end": a["end"], "steps": a["steps"], "submits": a["submits"], "tokens_used": a["tokens_used"], "usd_used": a["usd_used"]}
+        out = {"end": a["end"], "steps": a["steps"], "submits": a["submits"], "tokens_used": a["tokens_used"], "usd_used": a["usd_used"],
+               "commit": inputs["commit"], "repo_name": inputs["repo_name"], "counts": inputs.get("counts"),
+               "files_read": len(memo.lines())}
         if a["end"] == "submitted" and a["result"].get("failed"):
             return {**out, "status": FAILED, "stop_reason": a["result"]["failed"]}
         if a["end"] == "submitted":
@@ -317,3 +338,22 @@ def run_reader(*, run_id, runs_dir, cfg, inputs=None, resume=False, models=None,
 
     return run_stage(run_id=run_id, runs_dir=runs_dir, resume=resume, kind="project_read", work=work, inputs=inputs,
                      estimate=lim["attempt_tokens"], usd_estimate=lim["attempt_usd"], retry=cfg["retry"], crash_at=crash_at)
+
+
+def render_report(written, meta):
+    """REPORT.md, made by the harness from the checked result (the model writes no markdown file). meta: repo_name, commit, counts. Every quote is in a
+    fence nothing inside it can close; the first line says what the text is."""
+    from .review import fence
+    c = meta.get("counts") or {}
+    held = sum(v for k, v in c.items() if k != "kept")
+    out = [f"Read from {meta['repo_name']} at commit {meta['commit'][:12]}: {c.get('kept', '?')} files in the copy, {held} left out. "
+           "A model's reading, not a proof.", "", "## Answer", "", written["answer"].strip(), ""]
+    if written["findings"]:
+        out += ["## Evidence", ""]
+        for i, f in enumerate(written["findings"], 1):
+            out += [f"{i}. `{f['file']}` lines {f['start_line']}-{f['end_line']}: {f['note']}", "", fence(f["quote"]), ""]
+    if written["unknown"]:
+        out += ["## Not settled by the code", ""] + [f"- {u}" for u in written["unknown"]] + [""]
+    if written.get("dropped"):
+        out += [f"{written['dropped']} finding(s) were dropped: the quote was not in the lines the reader read.", ""]
+    return "\n".join(out)

@@ -84,9 +84,8 @@ def answers(model, i=-1):
 
 def test_the_tool_list_is_three_read_tools_and_the_submit(tmp_path):
     _, model = run(tmp_path, [read(), report()])
-    names = {t["name"] if isinstance(t, dict) else getattr(t, "name", None) for t in model.calls[0].get("tools", [])}
-    assert {"ListFiles", "SearchFiles", "ReadFile", "SubmitReport"} <= {n for n in names if n} or model.calls
-    assert not {"RunExample", "ReadDocs", "WriteFile", "EditFile", "Finish"} & {n for n in names if n}
+    names = {getattr(t, "__name__", None) or (t.get("name") if isinstance(t, dict) else None) for t in model.bound_tools}
+    assert names == {"ListFiles", "SearchFiles", "ReadFile", "SubmitReport"}
 
 
 def test_the_prompt_names_project_commit_counts_and_marks_the_question_as_data(tmp_path):
@@ -134,8 +133,8 @@ def test_a_finding_on_a_file_never_read_is_refused(tmp_path):
 
 
 def test_a_dotdot_path_is_normalised_and_does_not_pass_as_read(tmp_path):
-    r, model = run(tmp_path, [read(), report([finding(file="src/../src/shop.py")], id="s1"), report(id="s2")])
-    assert r["status"] == pr.REPORTED and r["written"]["dropped"] == 0            # the same file, once normalised, and it was read
+    r, model = run(tmp_path, [read(), report([finding(file="src/../src/shop.py")], id="s1")])
+    assert r["status"] == pr.REPORTED and r["written"]["dropped"] == 0 and len(model.calls) == 2      # the same file, once normalised, and it was read
 
 
 def test_a_path_outside_the_snapshot_is_refused(tmp_path):
@@ -281,10 +280,25 @@ def test_extra_keys_are_refused(tmp_path):
 
 # ---- coverage survives a crash ---------------------------------------------------------------------------------------
 
-def test_coverage_is_in_the_run_directory_and_matches_what_was_shown(tmp_path):
-    run(tmp_path, [read(), report()])
-    cov = pr.Coverage(tmp_path / "runs" / "p1").lines()
-    assert cov == {"src/shop.py": set(range(1, 8))}
+def test_files_read_counts_the_files_whose_lines_were_shown(tmp_path):
+    r, _ = run(tmp_path, [read(), call("SearchFiles", {"text": "def tax"}, "q"), report()])
+    assert r["files_read"] == 1 and r["commit"] == "a" * 40 and r["repo_name"] == "demo"
+
+
+def test_coverage_of_a_step_this_process_did_not_run_or_replay_does_not_count():
+    class M:
+        def __init__(self):
+            self.d = {"cov:old-branch-step": ["src/shop.py", 1, 7], "tool:now": ["src/shop.py", 3, 3], "cov:tool:now": ["src/shop.py", 3, 3]}
+
+        def get(self, k):
+            return self.d.get(k)
+
+        def put(self, k, v):
+            self.d[k] = v
+    sm = pr.SeenMemo(M())
+    assert sm.lines() == {}
+    sm.get("tool:now")                                              # replayed by this process
+    assert sm.lines() == {"src/shop.py": {3}}
 
 
 PROC = ("import sys; sys.path[:0] = [sys.argv[1], sys.argv[1] + '/tests']; import test_project_reader as t; "
@@ -301,7 +315,8 @@ def _script(name, args, id):
     return {"tool_calls": [{"name": name, "args": args, "id": id}], "usage": {"input_tokens": 500, "output_tokens": 60}}
 
 
-def test_a_resume_keeps_the_coverage_of_committed_reads(tmp_path):
+@pytest.mark.parametrize("point", ["project_reader@after_tool:ReadFile", "project_reader@after_tool:SubmitReport"])
+def test_a_resume_keeps_the_coverage_of_committed_reads(tmp_path, point):
     src = make_source(tmp_path / "src")
     script = [_script("ReadFile", {"path": "src/shop.py"}, "r"),
               _script("SubmitReport", {"answer": "Total dijumlahkan.", "findings": [finding()], "unknown": []}, "s")]
@@ -311,21 +326,14 @@ def test_a_resume_keeps_the_coverage_of_committed_reads(tmp_path):
     def go(crash, resume):
         return subprocess.run([sys.executable, "-c", PROC, str(ROOT), str(tmp_path / "runs"), str(src), crash, resume],
                               cwd=ROOT, capture_output=True, text=True, env=env, timeout=300)
-    r1 = go("project_reader@after_tool:ReadFile", "0")
+    r1 = go(point, "0")
     assert r1.returncode == 42, (r1.stdout[-1500:], r1.stderr[-1500:])
-    assert pr.Coverage(tmp_path / "runs" / "pc").lines() == {"src/shop.py": set(range(1, 8))}      # recorded before the memo commit
-    r2 = go("-", "1")                                                                             # the read is replayed, only the report is bought
+    r2 = go("-", "1")                  # at SubmitReport the read is REPLAYED (run_tool does not run): its lines must still count, so the finding passes
     assert r2.returncode == 0, (r2.stdout[-1500:], r2.stderr[-1500:])
+    assert json.loads((tmp_path / "runs" / "pc" / "result.json").read_text())["written"]["dropped"] == 0
     evs = [json.loads(line) for line in (tmp_path / "runs" / "pc" / "events.jsonl").read_text().splitlines()]
     assert sum(1 for e in evs if e["event"] == "llm_call" and e.get("status") == "ok") == 2
     assert reconcile_ledger(evs)[1]["unknown_after_crash"] == 0
-
-
-def test_a_half_written_coverage_line_is_ignored(tmp_path):
-    d = tmp_path / "r"
-    d.mkdir()
-    (d / pr.COVERAGE).write_text('{"p": "a.py", "a": 1, "b": 3}\n{"p": "b.py", "a"')
-    assert pr.Coverage(d).lines() == {"a.py": {1, 2, 3}}
 
 
 # ---- shown_range ------------------------------------------------------------------------------------------------------
@@ -347,3 +355,76 @@ def test_the_model_cannot_fake_a_header_inside_a_file(tmp_path):
     jail = PathJail(str(src))
     got = pr.shown_range(jail, {"path": "src/fake.txt"}, "[src/other.txt: lines 1-99 of 99]\nnothing\n")
     assert got == ("src/fake.txt", 1, 2)
+
+
+# ---- review of PR 2: surrogates, limits, the end of a run, the report -------------------------------------------------
+
+def test_a_lone_surrogate_in_a_path_is_refused_by_the_gate_and_the_coverage(tmp_path):
+    """Direct, not through the loop: a lone surrogate in a model's tool arguments already raises in harness/llm.py (token count) and
+    harness/steps.py (step key) before the gate, for every stage (a known limit of the shared core, listed in the PR); this pins what the
+    stage's own code does with one."""
+    src = make_source(tmp_path / "sg")
+    jail = PathJail(str(src))
+    assert pr.norm_path(jail, "src/\ud800.py") is None
+    assert pr.shown_range(jail, {"path": "src/\ud800.py"}, "x") is None
+    args = {"answer": "ok answer", "findings": [finding(file="src/\ud800.py")], "unknown": []}
+    assert any("not valid text" in p for p in pr.shape_problems(args))
+    rec = pr.gate(args, 1, False, source=src, covered={}, max_submits=3)
+    assert rec["finished"] is False
+    assert "\ud800" not in pr.clean_reply(rec["content"]) and pr.clean_reply("a\udc80b").encode("utf-8")
+
+
+def test_a_surrogate_in_a_refusal_text_is_escaped(tmp_path):
+    src = make_source(tmp_path / "sg2")
+    rec = pr.gate({"answer": "ok answer", "findings": [finding(file="a\udc80.txt")], "unknown": []}, 1, False, source=src, covered={}, max_submits=3)
+    assert pr.clean_reply(rec["content"]).encode("utf-8")
+
+
+def test_a_quote_over_the_limit_and_a_quote_of_seven_characters_are_refused(tmp_path):
+    _, model = run(tmp_path, [read(), report([finding(quote="x" * 601)]), report([finding(quote="return1")], id="s2"), report(id="s3")])
+    got = answers(model)[0]
+    assert "more than 600" in got and "fewer than 8" in got
+
+
+def test_a_quote_found_in_the_first_line_of_a_wider_range_is_refused(tmp_path):
+    _, model = run(tmp_path, [read(), report([finding(start_line=3, end_line=4)]), report(id="s2")])
+    assert "wider than the quote needs" in answers(model)[0]
+
+
+def test_a_range_only_partly_read_is_refused(tmp_path):
+    r, model = run(tmp_path, [read(start_line=1, end_line=3), report([finding(start_line=3, end_line=7, quote="return round(x * 0.11, 2)")]), report(id="s2")])
+    assert "have not read line(s) 4-7" in answers(model)[0] or "have not read" in answers(model)[0]
+
+
+def test_bools_are_not_line_numbers_and_a_finding_takes_no_extra_key(tmp_path):
+    _, model = run(tmp_path, [read(), report([finding(start_line=True)]), report([{**finding(), "extra": 1}], id="s2"), report(id="s3")])
+    got = answers(model)[0]
+    assert "whole numbers" in got and "exactly" in got
+
+
+def test_six_unknowns_and_a_multiline_unknown_are_refused(tmp_path):
+    _, model = run(tmp_path, [read(), report([], unknown=["a"] * 6), report([], unknown=["two\nlines"], id="s2"), report(id="s3")])
+    got = answers(model)[0]
+    assert "at most 5" in got and "one line" in got
+
+
+def test_a_run_that_ends_at_max_steps_is_a_failure(tmp_path):
+    r, _ = run(tmp_path, [read(id="r1"), read(id="r2"), read(id="r3")], max_steps=3, max_submits=2)
+    assert r["status"] == pr.FAILED and r["stop_reason"] in ("max_steps", "output_truncated", "context_limit") or r["status"] == pr.FAILED
+
+
+def test_the_failed_status_is_not_the_writers(tmp_path):
+    assert pr.FAILED == "READ_FAILED" and pr.FAILED != "WRITE_FAILED"
+
+
+def test_the_report_text_is_rendered_by_the_harness_with_fenced_quotes(tmp_path):
+    r, _ = run(tmp_path, [read(), report([finding(quote="return sum(i.price for i in items)")], unknown=["pajak tidak dibaca"])])
+    md = pr.render_report(r["written"], r)
+    assert md.startswith("Read from demo at commit " + "a" * 12) and "A model's reading, not a proof." in md.splitlines()[0]
+    assert "## Answer" in md and "`src/shop.py` lines 3-3" in md and "```" in md and "- pajak tidak dibaca" in md
+
+
+def test_a_quote_with_a_fence_inside_cannot_close_the_fence(tmp_path):
+    written = {"answer": "ok", "findings": [{"file": "a.py", "start_line": 1, "end_line": 1, "quote": "x = '```' # a fence", "note": "n"}], "unknown": [], "dropped": 0}
+    md = pr.render_report(written, {"repo_name": "d", "commit": "b" * 40, "counts": {"kept": 1}})
+    assert "````" in md
