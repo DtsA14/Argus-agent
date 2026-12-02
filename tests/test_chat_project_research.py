@@ -450,3 +450,93 @@ def test_the_cli_accepts_the_rules_of_the_card(tmp_path):
     from codetask import snapshot_plan as sp
     code, out, err, jobs = _cli(tmp_path, ["--rules-sha", sp.RULES_SHA])
     assert code == 0, (out, err)
+
+
+# ---- the survivors of the first mutant run ---------------------------------------------------------------------------------
+
+def test_a_job_made_within_two_days_but_logged_more_than_24_hours_ago_is_not_counted(svc):
+    d = make_job(svc.jobs, job_id="j20261115_220000_ab12", report=False)
+    data = json.loads((d / "job.json").read_text())
+    data["log"][0]["at"] = t.iso(t.NOW - 30 * 3600)
+    (d / "job.json").write_text(json.dumps(data))
+    assert svc.actions.exposure() == 0.0
+
+
+def test_the_configured_cap_has_its_own_default_for_the_scan(svc):
+    svc.actions.cfg["project_research"].pop("max_usd")
+    make_job(svc.jobs, max_usd=0.10, report=False)
+    svc.actions.pending.clear()
+    assert svc.actions.exposure() == pytest.approx(0.30)
+
+
+def test_a_question_with_a_key_assignment_is_refused_by_the_scrub_even_when_the_patterns_miss_it(svc):
+    for q in ('Apa arti api_key = "abc" di toko ini?', 'Kenapa password: "rahasia" muncul di toko ini?'):
+        s, d = prep(svc, message=q)
+        assert s == 400 and "token" not in (d or {}), q
+
+
+def test_a_free_or_unpriced_model_gets_no_card(tmp_path):
+    repo = tpr.make_repo(tmp_path)
+    c = config(repo)
+    free = next(m for m, v in c["gateway_models"].items() if v.get("free"))
+    for n, model in enumerate((free, "fake:unpriced-model")):
+        d = tmp_path / f"svc{n}"
+        d.mkdir()
+        c2 = copy.deepcopy(c)
+        c2["roles"]["project_reader"]["model"] = model
+        s = t.Service(d, cfg=c2)
+        try:
+            st, out = s.prepare(action="project_research_new", repo="demo", message=Q)
+            assert st == 409 and "token" not in out, model
+        finally:
+            s.stop()
+
+
+def test_the_card_cap_is_the_job_cap_and_the_turn_cap_its_own(tmp_path):
+    repo = tpr.make_repo(tmp_path)
+    c = config(repo)
+    c["project_research"]["turn"]["cap_usd"] = 0.20
+    (tmp_path / "svc").mkdir(exist_ok=True)
+    s = t.Service(tmp_path / "svc", cfg=c)
+    try:
+        card = s.prepare(action="project_research_new", repo="demo", message=Q)[1]["card"]
+        assert card["job_cap_usd"] == 0.30 and card["turn_cap_usd"] == 0.20
+    finally:
+        s.stop()
+
+
+def test_the_reader_shows_at_most_twelve_findings_and_plain_ints(svc):
+    fs = [{"file": f"f{i}.py", "start_line": i + 1, "end_line": i + 1, "quote": f"line number {i} of text", "note": "n"} for i in range(15)]
+    fs[0]["start_line"] = True
+    fs[1]["end_line"] = -5
+    make_job(svc.jobs, findings=fs)
+    got = svc.request("GET", f"/api/pread/{PID}")[1]["report"]["findings"]
+    assert len(got) == 12 and got[0]["start_line"] is None and got[1]["end_line"] is None and got[2]["start_line"] == 3
+
+
+def test_a_report_is_read_only_for_a_finished_job(svc):
+    make_job(svc.jobs, state="READING")
+    d = svc.jobs / PID
+    (d / "report.json").write_text(json.dumps({"answer": "x", "findings": [], "unknown": []}))
+    assert svc.request("GET", f"/api/pread/{PID}")[1]["report"] is None
+
+
+def test_a_report_over_the_size_limit_is_withheld_not_read(svc):
+    d = make_job(svc.jobs, report=False)
+    (d / "report.json").write_text(json.dumps({"answer": "x" * (ca.REPORT_MAX + 10), "findings": [], "unknown": []}))
+    out = svc.request("GET", f"/api/pread/{PID}")[1]
+    assert "withheld" in out["report"]
+
+
+def test_the_job_refuses_a_via_that_is_not_known_and_an_id_that_is_not_a_job_id(tmp_path):
+    from router import project_research as ppr
+    from router import job as rj
+    from models.fake import StrictScriptedChatModel
+    repo = tpr.make_repo(tmp_path)
+    c = tpr.cfg(repo)
+    deps = rj.Deps(confirm=lambda t: True, get_key=lambda: "u", isatty=lambda: True, models={"project_reader": StrictScriptedChatModel(script=[])})
+    with pytest.raises(rj.Refused, match="via"):
+        ppr.new(repo="demo", question=Q, cfg=c, deps=deps, jobs_dir=tmp_path / "jobs", via="web")
+    with pytest.raises(rj.Refused, match="not a job id"):
+        ppr.new(repo="demo", question=Q, cfg=c, deps=deps, jobs_dir=tmp_path / "jobs", job_id="x y")
+    assert not (tmp_path / "jobs").exists() or not list((tmp_path / "jobs").iterdir())
