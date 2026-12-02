@@ -134,9 +134,17 @@ def _provider(cfg, model):
     return name
 
 
-def new(*, repo, question, cfg, deps, jobs_dir=rj.JOBS, commit=None):
-    """A new job, the confirmation, then the reader's run. Returns the job."""
+def new(*, repo, question, cfg, deps, jobs_dir=rj.JOBS, commit=None, job_id=None, via=None):
+    """A new job, the confirmation, then the reader's run. Returns the job. via: where it was started (`ui`: the chat's daily cap counts a job created
+    via "ui", so an id given with it is the exact shape of a harness id, as for the other kinds)."""
     s = _settings(cfg)
+    if via is not None and via not in rj.VIA:
+        raise rj.Refused(f"via {via!r} is not one of {', '.join(rj.VIA)}; nothing was started")
+    if via is not None and job_id is not None:
+        from . import research as rr
+        why = rr.ui_job_id_problem(job_id, deps.clock())
+        if why:
+            raise rj.Refused(f"{why}; nothing was started")
     path, ref = repo_of(cfg, repo)
     why = question_problem(cfg, question)
     if why:
@@ -160,7 +168,9 @@ def new(*, repo, question, cfg, deps, jobs_dir=rj.JOBS, commit=None):
         plan = sp.plan_snapshot(path, sha)
     except (intake.IntakeError, OSError) as e:
         raise rj.Refused(f"project {repo}: {e}; nothing was started") from e
-    job_id = rj.new_job_id()
+    job_id = job_id or rj.new_job_id()
+    if not rj.JOB_ID.fullmatch(job_id):                       # fullmatch: JOB_ID's `$` accepts a trailing newline
+        raise rj.Refused(f"{job_id!r} is not a job id; nothing was started")
     job = rj.Job(Path(jobs_dir) / job_id)
     if job.file.exists():
         raise rj.Refused(f"job {job_id} already exists")
@@ -170,7 +180,7 @@ def new(*, repo, question, cfg, deps, jobs_dir=rj.JOBS, commit=None):
         job.data = {"job": job_id, "kind": "project_research", "state": NEW, "created_at": deps.clock(), "max_usd": cap,
                     "inputs": {"repo": path, "repo_name": repo, "ref": ref, "branch": branch_of(path, ref), "commit": sha, "question": question.strip()},
                     "snapshot": plan.public(), "stages": {}, "log": []}
-        job.note(deps, "created", by=os.environ.get("USER"))
+        job.note(deps, "created", by=os.environ.get("USER"), **({"via": via} if via else {}))
         try:
             with rj.live(deps, rj.stage_config(cfg, float(s["turn"]["cap_usd"])), [s["role"]], _screen(job, cfg, "a new question"), job=job):
                 _run(job, cfg, deps, fresh=True)

@@ -363,6 +363,10 @@ class Handler(BaseHTTPRequestHandler):
             except Refusal as e:
                 return self._refuse(e.status, e.why)
             return self._json(200, {"job": m.group(1), "sha": full, "sha12": (full or "")[:12], "text": text, "why": why})
+        m = re.fullmatch(r"/api/pread/([^/?#%]+)", path)
+        if a is not None and m:
+            got = a.project_research_thread(m.group(1))
+            return self._json(200, got) if got is not None else self._refuse(404, "not found")
         if a is not None and path == "/api/research":
             return self._json(200, a.research_list())
         m = re.fullmatch(r"/api/research/([^/?#%]+)", path)
@@ -497,6 +501,8 @@ class Handler(BaseHTTPRequestHandler):
             r = card.get("readers") if isinstance(card.get("readers"), dict) else {}
             if action == "draft_approve" and r.get("auto") is True:       # F59: the readers' money is in usd above; this says why
                 rec.update(readers_auto=True, readers_cap_usd=r.get("cap_usd"))
+        if action == "project_research_new":                              # SPEC_PROJECT_RESEARCH_PR3 Rev 1: the audit net of the daily cap reads usd; the project and the commit say what was asked
+            rec.update(repo=card["repo"], commit=card["commit"][:12], usd=a.exposure_of(card))
         if action == "job_approve":                                       # SPEC_CHAT_JOB_APPROVE rev 1: the audit net of the daily cap reads usd (non-zero only for a start the cap does not book)
             rec.update(usd=a.exposure_of(card))
             r = card.get("readers") if isinstance(card.get("readers"), dict) else {}
