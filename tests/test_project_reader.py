@@ -428,3 +428,13 @@ def test_a_quote_with_a_fence_inside_cannot_close_the_fence(tmp_path):
     written = {"answer": "ok", "findings": [{"file": "a.py", "start_line": 1, "end_line": 1, "quote": "x = '```' # a fence", "note": "n"}], "unknown": [], "dropped": 0}
     md = pr.render_report(written, {"repo_name": "d", "commit": "b" * 40, "counts": {"kept": 1}})
     assert "````" in md
+
+
+def test_every_line_of_the_range_must_be_read_not_only_the_two_ends(tmp_path):
+    src = make_source(tmp_path / "mid")
+    (src / "src" / "three.txt").write_text("first marker alpha\nmiddle unread beta\nlast marker gamma\n")
+    wide = finding(file="src/three.txt", start_line=1, end_line=3, quote="first marker alpha middle unread beta last marker gamma")
+    r, model = run(tmp_path, [read("src/three.txt", start_line=1, end_line=1), read("src/three.txt", id="r2", start_line=3, end_line=3),
+                              report([wide], id="s1"), read("src/three.txt", id="r3", start_line=2, end_line=2), report([wide], id="s2")], source=src)
+    assert "have not read line(s) 2" in answers(model)[0]
+    assert r["status"] == pr.REPORTED and r["written"]["dropped"] == 0            # once line 2 is read too, the same finding passes
