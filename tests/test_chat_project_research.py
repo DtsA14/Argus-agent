@@ -540,3 +540,29 @@ def test_the_job_refuses_a_via_that_is_not_known_and_an_id_that_is_not_a_job_id(
     with pytest.raises(rj.Refused, match="not a job id"):
         ppr.new(repo="demo", question=Q, cfg=c, deps=deps, jobs_dir=tmp_path / "jobs", job_id="x y")
     assert not (tmp_path / "jobs").exists() or not list((tmp_path / "jobs").iterdir())
+
+
+# ---- the list route (PR 4b) -----------------------------------------------------------------------------------------------
+
+def test_the_list_shows_project_jobs_only_newest_first_without_report_text_and_names_the_projects(svc):
+    make_job(svc.jobs, job_id="j20261115_222010_ab12")
+    make_job(svc.jobs, job_id="j20261115_222011_ab12", state="READING", report=False)
+    make_job(svc.jobs, job_id="j20261115_222012_ab12", kind="research")
+    s, d = svc.request("GET", "/api/pread")
+    assert s == 200 and [r["id"] for r in d["pread"]] == ["j20261115_222011_ab12", "j20261115_222010_ab12"]
+    assert d["pread"][0]["state"] == "READING" and d["pread"][0]["repo"] == "demo" and d["pread"][1]["title"] == Q
+    assert d["repos"] == ["demo"]
+    assert set(d["pread"][0]) == {"id", "state", "title", "repo", "busy"}
+
+
+def test_the_list_scrubs_the_title_and_is_bounded_and_get_only(svc):
+    for i in range(ca.RESEARCH_LIST_MAX + 5):
+        make_job(svc.jobs, job_id=f"j20261115_2230{i:02d}_ab12", report=False)
+    d = svc.request("GET", "/api/pread")[1]
+    assert len(d["pread"]) == ca.RESEARCH_LIST_MAX
+    assert svc.request("POST", "/api/pread", {"x": 1})[0] in (404, 405)
+    assert svc.request("GET", "/api/pread", host="evil.test:8712")[0] == 421
+
+
+def test_the_list_of_an_empty_or_unreadable_directory_is_empty_not_a_500(svc):
+    assert svc.request("GET", "/api/pread")[1] == {"pread": [], "repos": ["demo"]}

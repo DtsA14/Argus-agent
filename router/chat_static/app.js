@@ -306,7 +306,7 @@
     ["turn", "Turn"], ["turn_cap_usd", "Turn limit"], ["job_cap_usd", "Job limit"], ["reason", "Reason"],
     ["profile", "Profile"], ["model", "Model"], ["stage_models", "Model"], ["stage_caps", "Stage limits"], ["web", "Web"], ["data_sent", "Data sent"],
     ["free_models", "Free models"], ["runs_code", "Example code"], ["kind", "Kind"], ["job_title", "Title"], ["sha12", "Draft"], ["spent_usd", "Cost"], ["cap_usd", "Limit"], ["queue_usd", "Queue money"], ["queue", "Queue"], ["item", "Issue no."], ["drafter_cap_usd", "Drafter limit"], ["agent_cap_usd", "Agent limit"], ["attempt_usd", "One agent attempt"], ["money", "Money note"], ["ttl_hours", "Session lasts (hours)"], ["max_turns", "Turns at most"], ["turn_note", "One turn"], ["confirms", "This confirmation covers"], ["source_note", "Where the text comes from"], ["topic_title", "Topic"], ["continues", "Continues session"], ["carried_note", "What is carried over"],
-    ["billed_usd", "Already spent on readings"], ["remaining_usd", "Left for readings"], ["left_usd", "Job money left"], ["readers", "Readers"], ["patch_read_kind", "Readings said"], ["branch", "Branch now"], ["head", "HEAD now"], ["target_branch", "The commit goes to branch"]];
+    ["billed_usd", "Already spent on readings"], ["remaining_usd", "Left for readings"], ["left_usd", "Job money left"], ["readers", "Readers"], ["patch_read_kind", "Readings said"], ["ref", "Ref"], ["branch", "Branch now"], ["head", "HEAD now"], ["target_branch", "The commit goes to branch"]];
   var USD_KEYS = { turn_cap_usd: 1, job_cap_usd: 1, spent_usd: 1, cap_usd: 1, queue_usd: 1, drafter_cap_usd: 1, agent_cap_usd: 1, attempt_usd: 1, billed_usd: 1, remaining_usd: 1, left_usd: 1 };
   function fact(parent, label, value) {
     var p = el("p", "fact");
@@ -335,8 +335,9 @@
                 queue_step: "Start the next issue of the queue: the drafter writes the tests and a plan. Nothing is changed in the repository yet.",
                 draft_approve: "Let the agent write the code from this draft of the queue. It only prepares a patch; nothing is installed.", patch_read_run: "Have two models read the patch. They only read.",
                 code_apply: "Install the patch into the repository as one commit on this machine. Nothing is pushed.",
-                plan_accept: "Three things in a row: accept this plan, release the queue's money, start the drafter of issue 1. You still decide on every draft and every install yourself." };
-  var CAP_KEY = { issue_new: "turn_cap_usd", issue_start: "job_cap_usd", job_approve: "agent_cap_usd", patch_read_run: "remaining_usd" };
+                plan_accept: "Three things in a row: accept this plan, release the queue's money, start the drafter of issue 1. You still decide on every draft and every install yourself.",
+                project_research_new: "A model reads a read-only copy of the project and answers your question with quotes from the files. It changes nothing and writes no code." };
+  var CAP_KEY = { issue_new: "turn_cap_usd", issue_start: "job_cap_usd", job_approve: "agent_cap_usd", patch_read_run: "remaining_usd", project_research_new: "job_cap_usd" };
   function renderCard(prep, done) {
     var card = prep.card;
     var applies = card.action === "prd_reply" || card.action === "patch_read_run" || card.action === "code_apply";      // SPEC_CHAT_APPLY_REPLY: the plan page's reply and the install card's two buttons
@@ -353,8 +354,12 @@
     LABELS.forEach(function (kv) {
       var v = card[kv[0]];
       if (v === undefined || v === null || v === "") { return; }
+      if (kv[0] === "sha12" && card.action === "project_research_new") { return; }
       fact(tech, kv[1], USD_KEYS[kv[0]] ? usd(v) : v);
     });
+    if (card.counts && typeof card.counts === "object") { fact(tech, "The copy", Object.keys(card.counts).map(function (k) { return k + " " + String(card.counts[k]); }).join(", ")); }
+    if (card.withheld && card.withheld.length) { fact(tech, "Left out by name or content (first ones)", card.withheld.join(", ")); }
+    if (card.snapshot_sha256) { fact(tech, "Copy digest", String(card.snapshot_sha256).slice(0, 12)); }
     if (card.source) { fact(tech, "Started from", "the foreman's proposal" + (card.source.edited ? ", edited by you" : ", as written")); }
     if (card.issue_title) { fact(tech, "Issue title", card.issue_title); }
     if (card.folder_sha) { fact(tech, "Folder sha", String(card.folder_sha).slice(0, 12)); }
@@ -421,7 +426,7 @@
         c.appendChild(el("h2", null, "Started"));
         if (r.job) { fact(c, "Job", r.job); }
         if (card.action === "plan_accept") { acceptResult(c, r); }
-        c.appendChild(el("p", "note", card.action === "plan_accept" ? "You decide on each draft yourself, and on each install." : card.action === "manager_new" ? "The session is being made; it appears in the Foreman view in a few seconds. Its turns are not confirmed again." : card.action === "queue_go" ? "Queue money is released up to the limit on the card. Nothing runs yet; start the first issue from the queue card in the Queue tab." : card.action === "prd_reply" ? "The writer is writing the plan again (one turn). It appears on the plan card; an approval of the old plan no longer counts." : card.action === "patch_read_run" ? "The two readers are running (a few minutes). Their notes appear on the install card." : card.action === "code_apply" ? "The command is running. It makes one commit in the repository on this machine: nothing is pushed or deployed. The job state shows on the install card." : card.action === "job_approve" ? "The code agent is running (5 to 17 minutes). Nothing is applied. When it finishes, the job shows in Decisions with an Open install card button." : card.draft_sha ? "The code agent is running (5 to 17 minutes). The result appears on the queue card; the install card then offers the readers and the install." : (card.queue && card.item) ? "The drafter is writing tests and the contract (a few minutes). The draft appears on the queue card; you still confirm it yourself." : card.action === "prd_new" ? "The PRD is being written (one turn). The result appears in the Queue tab. A refusal before the job is made (queue waiting, repo changed) shows only in the terminal. Running the queue is still done from the terminal." : card.action === "research_new" ? "The result is in the research list." : (card.action.indexOf("job_") === 0 ? "Decision recorded; the job state is in the Decisions tab." : "The result is in the issue list.")));
+        c.appendChild(el("p", "note", card.action === "plan_accept" ? "You decide on each draft yourself, and on each install." : card.action === "manager_new" ? "The session is being made; it appears in the Foreman view in a few seconds. Its turns are not confirmed again." : card.action === "queue_go" ? "Queue money is released up to the limit on the card. Nothing runs yet; start the first issue from the queue card in the Queue tab." : card.action === "prd_reply" ? "The writer is writing the plan again (one turn). It appears on the plan card; an approval of the old plan no longer counts." : card.action === "patch_read_run" ? "The two readers are running (a few minutes). Their notes appear on the install card." : card.action === "code_apply" ? "The command is running. It makes one commit in the repository on this machine: nothing is pushed or deployed. The job state shows on the install card." : card.action === "job_approve" ? "The code agent is running (5 to 17 minutes). Nothing is applied. When it finishes, the job shows in Decisions with an Open install card button." : card.draft_sha ? "The code agent is running (5 to 17 minutes). The result appears on the queue card; the install card then offers the readers and the install." : (card.queue && card.item) ? "The drafter is writing tests and the contract (a few minutes). The draft appears on the queue card; you still confirm it yourself." : card.action === "prd_new" ? "The PRD is being written (one turn). The result appears in the Queue tab. A refusal before the job is made (queue waiting, repo changed) shows only in the terminal. Running the queue is still done from the terminal." : card.action === "project_research_new" ? "The reader is reading a read-only copy of the project (a few minutes). The answer appears in the project list." : card.action === "research_new" ? "The result is in the research list." : (card.action.indexOf("job_") === 0 ? "Decision recorded; the job state is in the Decisions tab." : "The result is in the issue list.")));
         var close = el("button", null, "Close");
         close.type = "button";
         close.addEventListener("click", function () { removeCard(c); });
@@ -434,11 +439,12 @@
           c.appendChild(el("p", "note", "Refused: " + e.message));
           no.disabled = false;
         } else {                                        // no answer: the server may have run it; do not prepare the same thing again blind
-          c.appendChild(el("p", "note", "Status unknown, it may already be running. Check the " + (applies ? "card" : card.action === "prd_new" ? "Queue tab" : card.action === "manager_new" ? "Foreman view" : card.action === "research_new" ? "research list" : (card.action.indexOf("job_") === 0 ? "Decisions tab" : "issue list")) + " before trying again."));
+          c.appendChild(el("p", "note", "Status unknown, it may already be running. Check the " + (applies ? "card" : card.action === "prd_new" ? "Queue tab" : card.action === "manager_new" ? "Foreman view" : card.action === "research_new" ? "research list" : card.action === "project_research_new" ? "project list" : (card.action.indexOf("job_") === 0 ? "Decisions tab" : "issue list")) + " before trying again."));
           no.disabled = false;
           if (card.action === "plan_accept" && mode === "manager") { fastReload(); }          // a lost answer: read the steps again, they say where it got to
           if (applies) { if (mode === "cards" && openCard !== null) { if (openKind === "install") { showInstall(openCard); } else if (openKind === "plan") { showPlan(openCard); } } else if (mode === "manager") { dropInstall(); mgr.seq++; loadManager(); } }
           else if (card.action === "research_new") { loadResearch(); }
+          else if (card.action === "project_research_new") { loadPread(); }
           else if (card.action === "manager_new") { mgr.expect = 12; if (mode === "manager") { loadManager(); } }
           else if (card.action.indexOf("job_") === 0) { loadDecisions(); }
           else {
@@ -503,6 +509,7 @@
           return;
         }
         if (mode === "research") { loadResearch(); if (r.job) { showResearch(r.job); } return; }
+        if (mode === "project") { loadPread(); if (r.job) { showPread(r.job); } return; }
         if (mode === "prd") { return; }
         if (mode === "cards" && openCard !== null) { if (openKind === "queue") { showCard("queue", openCard); } else if (openKind === "install") { showInstall(openCard); } else if (openKind === "draft") { showDraft(openCard); } else { showPlan(openCard); } return; }
         if (mode === "decide") { if (openDecision !== null) { showDecision(openDecision); } else { loadDecisions(); } return; }
@@ -550,13 +557,15 @@
     document.getElementById("box").setAttribute("data-mode", mode);
     grow();
     var r = mode === "research", p = mode === "prd";
+    var q = mode === "project";
     var f = mode === "manager";
-    message.maxLength = f ? 2000 : 6000;                // the server refuses a foreman message over 2000 characters
+    message.maxLength = f ? 2000 : 6000;
+    if (q) { message.maxLength = 2000; }                // the server refuses a foreman message over 2000 characters
     repoSel.hidden = r || (!p && openIssue !== null) || f;
-    var what = f ? "Send to the foreman" : r ? "Prepare research" : (p ? "Prepare PRD" : (openIssue !== null ? "Prepare reply" : "Prepare new issue"));
+    var what = f ? "Send to the foreman" : q ? "Prepare project question" : r ? "Prepare research" : (p ? "Prepare PRD" : (openIssue !== null ? "Prepare reply" : "Prepare new issue"));
     document.getElementById("prepare").setAttribute("aria-label", what);
-    document.getElementById("type-label").textContent = f ? "Foreman" : r ? "Research" : (p ? "PRD" : (openIssue !== null ? "Reply to this issue" : "New issue"));
-    message.placeholder = f ? "Message the foreman" : r ? "Write the research question (20 to 2000 characters)" : (p ? "Write the PRD request: what changes and why" : "Write a message");
+    document.getElementById("type-label").textContent = f ? "Foreman" : q ? "Project question" : r ? "Research" : (p ? "PRD" : (openIssue !== null ? "Reply to this issue" : "New issue"));
+    message.placeholder = f ? "Message the foreman" : q ? "Ask about the project (20 to 2000 characters)" : r ? "Write the research question (20 to 2000 characters)" : (p ? "Write the PRD request: what changes and why" : "Write a message");
   }
   function showIssue(id, keep, tries) {                 // keep: the card on screen is this issue's own result or status; tries: reads left
     if (!keep && id !== openIssue) { dropPending(); }
@@ -692,6 +701,85 @@
       back.addEventListener("click", function () { researchSeq++; openResearch = null; renderResearchList(); loadResearch(); });
       stream.appendChild(back);
     }).catch(function () { clear(stream); stream.appendChild(el("p", "muted", "Cannot read this research.")); });
+  }
+  // ---- F67: project research. The answer is text from a model about files in a project: it goes on the page as text under the server's banner; the quotes were checked by the harness against the files, the answer was not. ----
+  var preadJobs = [], preadRepos = [];
+  var openPread = null;
+  var preadSeq = 0;                                     // a draw belongs to the last request: an older answer draws nothing
+  var preadLive = false;                                // the open job can still change, so the poll redraws it
+  function preadCard(t) {
+    var c = el("article", "card");
+    c.appendChild(el("h2", null, t.title || t.id));
+    var row = el("div", "row");
+    row.appendChild(el("span", "state " + stateClass(t.state), t.state));
+    if (t.repo) { row.appendChild(el("span", null, t.repo)); }
+    if (t.busy) { row.appendChild(el("span", null, "running")); }
+    c.appendChild(row);
+    c.addEventListener("click", function () { showPread(t.id); });
+    return c;
+  }
+  function renderPreadList() {
+    clear(stream);
+    if (!preadJobs.length) { stream.appendChild(el("p", "muted", "No project question yet. Choose the project and write a question below.")); }
+    preadJobs.slice(0, 20).forEach(function (t) { stream.appendChild(preadCard(t)); });
+  }
+  function loadPread() {
+    get("/api/pread").then(function (d) {
+      preadJobs = d.pread || [];
+      preadRepos = d.repos || [];
+      if (mode === "project") {
+        var keep = repoSel.value;
+        clear(repoSel);
+        preadRepos.forEach(function (r) { var o = el("option", null, r); o.value = r; repoSel.appendChild(o); });
+        if (keep) { repoSel.value = keep; }
+        if (openPread === null) { renderPreadList(); }
+      }
+    }).catch(function () { summary.textContent = "failed to load project questions"; });
+  }
+  function preadLines(a, b) { return typeof a === "number" ? "lines " + a + (typeof b === "number" && b !== a ? "-" + b : "") : "lines unknown"; }
+  function showPread(id) {
+    var my = ++preadSeq;
+    openPread = id;
+    get("/api/pread/" + encodeURIComponent(id)).then(function (d) {
+      if (mode !== "project" || my !== preadSeq) { return; }
+      preadLive = !!(d.busy || d.state === "starting" || d.state === "NEW" || d.state === "READING");
+      clear(stream);
+      var c = el("article", "card");
+      c.appendChild(el("h2", "mono", d.id));
+      var row = el("div", "row");
+      row.appendChild(el("span", "state " + stateClass(d.state), d.state));
+      if (d.repo) { row.appendChild(el("span", null, d.repo + (d.commit ? " @ " + String(d.commit).slice(0, 12) : ""))); }
+      if (d.busy) { row.appendChild(el("span", null, "running")); }
+      if (typeof d.spent_usd === "number" || d.spent_usd === null) { row.appendChild(el("span", null, usd(d.spent_usd) + " of " + usd(d.cap_usd))); }
+      c.appendChild(row);
+      if (d.state === "starting") { c.appendChild(el("p", "note", "The reader is starting.")); }
+      if (d.state === "refused") { c.appendChild(el("p", "note", "Refused before it started: " + d.line)); }
+      if (d.question) { c.appendChild(el("p", "msg human", "Question: " + d.question)); }
+      var rp = d.report;
+      if (rp) {
+        c.appendChild(el("p", "note", d.banner));
+        if (rp.withheld) { c.appendChild(el("p", "note", rp.withheld)); }
+        else {
+          if (rp.answer) { say(c, "model", "answer (written by a model; not proof)", rp.answer, "say"); }
+          var fs = rp.findings || [];
+          c.appendChild(el("p", "note", fs.length + " quotes, each checked by the harness against the files it read." + (rp.dropped ? " " + rp.dropped + " dropped (not found in the files)." : "") + (rp.narrowed ? " " + rp.narrowed + " cut to the lines that hold the quote." : "")));
+          fs.forEach(function (f) {
+            var det = el("details", "more");
+            det.appendChild(el("summary", "mono", f.file + " (" + preadLines(f.start_line, f.end_line) + ")"));
+            det.appendChild(el("pre", "report", f.quote));
+            if (f.note) { det.appendChild(el("p", "note", "Note by the model: " + f.note)); }
+            c.appendChild(det);
+          });
+          (rp.unknown || []).forEach(function (u) { say(c, "model", "not found out (written by a model)", u, "say"); });
+        }
+      }
+      if (d.last_run && d.last_run.code !== 0 && d.last_run.line) { c.appendChild(el("p", "note", "Last run: " + d.last_run.line)); }
+      stream.appendChild(c);
+      var back = el("button", null, "All project questions");
+      back.type = "button";
+      back.addEventListener("click", function () { preadSeq++; openPread = null; renderPreadList(); loadPread(); });
+      stream.appendChild(back);
+    }).catch(function () { clear(stream); stream.appendChild(el("p", "muted", "Cannot read this project question.")); });
   }
   // ---- C4: decisions. Reject and abandon of a job through the same prepare and confirm; no draft is accepted here. ------------------------
   var decisionRows = [];
@@ -1642,7 +1730,7 @@
     fromProposal = null;
     mgrStop();
     dropPending();
-    var inChat = m === "status" || m === "issue" || m === "prd" || m === "research" || m === "manager";
+    var inChat = m === "status" || m === "issue" || m === "prd" || m === "research" || m === "project" || m === "manager";
     if (inChat) { lastChat = m; }
     Array.prototype.forEach.call(document.querySelectorAll("#tabs button"), function (b) {
       var t = b.getAttribute("data-tab");
@@ -1656,11 +1744,14 @@
     researchSeq++;
     openCard = null;
     openResearch = null;
+    openPread = null;
+    preadSeq++;
     openDecision = null;
     formState();
     if (m === "issue") { openIssue = null; formState(); loadIssues(); renderIssues(); }
     else if (m === "prd") { openIssue = null; formState(); loadIssues(); clear(stream); stream.appendChild(el("p", "muted", "Write a request for the PRD writer below. One turn; the result appears in the Queue tab.")); }
     else if (m === "research") { loadResearch(); renderResearchList(); }
+    else if (m === "project") { loadPread(); renderPreadList(); }
     else if (m === "manager") { openIssue = null; formState(); loadManager(); }
     else if (m === "decide") { loadDecisions(); renderDecisions(); }
     else if (m === "cards") { loadCards(); renderCards(); }
@@ -1713,6 +1804,7 @@
     if (mode === "manager") { sendTurn(); return; }
     if (mode === "decide") { return; }
     if (mode === "research") { prepare({ action: "research_new", message: message.value }); }
+    else if (mode === "project") { prepare({ action: "project_research_new", repo: repoSel.value, message: message.value }); }
     else if (mode === "prd") { prepare({ action: "prd_new", repo: repoSel.value, message: message.value }); }
     else if (openIssue !== null) { prepare({ action: "issue_reply", job: openIssue, message: message.value }); }
     else { prepare({ action: "issue_new", repo: repoSel.value, message: message.value }); }
@@ -2349,6 +2441,7 @@
     if (mode === "decide" && openDecision === null && !(pending && pending.sent) && !reasonTyped()) { loadDecisions(); }
     if (mode === "cards" && openCard === null) { loadCards(); }
     if (mode === "manager" && !(pending && pending.sent)) { loadManager(); }
+    if (mode === "project" && !(pending && pending.sent)) { if (openPread === null) { loadPread(); } else if (preadLive) { showPread(openPread); } }
     if (mode === "research" && !(pending && pending.sent)) { if (openResearch === null) { loadResearch(); } else if (researchLive) { showResearch(openResearch); } }
   }, 30000);
 })();
