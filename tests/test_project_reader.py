@@ -191,9 +191,13 @@ def test_a_trivial_quote_is_refused(tmp_path):
     assert "fewer than 8" in answers(model, 1)[0]
 
 
-def test_a_range_wider_than_the_quote_needs_is_refused(tmp_path):
-    _, model = run(tmp_path, [read(), report([finding(start_line=2, end_line=3)]), report(id="s2")])
-    assert "wider than the quote needs" in answers(model, 1)[0]
+def test_a_range_wider_than_the_quote_needs_is_narrowed_not_refused(tmp_path):
+    r, model = run(tmp_path, [read(), report([finding(start_line=2, end_line=3)])])
+    f = r["written"]["findings"][0]
+    assert r["status"] == pr.REPORTED and (f["start_line"], f["end_line"]) == (3, 3) and r["written"]["narrowed"] == 1 and len(model.calls) == 2
+    rec = pr.gate({"answer": "ok answer", "findings": [finding(start_line=2, end_line=3)], "unknown": []}, 1, False,
+                  source=make_source(tmp_path / "g"), covered={"src/shop.py": {1, 2, 3}}, max_submits=3)
+    assert rec["finished"] and "1 range(s) narrowed" in rec["content"] and rec["result"]["narrowed"] == 1
 
 
 def test_a_quote_over_two_lines_with_the_whole_range_passes(tmp_path):
@@ -386,9 +390,46 @@ def test_a_quote_over_the_limit_and_a_quote_of_seven_characters_are_refused(tmp_
     assert "more than 600" in got and "fewer than 8" in got
 
 
-def test_a_quote_found_in_the_first_line_of_a_wider_range_is_refused(tmp_path):
-    _, model = run(tmp_path, [read(), report([finding(start_line=3, end_line=4)]), report(id="s2")])
-    assert "wider than the quote needs" in answers(model)[0]
+def test_a_quote_in_the_first_line_of_a_wider_range_is_narrowed_to_that_line(tmp_path):
+    r, _ = run(tmp_path, [read(), report([finding(start_line=3, end_line=4)])])
+    f = r["written"]["findings"][0]
+    assert (f["start_line"], f["end_line"]) == (3, 3)
+
+
+def test_narrowing_picks_the_first_occurrence_and_never_leaves_the_read_lines(tmp_path):
+    src = make_source(tmp_path / "rep")
+    (src / "src" / "rep.txt").write_text("alpha\nthe repeated phrase here\nbeta\ngamma\nthe repeated phrase here\ndelta\n")
+    f = finding(file="src/rep.txt", start_line=1, end_line=6, quote="the repeated phrase here")
+    r, _ = run(tmp_path, [read("src/rep.txt"), report([f])], source=src)
+    got = r["written"]["findings"][0]
+    assert (got["start_line"], got["end_line"]) == (2, 2)
+
+
+def test_a_multi_line_quote_narrows_to_exactly_its_lines(tmp_path):
+    q = "# sum the price of every item\n    return sum(i.price for i in items)"
+    r, _ = run(tmp_path, [read(), report([finding(start_line=1, end_line=5, quote=q)])])
+    got = r["written"]["findings"][0]
+    assert (got["start_line"], got["end_line"]) == (2, 3) and r["written"]["narrowed"] == 1
+
+
+def test_a_range_that_is_already_tight_is_not_counted_as_narrowed(tmp_path):
+    r, _ = run(tmp_path, [read(), report([finding()])])
+    assert r["written"]["narrowed"] == 0
+
+
+def test_the_last_submit_narrows_what_it_keeps(tmp_path):
+    bad = finding(quote="not in the file at all")
+    r, _ = run(tmp_path, [read(), report([finding(start_line=2, end_line=3), bad], id="s1"), report([finding(start_line=2, end_line=3), bad], id="s2"),
+                          report([finding(start_line=2, end_line=3), bad], id="s3"), report([finding(start_line=2, end_line=3), bad], id="s4")])
+    f = r["written"]["findings"][0]
+    assert r["written"]["dropped"] == 1 and (f["start_line"], f["end_line"]) == (3, 3) and r["written"]["narrowed"] == 1
+
+
+def test_findings_are_required_in_the_tool_schema_and_a_missing_one_is_named(tmp_path):
+    schema = pr.SubmitReport.model_json_schema()
+    assert "findings" in schema["required"] and "unknown" in schema["required"] and "answer" in schema["required"]
+    _, model = run(tmp_path, [read(), call("SubmitReport", {"answer": "Jawaban singkat yang cukup."}, "a"), report(id="s2")])
+    assert "`findings` is missing" in answers(model)[0]
 
 
 def test_a_range_only_partly_read_is_refused(tmp_path):
