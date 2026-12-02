@@ -27,12 +27,15 @@ from router import budget as bg
 from router.chat_steps import TopicSteps
 from router import example_gate as eg
 from router import issue as ri
+from router import project_research as ppr
 from router import queue as rq
 from router.approve_cards import Approve
 from router.approve_code import Install
 from router.cards import Cards
 from codetask.issue_writer import has_runner, text_problem
 from harness.events import parse_lines
+from codetask import snapshot_plan as sp
+from acceptance import intake
 from models.registry import ConfigError
 from research.stages import QUESTION_MAX, QUESTION_MIN
 from router import job as rj
@@ -58,7 +61,7 @@ ROOT_REAL = os.path.realpath(rj.ROOT)                 # the checkout of Argus: a
 RESEARCH_KEY_ENV = "ARGUS_CHAT_RESEARCH_KEY_FILE"   # research uses DeepSeek's own search and fetch API: its own key, when the code key is another provider's
 UI_ID = re.compile(r"j[0-9]{8}_[0-9]{6}_[0-9a-f]{4}")
 SHA12 = re.compile(r"[0-9a-f]{12}")
-ACTIONS = ("issue_new", "issue_reply", "issue_start", "issue_abandon", "research_new", "prd_new", "manager_new", "prd_approve", "queue_go", "plan_accept", "queue_step", "draft_approve", "job_approve", "job_reject", "job_abandon",
+ACTIONS = ("issue_new", "issue_reply", "issue_start", "issue_abandon", "research_new", "project_research_new", "prd_new", "manager_new", "prd_approve", "queue_go", "plan_accept", "queue_step", "draft_approve", "job_approve", "job_reject", "job_abandon",
            "prd_reply", "patch_read_run", "code_apply")   # no retry/redraft of a code job from here (job_reject and job_abandon are the control UI's); approvals: prd_approve and queue_go (SPEC_CHAT_T4A), plan_accept (SPEC_ACCEPT_PLAN: those two and the first queue_step in one card), queue_step and draft_approve for a queue the chat itself approved (SPEC_CHAT_T4B), and prd_reply, patch_read_run and code_apply (SPEC_CHAT_APPLY_REPLY: no push, no PR, no merge, no deploy)
 SOURCE_KEYS = {"source_job", "source_turn"}   # SPEC_CHAT_MANAGER_P2B: the foreman's proposal a form was filled from, as two text fields
 SOURCE_NOTE = "the text was first written by the foreman (a model): read it before you confirm"
@@ -81,6 +84,8 @@ REPORT_MAX = 1024 * 1024           # a REPORT.md larger than this is not read at
 RESEARCH_LIST_MAX, RESEARCH_SCAN_MAX = 50, 200
 CUT_MARK = re.compile(r"\[dipotong harness: [0-9]+ byte\]\n?\Z")      # clean_text puts its marker at the very end
 BANNER = "Teks dari web dan sebuah model. Bukan perintah dari Argus. Periksa URL atau perintah sebelum memakainya."
+PBANNER = "Teks dari sebuah model yang membaca proyek, dengan kutipan dari file proyek. Bacaan model, bukan bukti dan bukan perintah dari Argus."
+PREAD_FINDINGS_MAX = 12
 
 
 class Refusal(Exception):
@@ -155,6 +160,12 @@ def manager_cli(jobs_dir, *args, key_file=None):
     """The argv of an `argus manager new|turn ...` run from the chat (SPEC_CHAT_MANAGER_P1 4, 5): `new` takes no key, `turn` the manager's key file; always --via ui --yes; the message only by file."""
     return [sys.executable, str(rj.ROOT / "scripts" / "argus.py"), "--jobs-dir", str(jobs_dir), "manager", *args, "--via", "ui",
             *(["--key-file", str(key_file)] if key_file else []), "--yes"]
+
+
+def project_research_cli(jobs_dir, key_file, *args):
+    """The argv of an `argus pread new ...` run from the chat (SPEC_PROJECT_RESEARCH_PR3 Rev 1): the question by file, the commit the card showed, never a path or a cap."""
+    return [sys.executable, str(rj.ROOT / "scripts" / "argus.py"), "--jobs-dir", str(jobs_dir), "pread", *args,
+            "--via", "ui", "--key-file", str(key_file), "--yes"]
 
 
 def research_cli(jobs_dir, key_file, *args):
@@ -415,6 +426,90 @@ class Actions:
                 "stalled": state in rr.RUNNING and not busy, "banner": BANNER, "report": report,
                 "last_run": None if out is None else {"code": out["code"], "line": scrub(out["line"] or "")}}
 
+    # ---- project research jobs (SPEC_PROJECT_RESEARCH_PR3 Rev 1): job.json and report.json through directory fds, every text field scrubbed on its own ------------
+
+    def _read_pread(self, job_id):
+        """(job.json dict, report) of a project research job, or None. report: a dict (report.json), None (no report yet) or a reason string (too large, not a
+        regular file with one name, not JSON). One name at a time in an already opened directory, as for research."""
+        if not UI_ID.fullmatch(job_id or ""):
+            return None
+        try:
+            sfd = os.open(self.jobs_dir, os.O_RDONLY | os.O_DIRECTORY)
+        except OSError:
+            return None
+        try:
+            jfd = sd._open_dir(job_id, sfd)
+            try:
+                data = json.loads(sd._read_at(jfd, "job.json", limit=JOB_JSON_MAX))
+                report = None
+                if isinstance(data, dict) and data.get("kind") == "project_research" and data.get("state") == ppr.REPORT_READY:
+                    try:
+                        report = json.loads(sd._read_at(jfd, "report.json", single=True, limit=REPORT_MAX))
+                    except FileNotFoundError:
+                        report = None
+                    except (OSError, ValueError):
+                        report = "terlalu besar atau bukan berkas biasa: baca di terminal"
+                spent = self._spent(jfd, job_id, data) if isinstance(data, dict) else None
+            finally:
+                os.close(jfd)
+        except (OSError, ValueError):
+            return None
+        finally:
+            os.close(sfd)
+        if not isinstance(data, dict) or data.get("kind") != "project_research" or not isinstance(data.get("inputs"), dict):
+            return None
+        return data, report, spent
+
+    @staticmethod
+    def _text_field(v, hi):
+        return scrub(v)[:hi] if isinstance(v, str) else ""
+
+    @staticmethod
+    def _int_field(v):
+        return v if isinstance(v, int) and not isinstance(v, bool) and 0 <= v < 10**9 else None
+
+    def project_research_thread(self, job_id):
+        """What the chat shows of a project research job: state, money, and for a finished one the report as text, each field scrubbed on its own (one key-like quote
+        shows as withheld, the rest of the report stays). Before the job exists: starting or refused, from the spawner."""
+        got = self._read_pread(job_id)
+        if got is None:
+            if not UI_ID.fullmatch(job_id or "") or os.path.lexists(self.jobs_dir / job_id):
+                return None
+            if self.spawner.busy(job_id):
+                return {"id": job_id, "state": "starting", "busy": True}
+            out = self.spawner.outcome(job_id)
+            if out is None or out.get("action") != "pread":
+                return None
+            return {"id": job_id, "state": "refused", "busy": False, "line": scrub(out["line"] or "")}
+        d, raw, spent = got
+        i = d["inputs"]
+        snap = d.get("snapshot") if isinstance(d.get("snapshot"), dict) else {}
+        counts = snap.get("counts") if isinstance(snap.get("counts"), dict) else {}
+        report = None
+        if isinstance(raw, str):
+            report = {"withheld": raw}
+        elif raw is not None and not isinstance(raw, dict):
+            report = {"withheld": "bukan berkas laporan yang dikenal: baca di terminal"}
+        elif isinstance(raw, dict):
+            fs = []
+            for f in (raw.get("findings") if isinstance(raw.get("findings"), list) else [])[:PREAD_FINDINGS_MAX]:
+                if isinstance(f, dict):
+                    fs.append({"file": self._text_field(f.get("file"), 200), "start_line": self._int_field(f.get("start_line")), "end_line": self._int_field(f.get("end_line")),
+                               "quote": self._text_field(f.get("quote"), 600), "note": self._text_field(f.get("note"), 300)})
+            report = {"answer": self._text_field(raw.get("answer"), 3000), "findings": fs,
+                      "unknown": [self._text_field(u, 200) for u in (raw.get("unknown") if isinstance(raw.get("unknown"), list) else [])[:5]],
+                      "dropped": self._int_field(raw.get("dropped")), "narrowed": self._int_field(raw.get("narrowed")), "files_read": self._int_field(raw.get("files_read"))}
+        try:                                                       # an unreadable config.yaml must not crash a read: the button is off then
+            pr_ok = d.get("state") == ppr.REPORT_READY and i.get("repo_name") in ((self.cfg.get("issue_writer") or {}).get("repos") or {})
+        except (Refusal, AttributeError, TypeError):
+            pr_ok = False
+        out = self.spawner.outcome(job_id)
+        return {"id": job_id, "state": d.get("state"), "busy": self.spawner.busy(job_id), "repo": self._text_field(i.get("repo_name"), 80), "ref": self._text_field(i.get("ref"), 100),
+                "commit": self._text_field(i.get("commit"), 64), "question": self._text_field(i.get("question"), QUESTION_MAX),
+                "cap_usd": d.get("max_usd") if isinstance(d.get("max_usd"), (int, float)) and not isinstance(d.get("max_usd"), bool) else None, "spent_usd": spent,
+                "counts": {k: v for k, v in counts.items() if isinstance(v, int) and not isinstance(v, bool)}, "banner": PBANNER, "report": report,
+                "prd_ok": bool(pr_ok), "last_run": None if out is None else {"code": out["code"], "line": scrub(out["line"] or "")}}
+
     def research_list(self):
         out, scanned = [], 0
         try:
@@ -486,6 +581,8 @@ class Actions:
             src, params = self.manager_source(action, params)
             card, rp = self.build_research(cfg, params) if action == "research_new" else self.build_prd(cfg, params)
             return ({**card, "source": src, "source_note": SOURCE_NOTE} if src else card), rp
+        if action == "project_research_new":
+            return self.build_project_research(cfg, params)
         if action == "manager_new":
             return self.build_manager(cfg, params)
         if action == "prd_approve":
@@ -1159,6 +1256,58 @@ class Actions:
             raise Refusal(409, "config", "the research job's configuration is not complete") from None
         return card, {"message": q}
 
+    def build_project_research(self, cfg, params):
+        """(card, run params) of a question about a project (SPEC_PROJECT_RESEARCH_PR3 Rev 1): the project and the question, nothing else. The card is what the CLI's own
+        confirmation will show, from the same functions (router/project_research.py), and binds the commit, the copy's digest and the counts: a project that moved or a
+        copy that changed since the card makes the confirm refuse (the card is rebuilt at confirm and its digest compared). The service never reads the key, so the
+        copy planned here has no registered key value in it; the CLI plans again with the key: a file that holds the key is withheld there as well (never more shown than
+        the card said), and the CLI refuses when its rules are not the card's (`--rules-sha`)."""
+        if set(params) - {"repo", "message"}:
+            raise Refusal(400, "form", "a question about a project takes the project and the question and nothing else")
+        pcfg = cfg.get("project_research")
+        if not isinstance(pcfg, dict) or not isinstance(pcfg.get("repos"), dict):
+            raise Refusal(409, "config", "the config has no project research")
+        repo = params.get("repo")
+        if repo not in pcfg["repos"]:
+            raise Refusal(400, "form", "that project is not one the reader may read")
+        q = normalize(params.get("message") or "")
+        try:
+            why = ppr.question_problem(cfg, q)
+        except (KeyError, TypeError, ValueError):
+            raise Refusal(409, "config", "the project research configuration is not complete") from None
+        if why is None and scrub(q) != q:
+            why = "the question holds a key-like string or invisible characters"
+        if why:
+            raise Refusal(400, "form", why)
+        try:
+            cap = ppr._preflight(cfg)
+            role = pcfg["role"]
+            turn_cap = float(pcfg["turn"]["cap_usd"])
+            keys = rj._needs_key(rj.stage_config(cfg, turn_cap), [role], ())
+            model = cfg["roles"][role]["model"]
+            path, ref = ppr.repo_of(cfg, repo)
+        except rj.Refused as e:
+            raise Refusal(409, "config", strip_refused(str(e))) from None
+        except (KeyError, TypeError, ValueError, AttributeError, ConfigError):
+            raise Refusal(409, "config", "the project research configuration is not complete") from None
+        if [k[0] for k in keys] != ["openrouter"]:
+            raise Refusal(409, "key", "this model needs a key the chat is not given: start it from the terminal")
+        self._need_key(True)
+        try:
+            sha = ppr.resolve_commit(path, ref)
+            plan = sp.plan_snapshot(path, sha)
+            branch = ppr.branch_of(path, ref)
+        except (intake.IntakeError, OSError, ValueError) as e:
+            raise Refusal(409, "project", scrub(str(e))[:200]) from None
+        counts = plan.counts()
+        held = sum(v for k, v in counts.items() if k != "kept")
+        card = {"action": "project_research_new", "title": "Ask about a project", "repo": repo, "ref": ref, "branch": branch, "commit": sha, "sha12": sha[:12],
+                "counts": counts, "withheld": [scrub(n)[:200] for n in (*plan.withheld_name, *plan.withheld_content)[:20]], "model": model, "message": q, "job_cap_usd": cap, "turn_cap_usd": turn_cap,
+                "snapshot_sha256": plan.snapshot_sha256, "rules_sha": plan.rules_sha,
+                "data_sent": f"the files of a read-only copy ({counts['kept']} files, {held} left out) and your question go to {ppr._provider(cfg, model)}; "
+                             "nothing else leaves the machine"}
+        return card, {"repo": repo, "message": q, "commit": sha, "rules_sha": plan.rules_sha}
+
     @staticmethod
     def digest(card):
         return hashlib.sha256(json.dumps(card, sort_keys=True, ensure_ascii=True).encode()).hexdigest()
@@ -1176,7 +1325,7 @@ class Actions:
         return self._exposure_scan()
 
     def _exposure_scan(self):
-        """USD of exposure in the last 24 hours: the writer, PRD and research jobs created via the UI (their max_usd, at least the configured cap of PRD and research) and the code jobs their
+        """USD of exposure in the last 24 hours: the writer, PRD, research and project research jobs created via the UI (their max_usd, at least the configured cap of PRD and research) and the code jobs their
         starts made via the UI (the code cap), read from the job directories of any service, plus this service's own recent
         confirms the directories do not show yet. A job directory that cannot be read means the exposure is unknown: Refusal."""
         now = self.clock()
@@ -1184,6 +1333,7 @@ class Actions:
         rcap = self.research_cap()                 # read once: the config is loaded for every call
         pcap = self.prd_cap()
         mcap = self.manager_cap()
+        prcap = self.project_cap()
         try:
             names = sorted((n for n in os.listdir(self.jobs_dir) if UI_ID.fullmatch(n)), reverse=True)
         except OSError:
@@ -1219,6 +1369,16 @@ class Actions:
                         if isinstance(entry, dict) and entry.get("what") == "created" and entry.get("via") == "ui" \
                                 and parse_time(entry["at"]) >= now - DAY:
                             total += max(finite_usd(data["max_usd"]), rcap)
+                            seen.add(("new", n))
+                except (KeyError, TypeError, ValueError):
+                    raise bad from None
+                continue
+            if data.get("kind") == "project_research":        # SPEC_PROJECT_RESEARCH_PR3 Rev 1: a question started via the UI is exposure for its whole cap
+                try:
+                    for entry in data.get("log") or []:
+                        if isinstance(entry, dict) and entry.get("what") == "created" and entry.get("via") == "ui" \
+                                and parse_time(entry["at"]) >= now - DAY:
+                            total += max(finite_usd(data["max_usd"]), prcap)
                             seen.add(("new", n))
                 except (KeyError, TypeError, ValueError):
                     raise bad from None
@@ -1264,7 +1424,7 @@ class Actions:
             if ("go", job_id) not in seen and os.path.lexists(self.cards.queues_dir / job_id):
                 total += usd
                 seen.add(("go", job_id))
-        for action, cap in (("research_new", rcap), ("prd_new", pcap), ("manager_new", mcap)):
+        for action, cap in (("research_new", rcap), ("prd_new", pcap), ("manager_new", mcap), ("project_research_new", prcap)):
             for job_id, at in self.audited_jobs(now, action):        # the net under the directory count: a `via` lost from the CLI
                 if ("new", job_id) not in seen and (os.path.lexists(self.jobs_dir / job_id) or self.spawner.busy(job_id)):
                     total += cap
@@ -1429,6 +1589,12 @@ class Actions:
         except (TypeError, ValueError):
             raise Refusal(503, "cap", "the daily exposure cannot be computed (the research cap is not a number)") from None
 
+    def project_cap(self):
+        try:
+            return finite_usd((self.cfg.get("project_research") or {}).get("max_usd", 0.30))
+        except (TypeError, ValueError):
+            raise Refusal(503, "cap", "the daily exposure cannot be computed (the project research cap is not a number)") from None
+
     def manager_cap(self):
         try:
             return finite_usd(((self.cfg.get("chat") or {}).get("manager") or {}).get("session_cap_usd", 0.20))
@@ -1464,7 +1630,7 @@ class Actions:
         return out
 
     def exposure_of(self, card):
-        if card["action"] in ("issue_new", "issue_start", "research_new", "prd_new", "manager_new"):
+        if card["action"] in ("issue_new", "issue_start", "research_new", "prd_new", "manager_new", "project_research_new"):
             return float(card["job_cap_usd"])
         if card["action"] in ("prd_reply", "patch_read_run", "code_apply"):
             return self.apply_reply.exposure_of(card)         # counted from the audit net (a paid reply or reading), 0 for an apply
@@ -1556,6 +1722,14 @@ class Actions:
             return self.steps.execute_job(card, rp)
         if a in ("prd_reply", "patch_read_run", "code_apply"):
             return self.apply_reply.execute(a, card, rp)
+        if a == "project_research_new":
+            new_id = rj.new_job_id()
+            message = self.spawner.message_file(rp["message"])
+            argv = self.with_config(project_research_cli(self.jobs_dir, self.key_file(True), "new", "--repo", rp["repo"], "--question-file", str(message),
+                                                         "--commit", rp["commit"], "--rules-sha", rp["rules_sha"], "--job-id", new_id))
+            self.spawner.spawn(new_id, argv, message, action="pread", text=rp["message"])
+            self.pending.append((self.clock(), ("new", new_id), self.exposure_of(card)))
+            return {"job": new_id, "started": True}
         key = self.key_file(a in ("issue_new", "issue_reply", "prd_new"), research=(a == "research_new"))
         c = self.jobs_dir
         if a == "research_new":

@@ -71,6 +71,12 @@ it is strict-lane. A hint that becomes a gate (refuses, fails or blocks somethin
   the item, the job and the full draft sha, and the card's digest binds them). Flag any chat route that approves a draft or starts a drafter of a queue not approved via
   the UI, applies a patch other than through `code_apply` (below), retries or redrafts a code job (rejecting or abandoning one stays only `job_reject` and `job_abandon`, SPEC_CONTROL_UI), passes `--max-usd`, `--web`, `--reference-patch` or `--max-iterations`, or lets the client
   pick a queue's item, a job, a sha or an amount. A step of a queue approved more than 24 hours ago counts one job cap in the daily cap (K4). A terminal `queue go` does not enforce them (known).
+- One more action, `project_research_new` (SPEC_PROJECT_RESEARCH, Atha 2026-12-02; `argus pread new --via ui`): a question about one registered project (`project_research.repos`), read-only, one stage
+  with a capped cost. The client sends only the project name and the question; the server reads the commit, the secret-screened copy's counts and the model from the config, the card binds the commit,
+  the copy's digest and the rules, and the CLI is started with the question by file, `--commit` (full sha), `--rules-sha`, `--job-id` and the service's writer key, never a path, a cap or `--max-usd`.
+  Flag any change that lets a client choose the project's path, the ref, the commit, the model or the cap, that sends the question or a file's text in an argument or the audit, that starts it
+  from a foreman proposal before the sheet and `route_eval` say so (PR 6), that drops its cap from the daily sum (the five places in `chat_actions.py`), or that shows a report as one text
+  (each field is scrubbed on its own). `argus-agent` is read only here and is never in `issue_writer.repos` (K2): no "use as PRD input" for it.
 - Three more actions, SPEC_CHAT_APPLY_REPLY (Atha 2026-11-27, K1-K5): `prd_reply` (`argus prd reply --via ui`, one writer turn), `patch_read_run` (`argus patch-read-run --via ui`, the two
   readers, at most the job's cap and twice per job per 24 hours) and `code_apply` (`argus apply --via ui`, one commit in the registered repository on this machine). The client sends the job,
   the message of a reply, the reason of an accepted concern and, for `code_apply`, the sha12 it was shown as an equality check only; the server reads the full sha, the repository, the caps and
