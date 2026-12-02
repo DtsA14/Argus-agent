@@ -328,6 +328,21 @@ prd_writer:
   max_items: 5
   turn: {cap_usd: 0.30, attempt_tokens: 1200000, max_input_tokens: 40000, max_steps: 24, max_submits: 6}
 
+# SPEC_PROJECT_RESEARCH (F67, Atha 2026-12-02): `argus pread`, a research job whose source is a project: one question, one read-only reader, a
+# report with quotes the harness checked. repos: the projects it may read (never a path from the caller); `ref` (default HEAD) is the branch or
+# commit that is read: ~/Argus-agent's checkout is not always on main, so it is read at main. argus-agent is read only HERE: it stays out of
+# issue_writer.repos (K2: no writer changes Argus). max_usd $0.30: Atha's starting value ("ok dulu"), measured on the first real runs, then reviewed.
+# turn.cap_usd equals max_usd: one stage, one attempt. Changing this block is a strict-lane PR.
+project_research:
+  role: project_reader
+  max_usd: 0.30
+  question_max: 2000
+  repos:
+    bulking-app: {path: "~/bulking-app"}
+    ledger-cli: {path: "~/ledger-cli"}
+    argus-agent: {path: "~/Argus-agent", ref: main}
+  turn: {cap_usd: 0.30, attempt_tokens: 1200000, max_input_tokens: 40000, max_steps: 20, max_submits: 4}
+
 # SPEC_ISSUE_WRITER 6: the control service on 127.0.0.1:8711 (router/control.py). The key file it passes to the CLI as
 # --key-file comes from the service's environment (ARGUS_CONTROL_KEY_FILE, set by Atha in the unit's drop-in), never
 # from this file or a form; the service never reads the key. Amendment 5: the writer's turns (new, reply) take
@@ -374,6 +389,7 @@ tools:
   drafter: [list_files, search_files, read_file]   # W2b; read-only. SubmitDraft is not gated (it ends the run, as Finish)
   researcher: [list_files, search_files, read_file, read_docs]   # SPEC_RESEARCH_STAGE r1: never a tool that writes or runs
   issue_writer: [list_files, search_files, read_file, run_example]   # SPEC_ISSUE_WRITER: read tools on a copy of a frozen commit; run_example (SPEC_EXAMPLE_GATE 4(1)): the model's example code runs in the sandbox, no network, tree read-only
+  project_reader: [list_files, search_files, read_file]   # SPEC_PROJECT_RESEARCH: read tools only on a copy of a frozen commit; nothing runs, nothing is written
 
 # ReadDocs (docs/reviews/SPEC_WEB_TOOLS.md): documentation pages for the coder, granted only by the human at approve
 # (argus approve --web) and only for jobs whose validations all run in one of `environments` (never the SWE images).
@@ -478,6 +494,13 @@ roles:
     # SPEC_ISSUE_WRITER amendment 5 (Atha 2026-11-11, pilots/issue_writer_models_v1): Haiku 5.5 through OpenRouter,
     # the only model that flagged the API data the issue needs (3/3; DeepSeek 0/3), 5x faster. K4 was DeepSeek V4.1
     # Flash (2026-11-09). One SubmitIssue holds the whole issue and the reply, so the drafter's output room.
+    model: "openrouter:anthropic/claude-haiku-5.5"
+    max_output_tokens: 16384
+    timeout_s: 180
+  # SPEC_PROJECT_RESEARCH (F67, Atha 2026-12-02): the project reader reads a frozen copy of a project and submits a report with checked quotes.
+  # The same model as the issue writer at first (Haiku 5.5 through OpenRouter); no fallback_models (a fallback would be a free model that may
+  # train on the project's files: gateway.check_use refuses those for a role with repository tools). Compared with other models after PR 3.
+  project_reader:
     model: "openrouter:anthropic/claude-haiku-5.5"
     max_output_tokens: 16384
     timeout_s: 180

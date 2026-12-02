@@ -346,7 +346,8 @@ def render_report(written, meta):
     from .review import fence
     c = meta.get("counts") or {}
     held = sum(v for k, v in c.items() if k != "kept")
-    out = [f"Read from {meta['repo_name']} at commit {meta['commit'][:12]}: {c.get('kept', '?')} files in the copy, {held} left out. "
+    where = f"{meta['repo_name']} ({meta['ref']})" if meta.get("ref") else meta["repo_name"]
+    out = [f"Read from {where} at commit {meta['commit'][:12]}: {c.get('kept', '?')} files in the copy, {held} left out. "
            "A model's reading, not a proof.", "", "## Answer", "", written["answer"].strip(), ""]
     if written["findings"]:
         out += ["## Evidence", ""]

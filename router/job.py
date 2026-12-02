@@ -159,6 +159,8 @@ class Job:
             from router.manager_job import LEGAL as legal
         elif self.data.get("kind") == "env":            # SPEC_CHAT_PACKAGES: a request for new npm packages (router/env_job.py)
             from router.env_job import LEGAL as legal
+        elif self.data.get("kind") == "project_research":   # SPEC_PROJECT_RESEARCH: a question about a project (router/project_research.py)
+            from router.project_research import LEGAL as legal
         else:
             legal = LEGAL
         if (old, new) not in legal:
@@ -1433,6 +1435,9 @@ def resume(job_id, *, cfg, deps, sandbox_cfg=None, jobs_dir=JOBS):
         if job.data.get("kind") == "prd":
             from router import prd_job
             return job, prd_job.resume(job, cfg, deps)
+        if job.data.get("kind") == "project_research":
+            from router import project_research
+            return job, project_research.resume(job, cfg, deps)
         if job.data.get("kind") == "env":
             raise Refused(f"job {job.id}: a package request is not resumed (a request whose process died is FAILED; make the request again)")
         if job.data.get("kind") == "manager":
@@ -1781,6 +1786,9 @@ def abandon(job_id, reason, *, deps, jobs_dir=JOBS, sha=None, via=None):
             from router import prd_job            # cut-off between the two leaves a job that is still open, never an ABANDONED one with approvable folders
             prd_job.mark_superseded(job)
         job.move(ABANDONED, deps, reason=reason, by=os.environ.get("USER"), actor=actor(via), **extra)
+        if job.data.get("kind") == "project_research":      # the copy of the project is never kept (SPEC_PROJECT_RESEARCH_PR3 Rev 1)
+            from router import project_research
+            project_research._drop_copy(job)
         return job
 
 
@@ -2067,6 +2075,12 @@ def status(job_id, *, jobs_dir=JOBS, cfg=None):
         from router import manager_job
         head = [f"job {job.id}: {d['state']} (manager)", f"money: cap ${d['max_usd']:.2f}, spent ${spent_nano(job) / 1e9:.4f}"]
         return "\n".join(map(clean, head + manager_job.status_lines(job)))
+    if d.get("kind") == "project_research":
+        from router import project_research
+        head = [f"job {job.id}: {d['state']} (project_research)", f"money: cap ${d['max_usd']:.2f}, spent ${spent_nano(job) / 1e9:.4f}",
+                *[f"  {sid} {s['kind']}: {s.get('status', 'running')} cap ${s['cap_usd']:.4f}"
+                  + (f" spent ${s['usd']:.4f}" if s.get("usd") is not None else "") for sid, s in d["stages"].items()]]
+        return "\n".join(map(clean, head + project_research.status_lines(job)))
     if d.get("kind") == "prd":
         from router import prd_job
         head = [f"job {job.id}: {d['state']} (prd)", f"money: cap ${d['max_usd']:.2f}, spent ${spent_nano(job) / 1e9:.4f}",
