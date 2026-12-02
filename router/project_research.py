@@ -134,7 +134,7 @@ def _provider(cfg, model):
     return name
 
 
-def new(*, repo, question, cfg, deps, jobs_dir=rj.JOBS, commit=None, job_id=None, via=None):
+def new(*, repo, question, cfg, deps, jobs_dir=rj.JOBS, commit=None, job_id=None, via=None, rules_sha=None):
     """A new job, the confirmation, then the reader's run. Returns the job. via: where it was started (`ui`: the chat's daily cap counts a job created
     via "ui", so an id given with it is the exact shape of a harness id, as for the other kinds)."""
     s = _settings(cfg)
@@ -145,6 +145,8 @@ def new(*, repo, question, cfg, deps, jobs_dir=rj.JOBS, commit=None, job_id=None
         why = rr.ui_job_id_problem(job_id, deps.clock())
         if why:
             raise rj.Refused(f"{why}; nothing was started")
+    if rules_sha is not None and rules_sha != sp.RULES_SHA:
+        raise rj.Refused("the card was made with other secret-screening rules than this command has (the program changed since the card); ask again; nothing was started")
     path, ref = repo_of(cfg, repo)
     why = question_problem(cfg, question)
     if why:

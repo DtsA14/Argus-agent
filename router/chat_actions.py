@@ -478,7 +478,7 @@ class Actions:
             if self.spawner.busy(job_id):
                 return {"id": job_id, "state": "starting", "busy": True}
             out = self.spawner.outcome(job_id)
-            if out is None:
+            if out is None or out.get("action") != "pread":
                 return None
             return {"id": job_id, "state": "refused", "busy": False, "line": scrub(out["line"] or "")}
         d, raw, spent = got
@@ -488,6 +488,8 @@ class Actions:
         report = None
         if isinstance(raw, str):
             report = {"withheld": raw}
+        elif raw is not None and not isinstance(raw, dict):
+            report = {"withheld": "bukan berkas laporan yang dikenal: baca di terminal"}
         elif isinstance(raw, dict):
             fs = []
             for f in (raw.get("findings") if isinstance(raw.get("findings"), list) else [])[:PREAD_FINDINGS_MAX]:
@@ -497,10 +499,13 @@ class Actions:
             report = {"answer": self._text_field(raw.get("answer"), 3000), "findings": fs,
                       "unknown": [self._text_field(u, 200) for u in (raw.get("unknown") if isinstance(raw.get("unknown"), list) else [])[:5]],
                       "dropped": self._int_field(raw.get("dropped")), "narrowed": self._int_field(raw.get("narrowed")), "files_read": self._int_field(raw.get("files_read"))}
-        pr_ok = i.get("repo_name") in ((self.cfg.get("issue_writer") or {}).get("repos") or {})
+        try:                                                       # an unreadable config.yaml must not crash a read: the button is off then
+            pr_ok = d.get("state") == ppr.REPORT_READY and i.get("repo_name") in ((self.cfg.get("issue_writer") or {}).get("repos") or {})
+        except (Refusal, AttributeError, TypeError):
+            pr_ok = False
         out = self.spawner.outcome(job_id)
         return {"id": job_id, "state": d.get("state"), "busy": self.spawner.busy(job_id), "repo": self._text_field(i.get("repo_name"), 80), "ref": self._text_field(i.get("ref"), 100),
-                "commit": self._text_field(i.get("commit"), 40), "question": self._text_field(i.get("question"), QUESTION_MAX),
+                "commit": self._text_field(i.get("commit"), 64), "question": self._text_field(i.get("question"), QUESTION_MAX),
                 "cap_usd": d.get("max_usd") if isinstance(d.get("max_usd"), (int, float)) and not isinstance(d.get("max_usd"), bool) else None, "spent_usd": spent,
                 "counts": {k: v for k, v in counts.items() if isinstance(v, int) and not isinstance(v, bool)}, "banner": PBANNER, "report": report,
                 "prd_ok": bool(pr_ok), "last_run": None if out is None else {"code": out["code"], "line": scrub(out["line"] or "")}}
@@ -1255,7 +1260,8 @@ class Actions:
         """(card, run params) of a question about a project (SPEC_PROJECT_RESEARCH_PR3 Rev 1): the project and the question, nothing else. The card is what the CLI's own
         confirmation will show, from the same functions (router/project_research.py), and binds the commit, the copy's digest and the counts: a project that moved or a
         copy that changed since the card makes the confirm refuse (the card is rebuilt at confirm and its digest compared). The service never reads the key, so the
-        copy planned here has no registered key value in it; the CLI plans again with the key and abandons the job when that is another copy."""
+        copy planned here has no registered key value in it; the CLI plans again with the key: a file that holds the key is withheld there as well (never more shown than
+        the card said), and the CLI refuses when its rules are not the card's (`--rules-sha`)."""
         if set(params) - {"repo", "message"}:
             raise Refusal(400, "form", "a question about a project takes the project and the question and nothing else")
         pcfg = cfg.get("project_research")
@@ -1265,7 +1271,10 @@ class Actions:
         if repo not in pcfg["repos"]:
             raise Refusal(400, "form", "that project is not one the reader may read")
         q = normalize(params.get("message") or "")
-        why = ppr.question_problem(cfg, q)
+        try:
+            why = ppr.question_problem(cfg, q)
+        except (KeyError, TypeError, ValueError):
+            raise Refusal(409, "config", "the project research configuration is not complete") from None
         if why is None and scrub(q) != q:
             why = "the question holds a key-like string or invisible characters"
         if why:
@@ -1288,16 +1297,16 @@ class Actions:
             sha = ppr.resolve_commit(path, ref)
             plan = sp.plan_snapshot(path, sha)
             branch = ppr.branch_of(path, ref)
-        except (intake.IntakeError, OSError) as e:
+        except (intake.IntakeError, OSError, ValueError) as e:
             raise Refusal(409, "project", scrub(str(e))[:200]) from None
         counts = plan.counts()
         held = sum(v for k, v in counts.items() if k != "kept")
         card = {"action": "project_research_new", "title": "Ask about a project", "repo": repo, "ref": ref, "branch": branch, "commit": sha, "sha12": sha[:12],
-                "counts": counts, "withheld": list(plan.withheld_name[:20]), "model": model, "message": q, "job_cap_usd": cap, "turn_cap_usd": turn_cap,
+                "counts": counts, "withheld": [scrub(n)[:200] for n in (*plan.withheld_name, *plan.withheld_content)[:20]], "model": model, "message": q, "job_cap_usd": cap, "turn_cap_usd": turn_cap,
                 "snapshot_sha256": plan.snapshot_sha256, "rules_sha": plan.rules_sha,
                 "data_sent": f"the files of a read-only copy ({counts['kept']} files, {held} left out) and your question go to {ppr._provider(cfg, model)}; "
                              "nothing else leaves the machine"}
-        return card, {"repo": repo, "message": q, "commit": sha}
+        return card, {"repo": repo, "message": q, "commit": sha, "rules_sha": plan.rules_sha}
 
     @staticmethod
     def digest(card):
@@ -1316,7 +1325,7 @@ class Actions:
         return self._exposure_scan()
 
     def _exposure_scan(self):
-        """USD of exposure in the last 24 hours: the writer, PRD and research jobs created via the UI (their max_usd, at least the configured cap of PRD and research) and the code jobs their
+        """USD of exposure in the last 24 hours: the writer, PRD, research and project research jobs created via the UI (their max_usd, at least the configured cap of PRD and research) and the code jobs their
         starts made via the UI (the code cap), read from the job directories of any service, plus this service's own recent
         confirms the directories do not show yet. A job directory that cannot be read means the exposure is unknown: Refusal."""
         now = self.clock()
@@ -1717,7 +1726,7 @@ class Actions:
             new_id = rj.new_job_id()
             message = self.spawner.message_file(rp["message"])
             argv = self.with_config(project_research_cli(self.jobs_dir, self.key_file(True), "new", "--repo", rp["repo"], "--question-file", str(message),
-                                                         "--commit", rp["commit"], "--job-id", new_id))
+                                                         "--commit", rp["commit"], "--rules-sha", rp["rules_sha"], "--job-id", new_id))
             self.spawner.spawn(new_id, argv, message, action="pread", text=rp["message"])
             self.pending.append((self.clock(), ("new", new_id), self.exposure_of(card)))
             return {"job": new_id, "started": True}

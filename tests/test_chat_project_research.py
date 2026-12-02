@@ -46,6 +46,11 @@ def prep(svc, **kw):
     return svc.prepare(**body)
 
 
+def d_card_rules(svc):
+    from codetask import snapshot_plan as sp
+    return sp.RULES_SHA
+
+
 def make_job(jobs, job_id=PID, state="REPORT_READY", via="ui", max_usd=0.30, report=True, kind="project_research", repo="demo", findings=None):
     d = jobs / job_id
     d.mkdir(parents=True)
@@ -85,8 +90,8 @@ def test_confirm_starts_the_cli_with_the_commit_of_the_card_and_the_question_in_
     assert a[i + 1] == "new" and a[a.index("--repo") + 1] == "demo" and a[a.index("--commit") + 1] == tpr.sha_of(svc.repo)
     assert a[a.index("--question-file") + 1] == str(call["message"]) and a[a.index("--job-id") + 1] == d["job"]
     assert a[a.index("--via") + 1] == "ui" and "--yes" in a and a[a.index("--key" + "-file") + 1] == t.WKEY
-    assert "--max-usd" not in a and "--config" not in a[:i] or True
-    assert Q not in a and not any(x.startswith("/") and "demo" in x for x in a if x not in (str(call["message"]),))
+    assert "--max-usd" not in a and str(svc.repo) not in " ".join(a) and a[a.index("--rules-sha") + 1] == d_card_rules(svc)
+    assert Q not in a
 
 
 def test_the_audit_names_the_project_and_the_commit_and_never_the_question(svc):
@@ -271,3 +276,177 @@ def test_a_report_that_is_not_json_or_not_a_file_is_withheld_not_a_500(svc):
     (d / "report.json").write_text("not json")
     s, out = svc.request("GET", f"/api/pread/{PID}")
     assert s == 200 and "withheld" in out["report"]
+
+
+# ---- review of PR 4a --------------------------------------------------------------------------------------------------------
+
+def _fresh_scan(svc, **job):
+    """A service whose only knowledge is the directory: no pending entry and no audit line."""
+    make_job(svc.jobs, **job)
+    svc.actions.pending.clear()
+    return svc.actions
+
+
+def test_the_directory_scan_alone_counts_a_via_ui_job_in_the_window_at_its_cap(svc):
+    a = _fresh_scan(svc, state="READING", report=False)
+    assert a.exposure() == pytest.approx(0.30)
+
+
+def test_the_directory_scan_takes_the_larger_of_the_job_and_the_configured_cap(svc):
+    a = _fresh_scan(svc, state="READING", report=False, max_usd=0.10)
+    assert a.exposure() == pytest.approx(0.30)
+    svc.actions.cfg["project_research"]["max_usd"] = 0.05
+    assert a.exposure() == pytest.approx(0.10)
+
+
+def test_the_directory_scan_ignores_a_job_older_than_the_window_and_one_not_via_ui(svc):
+    old = "j20261110_000000_ab12"
+    make_job(svc.jobs, job_id=old, report=False)
+    d = json.loads((svc.jobs / old / "job.json").read_text())
+    d["log"][0]["at"] = t.iso(t.NOW - 3 * 86400)
+    (svc.jobs / old / "job.json").write_text(json.dumps(d))
+    assert svc.actions.exposure() == 0.0
+    make_job(svc.jobs, job_id="j20261115_222010_ab12", via=None, report=False)
+    assert svc.actions.exposure() == 0.0
+
+
+def test_the_directory_scan_refuses_a_cap_it_cannot_read(svc):
+    make_job(svc.jobs, max_usd="abc", report=False)
+    with pytest.raises(ca.Refusal) as e:
+        svc.actions.exposure()
+    assert e.value.status == 503
+
+
+def test_two_directories_count_twice(svc):
+    make_job(svc.jobs, job_id="j20261115_222011_ab12", report=False)
+    make_job(svc.jobs, job_id="j20261115_222012_ab12", report=False)
+    assert svc.actions.exposure() == pytest.approx(0.60)
+
+
+def test_a_moved_commit_with_the_same_files_is_refused_because_the_card_binds_the_commit(svc):
+    token = prep(svc)[1]["token"]
+    tpr.td.git(svc.repo, "commit", "-q", "--allow-empty", "-m", "same tree")
+    assert svc.confirm(token)[0] == 409 and svc.actions.spawner.calls == []
+
+
+def test_the_card_binds_the_copy_counts_and_the_withheld_names(svc):
+    (svc.repo / ".env").write_text("A=1\n")
+    (svc.repo / "cfg.py").write_text("k = 'sk-ant-api03-" + "Q" * 30 + "'\n")
+    tpr.td.git(svc.repo, "add", "-A")
+    tpr.td.git(svc.repo, "commit", "-qm", "secrets")
+    c = prep(svc)[1]["card"]
+    assert c["counts"]["withheld_name"] == 1 and c["counts"]["withheld_content"] == 1 and set(c["withheld"]) == {".env", "cfg.py"}
+
+
+def test_a_report_json_that_is_not_an_object_and_a_missing_report_are_not_a_crash(svc):
+    d = make_job(svc.jobs, report=False)
+    (d / "report.json").write_text("[1, 2]")
+    s, out = svc.request("GET", f"/api/pread/{PID}")
+    assert s == 200 and "withheld" in out["report"]
+
+
+def test_prd_ok_needs_the_finished_state(svc):
+    make_job(svc.jobs, job_id="j20261115_222020_ab12", repo="bulking-app", state="READING", report=False)
+    assert svc.request("GET", "/api/pread/j20261115_222020_ab12")[1]["prd_ok"] is False
+
+
+def test_the_reader_does_not_crash_when_the_config_cannot_be_read(tmp_path):
+    repo = tpr.make_repo(tmp_path)
+    (tmp_path / "svc").mkdir(exist_ok=True)
+    calls = {"n": 0}
+
+    def cfg():
+        calls["n"] += 1
+        if calls["n"] > 2:
+            raise ca.Refusal(503, "config", "config.yaml cannot be read")
+        return config(repo)
+    s = t.Service(tmp_path / "svc", cfg=cfg)
+    try:
+        make_job(s.jobs)
+        st, out = s.request("GET", f"/api/pread/{PID}")
+        assert st == 200 and out["prd_ok"] is False
+    finally:
+        s.stop()
+
+
+def test_a_refused_outcome_of_another_action_is_not_shown_as_ours(svc):
+    svc.actions.spawner.outcome = lambda job_id: {"code": 2, "line": "something else", "action": "research", "text": None}
+    assert svc.request("GET", "/api/pread/j20261115_223000_dd03")[0] == 404
+
+
+def test_the_commit_of_a_sha256_repository_is_not_cut(svc):
+    d = make_job(svc.jobs, job_id="j20261115_222030_ab12", report=False)
+    data = json.loads((d / "job.json").read_text())
+    data["inputs"]["commit"] = "b" * 64
+    (d / "job.json").write_text(json.dumps(data))
+    assert svc.request("GET", "/api/pread/j20261115_222030_ab12")[1]["commit"] == "b" * 64
+
+
+def test_a_file_name_that_is_not_text_is_a_refusal_not_a_500(svc, monkeypatch):
+    from acceptance import intake
+    monkeypatch.setattr(intake, "tree_entries", lambda *a, **k: (_ for _ in ()).throw(UnicodeDecodeError("utf-8", b"\xff", 0, 1, "bad")))
+    from codetask import snapshot_plan as sp
+    sp._cache.clear()
+    s, d = prep(svc)
+    assert s == 409 and "token" not in d
+
+
+def test_a_config_without_question_max_is_a_refusal_not_a_500(svc):
+    svc.actions.cfg["project_research"].pop("question_max")
+    s, d = prep(svc)
+    assert s == 409 and "token" not in d
+
+
+# ---- the CLI half: --via, --job-id, --rules-sha ----------------------------------------------------------------------------
+
+def _cli(tmp_path, argv, extra_cfg=None):
+    import contextlib
+    import io
+    import yaml
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import argus as A
+    from router import job as rj
+    from models.fake import StrictScriptedChatModel
+    repo = tpr.make_repo(tmp_path)
+    c = tpr.cfg(repo)
+    path = tmp_path / "config.yaml"
+    path.write_text(yaml.safe_dump(c))
+    model = StrictScriptedChatModel(script=[tpr.READ, tpr.GOOD])
+    deps = rj.Deps(confirm=lambda t: True, get_key=lambda: "u", isatty=lambda: True, models={"project_reader": model})
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        code = A.main(["--config", str(path), "--jobs-dir", str(tmp_path / "jobs"), "pread", "new", "--repo", "demo", "--question", Q, *argv], deps=deps)
+    return code, out.getvalue(), err.getvalue(), tmp_path / "jobs"
+
+
+def test_via_ui_and_an_id_of_the_time_of_now_make_that_job_and_log_the_via(tmp_path):
+    import time
+    jid = "j" + time.strftime("%Y%m%d_%H%M%S", time.gmtime()) + "_ab12"
+    code, out, err, jobs = _cli(tmp_path, ["--via", "ui", "--job-id", jid])
+    assert code == 0, (out, err)
+    data = json.loads((jobs / jid / "job.json").read_text())
+    assert data["log"][0]["what"] == "created" and data["log"][0]["via"] == "ui"
+
+
+@pytest.mark.parametrize("jid", ["j20201010_101010_ab12", "not-an-id", "j20261115_222000_ab12\n"])
+def test_an_id_with_via_ui_that_is_not_now_or_not_the_shape_is_refused_and_creates_nothing(tmp_path, jid):
+    code, out, err, jobs = _cli(tmp_path, ["--via", "ui", "--job-id", jid])
+    assert code == 2 and (not jobs.exists() or not list(jobs.iterdir()))
+
+
+def test_without_via_the_log_has_none_and_a_bad_via_is_refused(tmp_path):
+    code, out, err, jobs = _cli(tmp_path, [])
+    assert code == 0
+    (name,) = [p.name for p in jobs.iterdir()]
+    assert "via" not in json.loads((jobs / name / "job.json").read_text())["log"][0]
+
+
+def test_the_cli_refuses_rules_that_are_not_the_cards(tmp_path):
+    code, out, err, jobs = _cli(tmp_path, ["--rules-sha", "0" * 64])
+    assert code == 2 and "other secret-screening rules" in err and (not jobs.exists() or not list(jobs.iterdir()))
+
+
+def test_the_cli_accepts_the_rules_of_the_card(tmp_path):
+    from codetask import snapshot_plan as sp
+    code, out, err, jobs = _cli(tmp_path, ["--rules-sha", sp.RULES_SHA])
+    assert code == 0, (out, err)

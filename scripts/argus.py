@@ -306,6 +306,7 @@ def main(argv=None, deps=None):
     pq.add_argument("--question")
     pq.add_argument("--question-file")
     pn.add_argument("--commit", help="the full sha the card showed; refused when the project's ref has moved")
+    pn.add_argument("--rules-sha", help="the secret-screening rules the card was made with (the chat passes it); refused when this program's are other")
     pn.add_argument("--job-id", help="the new job's id (the chat picks it to show its page; needs --via ui to be counted by its daily cap)")
     pn.add_argument("--via", choices=rj.VIA, help="where the question was decided (the chat)")
     pn.add_argument("--key-file", action="append", help="read the API key from this 0600 file instead of typing it")
@@ -714,7 +715,7 @@ def main(argv=None, deps=None):
                 question = o.question if o.question is not None else Path(o.question_file).read_text(encoding="utf-8")
             except UnicodeDecodeError:
                 raise rj.Refused("the question file is not UTF-8 text; nothing was started") from None
-            job = ppr.new(repo=o.repo, question=question, cfg=cfg, deps=deps, jobs_dir=o.jobs_dir, commit=o.commit, job_id=o.job_id, via=o.via)
+            job = ppr.new(repo=o.repo, question=question, cfg=cfg, deps=deps, jobs_dir=o.jobs_dir, commit=o.commit, job_id=o.job_id, via=o.via, rules_sha=o.rules_sha)
             print(rj.status(job.id, jobs_dir=o.jobs_dir, cfg=cfg))
             return 0 if job.data["state"] == ppr.REPORT_READY else 1
         elif o.cmd == "manager":
