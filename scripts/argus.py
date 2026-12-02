@@ -298,6 +298,18 @@ def main(argv=None, deps=None):
     ist.add_argument("--via", choices=rj.VIA, help="where the start was decided (SPEC_CONTROL_UI F4)")
     ist.add_argument("--key-file", action="append", help="read the API key from this 0600 file instead of typing it")
     ist.add_argument("--yes", action="store_true", help="only with --key-file: the run was approved in chat")
+    pp = sub.add_parser("pread", help="project research: one question about one project, read-only, with quotes the harness checked (SPEC_PROJECT_RESEARCH)")
+    psub = pp.add_subparsers(dest="pread_cmd", required=True)
+    pn = psub.add_parser("new", help="a job: the question, the confirmation, then the reader's one run")
+    pn.add_argument("--repo", required=True, help="a name of project_research.repos in the config")
+    pq = pn.add_mutually_exclusive_group(required=True)
+    pq.add_argument("--question")
+    pq.add_argument("--question-file")
+    pn.add_argument("--commit", help="the full sha the card showed; refused when the project's ref has moved")
+    pn.add_argument("--key-file", action="append", help="read the API key from this 0600 file instead of typing it")
+    pn.add_argument("--yes", action="store_true", help="only with --key-file: the run was approved in chat")
+    pr_ = psub.add_parser("report", help="print the report of a finished job (REPORT_READY)")
+    pr_.add_argument("job")
     qp = sub.add_parser("queue", help="issues in order on one repository, each on the commit the one before was applied as (docs/reviews/SPEC_PRD_QUEUE.md)")
     qsub = qp.add_subparsers(dest="queue_cmd", required=True)
     qn = qsub.add_parser("new", help="a queue (PENDING): nothing runs until `go`")
@@ -690,6 +702,19 @@ def main(argv=None, deps=None):
                 job = ri.reply(o.job, message, cfg=cfg, deps=deps, jobs_dir=o.jobs_dir, via=o.via)
             print(rj.status(job.id, jobs_dir=o.jobs_dir, cfg=cfg))
             return 0 if job.data["state"] == ri.AWAITING_HUMAN else 1
+        elif o.cmd == "pread":
+            from router import project_research as ppr
+            if o.pread_cmd == "report":
+                for line in ppr.report_text(rj.open_job(o.job, o.jobs_dir)).splitlines():
+                    print(rj.clean(line))                       # text from project files: no escape sequence reaches the terminal
+                return 0
+            try:
+                question = o.question if o.question is not None else Path(o.question_file).read_text(encoding="utf-8")
+            except UnicodeDecodeError:
+                raise rj.Refused("the question file is not UTF-8 text; nothing was started") from None
+            job = ppr.new(repo=o.repo, question=question, cfg=cfg, deps=deps, jobs_dir=o.jobs_dir, commit=o.commit)
+            print(rj.status(job.id, jobs_dir=o.jobs_dir, cfg=cfg))
+            return 0 if job.data["state"] == ppr.REPORT_READY else 1
         elif o.cmd == "manager":
             from router import manager_job as mj
             from router.manager_route import parse_steps as mr_parse_steps, STEPS_FILE_MAX

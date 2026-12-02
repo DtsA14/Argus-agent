@@ -53,6 +53,7 @@ def test_the_arms_differ_from_config_yaml_only_in_attempt_tokens_and_the_run_cap
     del base["web_research"]              # SPEC_RESEARCH_JOB (paid DeepSeek Search/Fetch, never used by these arms)
     del base["code_judge"], base["roles"]["code_judge"]   # SPEC_JUDGE (argus judge, never used by these arms)
     del base["issue_writer"], base["roles"]["issue_writer"], base["tools"]["issue_writer"]   # SPEC_ISSUE_WRITER (never used)
+    del base["project_research"], base["roles"]["project_reader"], base["tools"]["project_reader"]   # SPEC_PROJECT_RESEARCH (F67, never used by these arms)
     del base["prd_writer"]                # SPEC_PRD_WRITER 5 (the PRD writer's limits, never used by these arms)
     del base["control"]                   # SPEC_ISSUE_WRITER 6 (the control service's limits, never used by these arms)
     del base["chat"]                      # SPEC_CHAT_T4A 10 item 5 (the chat's daily cap, never used by these arms)
