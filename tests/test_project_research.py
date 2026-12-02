@@ -315,6 +315,7 @@ def test_a_copy_that_cannot_be_made_is_a_blocked_job(tmp_path, monkeypatch):
     monkeypatch.setattr(sp, "make_source", boom)
     job = env.new()
     assert job.data["state"] == ppr.BLOCKED and "cannot be copied" in rj.status(job.id, jobs_dir=env.jobs) and env.model.calls == []
+    assert job.data["stages"]["r1"]["usd"] == 0.0 and job.data["stages"]["r1"]["status"] == pr.BLOCKED
 
 
 # ---- resume, abandon, the table ------------------------------------------------------------------------------------
@@ -351,6 +352,9 @@ def test_a_run_that_ended_before_the_move_is_finished_by_resume_without_the_mode
         env.new()
     (name,) = env.jobs_made()
     asked = len(env.model.calls)
+    import shutil
+    shutil.rmtree(env.jobs / name / "runs" / f"{name}-r1" / "source")                # the copy is gone and the run is finished: nothing is rebuilt
+    monkeypatch.setattr(sp, "plan_snapshot", lambda *a, **k: (_ for _ in ()).throw(AssertionError("planned again")))
     monkeypatch.setattr(sp, "make_source", lambda *a, **k: (_ for _ in ()).throw(AssertionError("copied again")))
     job, _ = rj.resume(name, cfg=env.cfg, deps=env.deps, sandbox_cfg={}, jobs_dir=env.jobs)
     assert job.data["state"] == ppr.REPORT_READY and len(env.model.calls) == asked
@@ -540,10 +544,9 @@ def test_the_ref_is_resolved_and_a_name_that_could_be_an_option_is_refused(tmp_p
 def test_a_provider_refusal_is_a_blocked_job_without_a_copy(tmp_path):
     env = Env(tmp_path, [RuntimeError("provider down")] * 6)
     job = env.new()
-    assert job.data["state"] in (ppr.BLOCKED, ppr.FAILED)
-    if job.data["state"] == ppr.BLOCKED:
-        assert job.data["stages"]["r1"]["status"] == pr.BLOCKED
-    assert not (job.runs / f"{job.id}-r1" / "source").exists()
+    assert job.data["state"] == ppr.BLOCKED and job.data["stages"]["r1"]["status"] == pr.BLOCKED
+    assert "the model provider failed" in rj.status(job.id, jobs_dir=env.jobs)
+    assert not (job.runs / f"{job.id}-r1" / "source").exists() and not (job.dir / "REPORT.md").exists()
 
 
 def test_a_cut_between_the_move_and_the_stage_record_resumes(tmp_path, monkeypatch):
@@ -627,3 +630,30 @@ def test_the_status_line_shows_at_most_300_characters_of_the_answer(tmp_path):
     job = env.new()
     line = next(l for l in rj.status(job.id, jobs_dir=env.jobs).splitlines() if l.startswith("the model's text:"))
     assert len(line) <= len("the model's text: ") + 300
+
+
+def test_a_key_in_the_question_that_only_the_key_file_knows_is_refused(tmp_path, monkeypatch):
+    monkeypatch.setattr(redact, "_secrets", set())
+    monkeypatch.setattr(redact, "_ordered", ())
+    key = tmp_path / "k" / "key"
+    key.parent.mkdir()
+    key.write_text("zz-a-key-in-the-question-12345\n")
+    key.chmod(0o600)
+    env = Env(tmp_path, [READ, GOOD])
+    env.deps.key_file, env.deps.assume_yes = str(key), True
+    monkeypatch.setattr(rj, "_needs_key", lambda cfg, roles, providers=(): [("fake", "FAKE_KEY_VAR", "key", "")])
+    with pytest.raises(rj.Refused, match="holds a key"):
+        env.new("Apa arti zz-a-key-in-the-question-12345 di toko ini?")
+    assert env.jobs_made() == []
+
+
+def test_the_report_command_cleans_what_the_fence_keeps(tmp_path):
+    c1 = "\u009b31mred csi from a project file"               # a C1 control: the fence keeps it (it is above 31), the terminal would obey it
+    env = Env(tmp_path, [tp.read("notes.txt"), tp.report([tp.finding(file="notes.txt", start_line=1, end_line=1, quote=c1)], answer="Catatan ada di notes.")],
+              extra={"notes.txt": c1 + "\n"})
+    code, out, err = _main(["pread", "new", "--repo", "demo", "--question", Q], env.deps, tmp_path, env.cfg)
+    assert code == 0, (out, err)
+    (name,) = env.jobs_made()
+    assert "\u009b" in (env.jobs / name / "REPORT.md").read_text()
+    code, out, err = _main(["pread", "report", name], env.deps, tmp_path, env.cfg)
+    assert code == 0 and "\u009b" not in out and "red csi from a project file" in out
