@@ -259,14 +259,60 @@ def test_a_path_or_ref_edited_in_job_json_is_not_the_one_the_config_names(tmp_pa
     assert len(env.model.calls) == 1
 
 
-@pytest.mark.parametrize("snap", [{"commit": "x"}, {"commit": None}, "text", None])
-def test_a_snapshot_that_is_not_what_the_plan_writes_is_refused_not_half_read(tmp_path, snap):
+@pytest.mark.parametrize("kind", ["only_commit", "no_commit", "text", "none", "other_commit", "counts_missing", "counts_not_int", "sha_short"])
+def test_a_snapshot_that_is_not_what_the_plan_writes_is_refused_not_half_read(tmp_path, kind):
     env = TEnv(tmp_path, [tpw.submit(text_args())])
     env.new()
-    c = env.job().data["inputs"]["commit"]
-    _tamper(env, lambda d: d.update(snapshot=({**snap, "commit": c} if isinstance(snap, dict) and snap["commit"] == "x" else snap)))
+    good = env.job().data["snapshot"]
+    snap = {"only_commit": {"commit": good["commit"]}, "no_commit": {k: v for k, v in good.items() if k != "commit"}, "text": "text", "none": None,
+            "other_commit": {**good, "commit": "0" * 40}, "counts_missing": {k: v for k, v in good.items() if k != "counts"},
+            "counts_not_int": {**good, "counts": {**good["counts"], "kept": "3"}}, "sha_short": {**good, "snapshot_sha256": "abc"}}[kind]
+    _tamper(env, lambda d: d.update(snapshot=snap))
     with pytest.raises(rj.Refused, match="not a PRD job's"):
         env.reply()
+    assert len(env.model.calls) == 1
+
+
+def test_a_rebase_reads_the_configured_ref_not_the_checkout_head(tmp_path):
+    env = TEnv(tmp_path, [tpw.submit(text_args()), tpw.submit(text_args(reply="Setelah rebase."))])
+    td.git(env.repo, "branch", "-q", "main")
+    env.cfg["prd_writer"]["text_only_repos"][NAME]["ref"] = "main"
+    env.new()
+    td.git(env.repo, "checkout", "-q", "-b", "work")
+    (env.repo / "src" / "wip.js").write_text("export const WIP = 1\n")
+    td.git(env.repo, "add", "-A")
+    td.git(env.repo, "commit", "-qm", "wip")
+    td.git(env.repo, "branch", "-qf", "main", "HEAD~1")
+    td.git(env.repo, "checkout", "-q", "main")
+    (env.repo / "src" / "m.js").write_text("export const M = 1\n")
+    td.git(env.repo, "add", "-A")
+    td.git(env.repo, "commit", "-qm", "main moves")
+    td.git(env.repo, "checkout", "-q", "work")
+    job = env.reply(rebase=True)
+    assert job.data["inputs"]["commit"] == td_rev(env.repo, "main") != td_rev(env.repo, "HEAD")
+    assert job.data["snapshot"]["commit"] == job.data["inputs"]["commit"]
+
+
+def test_the_key_is_registered_before_the_copy_is_planned_and_for_the_writers_role(tmp_path, monkeypatch):
+    order = []
+    monkeypatch.setattr(pj.ppr, "_preread_key", lambda cfg, deps, jobs_dir, path, role=None: order.append(("key", role)))
+    real = pj.sp.plan_snapshot
+    monkeypatch.setattr(pj.sp, "plan_snapshot", lambda *a, **k: order.append(("plan", None)) or real(*a, **k))
+    env = TEnv(tmp_path, [tpw.submit(text_args())])
+    env.new()
+    assert order[0] == ("key", pj._settings(env.cfg)["role"]) and order[1][0] == "plan"
+    assert pj._settings(env.cfg)["role"] != pj.ppr._settings(env.cfg)["role"]
+
+
+def test_the_preread_key_takes_the_role_it_is_given(monkeypatch, tmp_path):
+    roles = []
+    monkeypatch.setattr(pj.ppr.rj, "key_files", lambda kf: {"fake": "x"})
+    monkeypatch.setattr(pj.ppr.rj, "_needs_key", lambda cfg, rs, extra: roles.append(list(rs)) or [])
+    env = TEnv(tmp_path, [])
+    deps = type("D", (), {"key_file": "k", "key_forbidden": ()})()
+    pj.ppr._preread_key(env.cfg, deps, tmp_path, tmp_path, role="writer_role")
+    pj.ppr._preread_key(env.cfg, deps, tmp_path, tmp_path)
+    assert roles == [["writer_role"], [pj.ppr._settings(env.cfg)["role"]]]
 
 
 def test_the_writer_is_given_a_runner_that_refuses_and_a_config_without_the_sentinel(tmp_path, monkeypatch):

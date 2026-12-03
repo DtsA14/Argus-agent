@@ -379,16 +379,12 @@ def _previous(job):
 
 
 def _text_only_source(job, sid, run_id):
-    """<run>/source for a text-only job: the F67 plan, never the plain copy. The plan is made now (the key is registered by now: a typed key is only known inside `live`);
-    for the commit the job froze it must be the plan the job froze (a key value or a file changed since: Refused, nothing is sent); for a commit a rebase just moved to, it is the
-    new plan and is stored."""
+    """<run>/source for a text-only job: the F67 plan, never the plain copy. The plan is made now (the key is registered by now: a typed key is only known inside `live`) and
+    must be the plan the job froze for its commit (`new` and a rebase store it inside `live`, with the commit): a key value or a file changed since is Refused, nothing is sent."""
     i, snap = job.data["inputs"], job.data["snapshot"]
     plan = sp.plan_snapshot(i["repo"], i["commit"])
-    if snap.get("commit") == i["commit"] and plan.snapshot_sha256 != snap.get("snapshot_sha256"):
+    if snap.get("commit") != i["commit"] or plan.snapshot_sha256 != snap.get("snapshot_sha256"):
         raise rj.Refused(f"job {job.id}: the copy of {i['repo_name']} is not the one this job froze (a key value or a file changed): `argus abandon` it and ask again; nothing was sent")
-    if snap.get("commit") != i["commit"]:
-        job.data["snapshot"] = plan.public()
-        job.save()
     return sp.make_source(job.runs / run_id, i["repo"], i["commit"], plan)
 
 
