@@ -16,7 +16,7 @@ M = [
  ("oserror uncaught", D, "        except OSError:\n            ok = False\n", "        except ZeroDivisionError:\n            ok = False\n"),
  ("links followed", D, " and not any((root / part).is_symlink() for part in _parents(name))", ""),
  ("dotdot allowed", D, 'p not in ("", "..", ".")', 'p not in ("", ".")'),
- ("absolute allowed", D, "bool(name) and not name.startswith(\"/\") and", "bool(name) and"),
+ ("empty part allowed", D, 'p not in ("", "..", ".")', 'p not in ("..", ".")'),
  ("long part allowed", D, " and len(p.encode(\"utf-8\", \"replace\")) <= 255", ""),
  ("dot start not allowed", D, 'r"[A-Za-z0-9_.][A-Za-z0-9_./@+', 'r"[A-Za-z0-9_][A-Za-z0-9_./@+'),
  ("dot-slash kept", D, 'name = name[2:] if isinstance(name, str) and name.startswith("./") else name', "pass"),

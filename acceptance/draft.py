@@ -504,9 +504,9 @@ def protected_named(draft, issue, protected, base_dir):
 
 
 def _inside(name):
-    """A relative path of plain parts: not empty, not absolute, no `..`, no part over 255 bytes (the file system answers with an error for it)."""
+    """A relative path of plain parts (an absolute one has an empty first part): not empty, no `..`, no part over 255 bytes (the file system answers with an error for it)."""
     parts = name.split("/")
-    return bool(name) and not name.startswith("/") and all(p not in ("", "..", ".") and len(p.encode("utf-8", "replace")) <= 255 for p in parts) and "\0" not in name
+    return bool(name) and all(p not in ("", "..", ".") and len(p.encode("utf-8", "replace")) <= 255 for p in parts) and "\0" not in name
 
 
 def _parents(name):
