@@ -45,7 +45,7 @@ class Plan:
 
     def refuse_text_only(self, data):
         """SPEC_K2_STEP1 R4: a PRD about Argus has no plan step, no queue and no money. Every builder that reads a PRD job asks this on its own, never relying on a hidden button."""
-        if k2.job_text_only(data):
+        if k2.job_text_only(data, self.a.cfg):
             raise self._no(409, "text_only", k2.REFUSAL)
 
     def facts(self, job_id):

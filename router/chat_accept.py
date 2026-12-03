@@ -33,7 +33,7 @@ class PlanAccept:
         Refuses with the gate words of the old cards; a stage that is not startable is a 409."""
         a, plans = self.a, self.a.plans
         f = plans.facts(job_id)
-        if k2.job_text_only(f["data"]):                                  # its own refusal, not only the one in `plans.facts` or `plans.refuse_text_only`
+        if k2.job_text_only(f["data"], a.cfg):                                  # its own refusal, not only the one in `plans.facts` or `plans.refuse_text_only`
             raise self._no(409, "text_only", k2.REFUSAL)
         if f["data"].get("state") != pj.AWAITING_HUMAN:
             raise self._no(409, "state", f"job {f['job']} is {f['data'].get('state')}: a plan is accepted when the writer waits for the human")

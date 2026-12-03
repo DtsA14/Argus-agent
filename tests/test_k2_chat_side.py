@@ -68,6 +68,26 @@ def test_the_same_plan_is_fine_when_it_is_not_text_only(svc):
     assert tp.prep(svc, "prd_approve")[0] == 200
 
 
+def test_queue_go_is_refused_for_a_text_only_prd_that_somehow_has_a_pending_queue(svc):
+    tp.setup(svc, queue=True)                                           # a queue tied to the plan's folder, as a hand-made or older one would be
+    assert tp.prep_go(svc, ack="1,2")[0] == 200                         # the same plan and queue are fine when it is not text only
+    p = svc.jobs / PJOB / "job.json"
+    d = json.loads(p.read_text())
+    d["inputs"]["text_only"] = True
+    p.write_text(json.dumps(d))
+    assert refused(tp.prep_go(svc, ack="1,2")) and svc.cli == []
+
+
+def test_the_repository_name_alone_says_text_only_to_the_builders_not_only_the_flag(svc):
+    make(svc, text_only=False)
+    p = svc.jobs / PJOB / "job.json"
+    d = json.loads(p.read_text())
+    d["inputs"]["repo_name"] = "argus-agent"                            # a job made before the repository was listed, or edited by hand
+    p.write_text(json.dumps(d))
+    assert refused(tp.prep(svc, "prd_approve")) and refused(tp.prep(svc, "plan_accept", ack="1,2"))
+    assert k2.job_text_only(d) is False and k2.job_text_only(d, svc.actions.cfg) is True      # the flag-only question stays flag-only
+
+
 def test_the_state_of_the_buttons_offers_nothing_for_a_text_only_prd(svc):
     make(svc)
     assert svc.actions.plans.state(PJOB)["action"] is None and k2.REFUSAL in svc.actions.plans.state(PJOB)["why"]
@@ -229,3 +249,25 @@ def test_a_reference_never_names_a_text_only_repository_either_way(tmp_path, nam
     from router import job as rj
     with pytest.raises(rj.Refused, match="not one of issue_writer.repos"):
         prd_refs.read(_cfg(tmp_path), name, target=target)
+
+
+# ---- review of PR 3: the words and the reply box ----------------------------------------------------------------------
+
+def test_the_plan_card_carries_text_only_and_the_topic_step_offers_no_reply(svc):
+    make(svc)
+    assert svc.actions.approve.plan(PJOB)["text_only"] is True
+    [step] = svc.actions.steps_view._prd(PJOB, set())[:1]
+    assert step["writer"]["can_reply"] is False
+    make(svc, text_only=False)
+    assert svc.actions.approve.plan(PJOB)["text_only"] is False
+    [step] = svc.actions.steps_view._prd(PJOB, set())[:1]
+    assert step["writer"]["can_reply"] is True
+
+
+def test_the_page_says_so_in_words_and_hides_the_reply_box_for_a_text_only_plan():
+    assert 'st === "AWAITING_HUMAN" && f.text_only === true' in JS and "tidak ada antrean" in JS
+    assert re.search(r'function replyBox\(id, d\) \{.*?d\.text_only === true\) \{ return box; \}', JS, re.S)
+
+
+def test_the_one_tap_also_needs_the_explicit_text_only_marker_to_be_absent():
+    assert "card.text_only !== true" in JS

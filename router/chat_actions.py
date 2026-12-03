@@ -1037,7 +1037,7 @@ class Actions:
             raise Refusal(409, "project", scrub(str(e))[:200]) from None
         counts = plan.counts()
         held = sum(v for k, v in counts.items() if k != "kept")
-        card = {"action": "prd_new", "title": "Ask the PRD writer (text only)", "repo": repo, "ref": ref, "branch": branch, "commit": sha, "counts": counts,
+        card = {"action": "prd_new", "title": "Ask the PRD writer (text only)", "text_only": True, "repo": repo, "ref": ref, "branch": branch, "commit": sha, "counts": counts,
                 "withheld": [scrub(n)[:200] for n in (*plan.withheld_name, *plan.withheld_content)[:20]], "snapshot_sha256": plan.snapshot_sha256, "rules_sha": plan.rules_sha,
                 "message": text, "model": model, "turn_cap_usd": turn_cap, "job_cap_usd": cap,
                 "data_sent": f"the files of a read-only copy ({counts['kept']} files, {held} left out) and this conversation go to {ppr._provider(cfg, model)}; do not put secrets in the message. "

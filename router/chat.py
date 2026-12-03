@@ -44,7 +44,7 @@ STATIC_TYPES = {"index.html": "text/html; charset=utf-8", "app.js": "text/javasc
 # The shipped files are pinned (like the viewer's sw.js): changing one means changing this line in the same change.
 STATIC_SHA256 = {
     "index.html": "364fc691b3f8a905b46ec428d74efddc4bc4c38270397dcf3fca6dd07a3337e1",
-    "app.js": "afed3af2adcc6c137b5b17b06dc1350e47b46c46f012e02d34771a29fe30a41e",
+    "app.js": "fccc450ff8bd9bf29157f9074e0cfa7726b56387dd0f8e38c3290c82ec134e5e",
     "app.css": "2e4a15c310f007fb4fcfae44f524ba124edd2889ca0d67925ea2a1329fbfa5f6",
 }
 

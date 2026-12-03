@@ -184,7 +184,8 @@
     } else if (kind === "prd") {
       add("Permintaan", cutText(f.request || job.title, 200));
       add("Hasil", "Rencana " + (Number(f.issue_count) || 0) + " langkah" + (typeof f.turn === "string" ? " (giliran " + f.turn + ")" : "") + (f.stale ? ". Rencana ini basi." : "."));
-      if (st === "AWAITING_HUMAN" && !f.stale) { add("Menunggu kamu", "Baca rencana, lalu terima atau balas penulis."); }
+      if (st === "AWAITING_HUMAN" && f.text_only === true) { add("Menunggu kamu", "Baca teksnya. Tidak ada rencana yang diterima dan tidak ada antrean; Claude yang membangunnya lewat kamu."); }
+      else if (st === "AWAITING_HUMAN" && !f.stale) { add("Menunggu kamu", "Baca rencana, lalu terima atau balas penulis."); }
     } else { return [["Ringkasan", "Tidak ada ringkasan untuk jenis job ini."]]; }
     return rows;
   }
@@ -479,7 +480,7 @@
   }
   var ONE_TAP_MAX_USD = 0.5;                              // F56: the most one turn of a writer may cost for its start to need no second tap
   function oneTapSafe(card) {                           // a writer's start by one tap only when its card is clean (no machine flag) and one turn is small; any other card waits for its own Confirm
-    return !!card && (card.action === "issue_new" || card.action === "prd_new") && !card.counts && !(card.flags && card.flags.length) && typeof card.turn_cap_usd === "number" && card.turn_cap_usd > 0 && card.turn_cap_usd <= ONE_TAP_MAX_USD;
+    return !!card && (card.action === "issue_new" || card.action === "prd_new") && !card.counts && card.text_only !== true && !(card.flags && card.flags.length) && typeof card.turn_cap_usd === "number" && card.turn_cap_usd > 0 && card.turn_cap_usd <= ONE_TAP_MAX_USD;
   }
   function prepare(body, opts) {
     if (busy || (pending && pending.sent)) { return; }
@@ -1090,7 +1091,7 @@
   // SPEC_CHAT_APPLY_REPLY PR3. The page sends the job id and what the person typed or ticked, nothing else; no field is ever filled from the card, the writer, a reader or the foreman.
   function replyBox(id, d) {
     var box = el("div", "nav");
-    if (d.state !== "AWAITING_HUMAN" && d.state !== "WRITE_FAILED") { return box; }
+    if ((d.state !== "AWAITING_HUMAN" && d.state !== "WRITE_FAILED") || d.text_only === true) { return box; }
     var ta = el("textarea", "reply");
     ta.rows = 3;
     ta.placeholder = "Reply to the plan writer (a model)";
