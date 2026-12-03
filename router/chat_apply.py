@@ -16,7 +16,6 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from router import job as rj
-from router import k2
 from router import prd_job as pj
 from router import reason as rreason
 from router import stage_data as sd
@@ -92,7 +91,7 @@ class ApplyReply:
             raise self._no(503, "cap", "the job's budget cannot be read") from None
         if left + 1e-12 < turn_cap:
             raise self._no(409, "cap", f"${left:.4f} of the job cap is left, less than one turn (${turn_cap:.2f})")
-        text_only = k2.job_text_only(d, cfg)
+        text_only = isinstance(i, dict) and i.get("text_only") is True          # the CLI's own test (prd_job.is_text_only); _check_mode below makes it agree with the configuration
         try:                                                 # the repository's side, as the CLI checks it before any model call: nothing is started then, so nothing is spent
             pj._check_mode(SimpleNamespace(data=d, id=job_id), cfg)      # a PRD about Argus is text only and its repository is still listed as such, or neither (the CLI's own rule)
             if not text_only:

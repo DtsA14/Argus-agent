@@ -259,6 +259,50 @@ def test_a_reply_to_a_prd_about_argus_still_needs_the_state_the_key_and_a_turn_o
     assert reply(svc)[0] == 409
 
 
+def test_the_card_uses_the_clis_own_text_only_test_and_the_code_warning_stays_for_an_ordinary_job(svc):
+    cfg = cfg_with_athena()
+    svc.actions._cfg = cfg
+    assert "runs_code" in (lambda o: o["card"])(reply_after(svc, prd_job(svc)))              # the fixture environment has an example runner: an ordinary card says so
+    for edit in (lambda j: j["inputs"].update(text_only="yes"), lambda j: j.update(text_only=True)):      # a flag the CLI does not read as text only
+        tac.edit_job(prd_job(svc), edit)
+        c = reply(svc)[1]["card"]
+        assert "text_only" not in c and "lapses" in c["note"] and "runs_code" in c
+
+
+def reply_after(svc, d):
+    status, out = reply(svc)
+    assert status == 200, out
+    return out
+
+
+def test_a_text_only_card_has_no_code_warning_even_with_an_environment_and_the_confirm_has_no_rebase(svc):
+    text_only_cfg(svc)
+    d = text_only_job(svc)
+    tac.edit_job(d, lambda j: j["inputs"].update(environment="athena_py312"))
+    status, out = reply(svc)
+    assert status == 200 and "runs_code" not in out["card"]
+    assert confirm(svc, out)[0] == 200
+    a = svc.spawner.calls[-1]["argv"]
+    assert "--rebase" not in a and a[a.index("prd"):a.index("prd") + 2] == ["prd", "reply"]
+
+
+def test_a_text_only_reply_card_is_refused_at_confirm_when_the_configuration_changes_in_between(svc):
+    text_only_cfg(svc)
+    text_only_job(svc)
+    status, out = reply(svc)
+    assert status == 200
+    text_only_cfg(svc, listed=False)
+    assert confirm(svc, out)[0] == 409 and svc.spawner.calls == []
+
+
+def test_a_reply_to_a_job_without_inputs_is_refused_not_a_crash(svc):
+    text_only_cfg(svc)
+    d = text_only_job(svc)
+    tac.edit_job(d, lambda j: j.pop("inputs"))
+    status, out = reply(svc)
+    assert status in (409, 404) and svc.spawner.calls == []
+
+
 def test_a_symlink_to_the_checkout_of_argus_is_argus_itself(svc, tmp_path):
     d = code_job(svc)
     link = tmp_path / "looks_innocent"
