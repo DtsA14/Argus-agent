@@ -501,7 +501,7 @@ class Actions:
                       "unknown": [self._text_field(u, 200) for u in (raw.get("unknown") if isinstance(raw.get("unknown"), list) else [])[:5]],
                       "dropped": self._int_field(raw.get("dropped")), "narrowed": self._int_field(raw.get("narrowed")), "files_read": self._int_field(raw.get("files_read"))}
         try:                                                       # an unreadable config.yaml must not crash a read: the button is off then
-            pr_ok = d.get("state") == ppr.REPORT_READY and i.get("repo_name") in ((self.cfg.get("issue_writer") or {}).get("repos") or {})
+            pr_ok = d.get("state") == ppr.REPORT_READY and (i.get("repo_name") in ((self.cfg.get("issue_writer") or {}).get("repos") or {}) or i.get("repo_name") in k2.text_only_repos(self.cfg))
         except (Refusal, AttributeError, TypeError):
             pr_ok = False
         out = self.spawner.outcome(job_id)
@@ -562,12 +562,21 @@ class Actions:
         except Refusal:
             return []                                  # an unreadable config offers no repository, it does not break the page
 
+    def _prd_repo_names(self):
+        """The repositories the PRD form offers: the writers' own and the text-only ones (SPEC_K2_STEP1 R5). The issue form keeps `repos`: nothing there may name Argus."""
+        names = set(self._repo_names())
+        try:
+            names |= set(k2.text_only_repos(self.cfg))
+        except Refusal:
+            pass
+        return sorted(names)
+
     def issues(self):
         out = []
         try:
             names = sorted((n for n in os.listdir(self.jobs_dir) if UI_ID.fullmatch(n)), reverse=True)[:200]
         except OSError:
-            return {"issues": [], "repos": []}
+            return {"issues": [], "repos": [], "prd_repos": []}
         for n in names:
             v = self.read_issue(n)
             if v is None:
@@ -576,7 +585,7 @@ class Actions:
             first = next((m.get("text") for m in conv if isinstance(m, dict) and m.get("from") == "human"), "") or ""
             out.append({"id": n, "state": v.data.get("state"), "repo": v.data["inputs"].get("repo_name"),
                         "title": scrub(first.strip().splitlines()[0][:80]) if first.strip() else n})
-        return {"issues": out, "repos": self._repo_names()}
+        return {"issues": out, "repos": self._repo_names(), "prd_repos": self._prd_repo_names()}
 
     # ---- the card ---------------------------------------------------------------------------------------------------
 
@@ -923,7 +932,8 @@ class Actions:
         listing = self.cards.listing(queue_rows=(qrows, qtrunc))
         capped = not listing.get("rows") and bool(listing.get("truncated"))       # `listing` never raises: an unreadable directory comes back as no rows and truncated. The newest rows are looked at; older ones are weeks old and not a reason to warn.
         blocked = {r.get("prd_job") for r in qrows if r.get("prd_job") and r.get("state") in ("WAITING", "STOPPED", "DONE")}   # the plan is already a running or finished queue: no button to offer
-        cands = [("plan", r) for r in listing.get("rows") or [] if r.get("kind") == "prd" and r.get("state") == AWAITING_HUMAN and r.get("id") not in blocked]
+        cands = [("plan", r) for r in listing.get("rows") or [] if r.get("kind") == "prd" and r.get("state") == AWAITING_HUMAN and r.get("id") not in blocked
+                 and not r.get("text_only")]                                         # SPEC_K2_STEP1 R4: a PRD about Argus never waits for a plan decision
         cands += [("queue", r) for r in qrows if r.get("state") == "WAITING"]
         cands.sort(key=lambda c: self._id_time(c[1].get("id")), reverse=True)
         if len(cands) > WAIT_SCAN_MAX:
@@ -1027,7 +1037,7 @@ class Actions:
             raise Refusal(409, "project", scrub(str(e))[:200]) from None
         counts = plan.counts()
         held = sum(v for k, v in counts.items() if k != "kept")
-        card = {"action": "prd_new", "title": "Ask the PRD writer (text only)", "repo": repo, "ref": ref, "branch": branch, "commit": sha, "counts": counts,
+        card = {"action": "prd_new", "title": "Ask the PRD writer (text only)", "text_only": True, "repo": repo, "ref": ref, "branch": branch, "commit": sha, "counts": counts,
                 "withheld": [scrub(n)[:200] for n in (*plan.withheld_name, *plan.withheld_content)[:20]], "snapshot_sha256": plan.snapshot_sha256, "rules_sha": plan.rules_sha,
                 "message": text, "model": model, "turn_cap_usd": turn_cap, "job_cap_usd": cap,
                 "data_sent": f"the files of a read-only copy ({counts['kept']} files, {held} left out) and this conversation go to {ppr._provider(cfg, model)}; do not put secrets in the message. "
@@ -1640,6 +1650,8 @@ class Actions:
                 d, usd = got
                 kind, state = d["kind"], d.get("state")
                 state = state if isinstance(state, str) and mr.STATE_SHAPE.fullmatch(state) else "UNKNOWN"
+                if kind == "prd" and state == "AWAITING_HUMAN" and k2.job_text_only(d):
+                    state = mr.TEXT_ONLY_STATE
                 hint, text = mr.step_hint(kind, state)
                 out.append({"job": job, "kind": kind, "state": state, "usd": usd if isinstance(usd, (int, float)) and math.isfinite(usd) and usd >= 0 else None, "hint": hint, "text": text})
                 if len(out) >= NEXT_MAX:

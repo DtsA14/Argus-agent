@@ -268,7 +268,9 @@ def test_prd_ok_is_true_only_for_a_project_the_writers_may_read(svc):
     make_job(svc.jobs, job_id="j20261115_222004_ab12", repo="bulking-app", report=False)
     make_job(svc.jobs, job_id="j20261115_222005_ab12", repo="argus-agent", report=False)
     assert svc.request("GET", "/api/pread/j20261115_222004_ab12")[1]["prd_ok"] is True
-    assert svc.request("GET", "/api/pread/j20261115_222005_ab12")[1]["prd_ok"] is False
+    assert svc.request("GET", "/api/pread/j20261115_222005_ab12")[1]["prd_ok"] is True      # SPEC_K2_STEP1 R6: argus-agent is a text-only repository, the button goes through build_prd's text-only branch
+    make_job(svc.jobs, job_id="j20261115_222006_ab12", repo="somewhere-else", report=False)
+    assert svc.request("GET", "/api/pread/j20261115_222006_ab12")[1]["prd_ok"] is False
 
 
 def test_a_report_that_is_not_json_or_not_a_file_is_withheld_not_a_500(svc):

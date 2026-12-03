@@ -45,6 +45,7 @@ def test_the_card_shows_the_commit_the_copy_the_model_and_that_it_is_text_only_a
     assert s == 200 and svc.actions.spawner.calls == []
     c = d["card"]
     sha = tpr.sha_of(svc.repo)
+    assert c["text_only"] is True
     assert c["action"] == "prd_new" and c["repo"] == NAME and c["commit"] == sha and c["ref"] == "HEAD" and c["message"] == MSG
     assert c["counts"]["kept"] >= 1 and c["snapshot_sha256"] and "environment" not in c and "runs_code" not in c
     assert c["model"] and c["job_cap_usd"] > 0 and d["exposure_usd"] == c["job_cap_usd"]

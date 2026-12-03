@@ -22,6 +22,17 @@ def text_only_repos(cfg):
     return {k: v for k, v in r.items() if isinstance(k, str) and isinstance(v, dict) and isinstance(v.get("path"), str)} if isinstance(r, dict) else {}
 
 
+def job_text_only(data, cfg=None):
+    """True when a PRD job's own job.json says it is text only (any truthy value in `inputs` or at the top: what `prd approve` also reads). The chat's six plan places and
+    each builder ask this one question (the builders also pass the config: the repository name counts too); a job the file cannot answer for is not text only here, and the builders' other gates still stand."""
+    if not isinstance(data, dict):
+        return False
+    inputs = data.get("inputs")
+    if (isinstance(inputs, dict) and inputs.get("text_only")) or data.get("text_only"):
+        return True
+    return cfg is not None and isinstance(inputs, dict) and inputs.get("repo_name") in text_only_repos(cfg)      # a job made before the repository was listed, or edited by hand: the repository's own name says it
+
+
 def _real(p):
     try:
         return Path(os.path.realpath(os.path.expanduser(str(p))))

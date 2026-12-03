@@ -14,6 +14,7 @@ import time
 
 from harness.llm import to_nano
 from router import job as rj
+from router import k2
 from router import prd as rp
 from router import prd_job as pj
 from router import queue as rq
@@ -42,6 +43,11 @@ class Plan:
     def _no(self, status, gate, why):
         return self.Refusal(status, gate, why)
 
+    def refuse_text_only(self, data):
+        """SPEC_K2_STEP1 R4: a PRD about Argus has no plan step, no queue and no money. Every builder that reads a PRD job asks this on its own, never relying on a hidden button."""
+        if k2.job_text_only(data, self.a.cfg):
+            raise self._no(409, "text_only", k2.REFUSAL)
+
     def facts(self, job_id):
         """What the last turn of a PRD job says, from the job directory: its folder, bound to its recorded sha, not superseded, not stale."""
         a = self.a
@@ -56,6 +62,7 @@ class Plan:
             data = c._job_json(jfd)
             if data is None or data.get("kind") != "prd" or not isinstance(data.get("inputs"), dict):
                 raise self._no(404, "path", "no such PRD job")
+            self.refuse_text_only(data)
             turns = [t for t in data.get("prd_turns") or [] if isinstance(t, dict)]
             if not turns:
                 raise self._no(409, "state", "the writer has not written a folder yet")
@@ -179,6 +186,7 @@ class Plan:
         if set(params) - {"job"}:
             raise self._no(400, "form", "approving a plan takes the PRD job and nothing else")
         f = self.facts(params.get("job"))
+        self.refuse_text_only(f["data"])                                 # its own refusal, not only the one in `facts`
         if f["data"].get("state") != pj.AWAITING_HUMAN:
             raise self._no(409, "state", f"job {f['job']} is {f['data'].get('state')}: a plan is approved when the writer waits for the human")
         if a.spawner.busy(f["job"]):
