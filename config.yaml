@@ -327,6 +327,10 @@ prd_writer:
   reply_max: 2000
   max_items: 5
   turn: {cap_usd: 0.30, attempt_tokens: 1200000, max_input_tokens: 40000, max_steps: 24, max_submits: 6}
+  # SPEC_K2_STEP1 Rev 1 (Atha 2026-12-02): repositories the PRD writer may write TEXT about and nothing else: no queue, no code job, no install (every step after the
+  # writer refuses such a PRD; `prd approve` keys the refusal on the folder's own repo name). Never also in issue_writer.repos (router/k2.py checks it at load).
+  text_only_repos:
+    argus-agent: {path: "~/Argus-agent", ref: main}
 
 # SPEC_PROJECT_RESEARCH (F67, Atha 2026-12-02): `argus pread`, a research job whose source is a project: one question, one read-only reader, a
 # report with quotes the harness checked. repos: the projects it may read (never a path from the caller); `ref` (default HEAD) is the branch or

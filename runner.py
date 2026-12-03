@@ -16,7 +16,14 @@ ROOT = Path(__file__).parent
 
 def load_config(path=None):
     with open(path or ROOT / "config.yaml", encoding="utf-8") as f:
-        return yaml.safe_load(f)
+        cfg = yaml.safe_load(f)
+    if isinstance(cfg, dict):
+        from router import k2                      # K2, one place: a config that lets a writer change Argus does not load
+        bad = k2.problems(cfg)
+        if bad:
+            from models.registry import ConfigError
+            raise ConfigError("; ".join(bad))
+    return cfg
 
 
 class RunExists(Exception):
