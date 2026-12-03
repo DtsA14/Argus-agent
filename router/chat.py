@@ -505,6 +505,8 @@ class Handler(BaseHTTPRequestHandler):
                 rec.update(readers_auto=True, readers_cap_usd=r.get("cap_usd"))
         if action == "project_research_new":                              # SPEC_PROJECT_RESEARCH_PR3 Rev 1: the audit net of the daily cap reads usd; the project and the commit say what was asked
             rec.update(repo=card["repo"], commit=card["commit"][:12], usd=a.exposure_of(card))
+        if action == "prd_new" and card.get("counts"):                    # SPEC_K2_STEP1 PR 2b: a PRD about a text-only repository: the audit says which repository and commit went to the provider
+            rec.update(repo=card["repo"], commit=card["commit"][:12])
         if action == "job_approve":                                       # SPEC_CHAT_JOB_APPROVE rev 1: the audit net of the daily cap reads usd (non-zero only for a start the cap does not book)
             rec.update(usd=a.exposure_of(card))
             r = card.get("readers") if isinstance(card.get("readers"), dict) else {}

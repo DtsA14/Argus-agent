@@ -39,6 +39,7 @@ from acceptance import intake
 from models.registry import ConfigError
 from research.stages import QUESTION_MAX, QUESTION_MIN
 from router import job as rj
+from router import k2
 from router import manager_job as mj
 from router import manager_route as mr
 from router import prd_job as pj
@@ -971,6 +972,10 @@ class Actions:
             raise Refusal(400, "form", "a PRD job takes a repository and a message and nothing else")
         repo, text = params.get("repo"), normalize(params.get("message") or "")
         repos = (cfg.get("issue_writer") or {}).get("repos") or {}
+        if repo in k2.text_only_repos(cfg):
+            if repo in repos:                      # load_config refuses this; a config that got here anyway is no PRD form's business: the CLI would decide differently from this card
+                raise Refusal(409, "config", "that repository is listed both as text only and as one the writers may change; the configuration is not valid")
+            return self._build_prd_text_only(cfg, repo, text)
         if repo not in repos:
             raise Refusal(400, "form", "that repository is not one the writer reads")
         try:
@@ -993,6 +998,41 @@ class Actions:
                 **({"runs_code": self.runs_code(cfg, repos[repo].get("environment"))["runs_code"]} if f["has_runner"] else {}),
                 "data_sent": "the repository's files and this conversation go to the model provider; do not put secrets in the message"}
         return card, {"repo": repo, "message": text}
+
+    def _build_prd_text_only(self, cfg, repo, text):
+        """(card, run params) of a PRD about a text-only repository (SPEC_K2_STEP1 Rev 1 R3): the card is the F67 card of a project question (commit of the configured ref, counts,
+        what is left out, the copy's digest, the screening rules) with the PRD writer's caps. The confirm rebuilds it and compares digests; the CLI binds the commit and the rules
+        (`--commit`, `--rules-sha`) and plans again with the key registered. Nothing here can make a queue: the card says so."""
+        try:
+            why = pj.message_problem(cfg, text, first=True)
+            if why is None and scrub(text) != text:
+                why = "the message holds a key-like string or invisible characters"
+            if why:
+                raise Refusal(400, "form", why)
+            cap = float(pj._settings(cfg)["max_usd"])
+            pj._preflight(cfg, cap)
+            path, ref = pj._text_only_repo(cfg, repo)
+            model = cfg["roles"][pj._settings(cfg)["role"]]["model"]
+            turn_cap = float(pj._settings(cfg)["turn"]["cap_usd"])
+        except rj.Refused as e:
+            raise Refusal(409, "config", strip_refused(str(e))) from None
+        except (KeyError, TypeError, ValueError, AttributeError, ConfigError):
+            raise Refusal(409, "config", "the PRD writer's configuration is not complete") from None
+        self._need_key(True)
+        try:
+            sha = ppr.resolve_commit(path, ref)
+            plan = sp.plan_snapshot(path, sha)
+            branch = ppr.branch_of(path, ref)
+        except (intake.IntakeError, OSError, ValueError) as e:
+            raise Refusal(409, "project", scrub(str(e))[:200]) from None
+        counts = plan.counts()
+        held = sum(v for k, v in counts.items() if k != "kept")
+        card = {"action": "prd_new", "title": "Ask the PRD writer (text only)", "repo": repo, "ref": ref, "branch": branch, "commit": sha, "counts": counts,
+                "withheld": [scrub(n)[:200] for n in (*plan.withheld_name, *plan.withheld_content)[:20]], "snapshot_sha256": plan.snapshot_sha256, "rules_sha": plan.rules_sha,
+                "message": text, "model": model, "turn_cap_usd": turn_cap, "job_cap_usd": cap,
+                "data_sent": f"the files of a read-only copy ({counts['kept']} files, {held} left out) and this conversation go to {ppr._provider(cfg, model)}; do not put secrets in the message. "
+                             "Text only: this PRD is about Argus itself, so no queue, no code job and no install can come from it; Claude builds it through Atha"}
+        return card, {"repo": repo, "message": text, "commit": sha, "rules_sha": plan.rules_sha}
 
     def manager_source(self, action, params):
         """(source, params without the source fields): source is None for a form the human typed. A form filled from a proposal names the session and the
@@ -1781,7 +1821,8 @@ class Actions:
         if a == "prd_new":
             new_id = rj.new_job_id()
             message = self.spawner.message_file(rp["message"])
-            argv = self.with_config(prd_cli(c, self.cards.queues_dir, key, "new", "--repo", rp["repo"], "--job-id", new_id,
+            bind = ["--commit", rp["commit"], "--rules-sha", rp["rules_sha"]] if rp.get("commit") else []      # a text-only repository: the card's commit and rules
+            argv = self.with_config(prd_cli(c, self.cards.queues_dir, key, "new", "--repo", rp["repo"], *bind, "--job-id", new_id,
                                             "--message-file", str(message)))
             self.spawner.spawn(new_id, argv, message, action="prd", text=rp["message"])
             self.pending.append((self.clock(), ("new", new_id), self.exposure_of(card)))
