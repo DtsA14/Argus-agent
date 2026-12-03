@@ -14,6 +14,7 @@ import stat
 from pathlib import Path
 
 from . import job as rj
+from . import k2
 from . import queue as rq
 from . import stage_data as sd
 from . import stage_viewer as sv
@@ -112,8 +113,10 @@ def _hits(text):
     return out
 
 
-def check(files, *, cfg, queues_dir=rq.QUEUES, jobs_dir=rj.JOBS):
-    """([(level, text)], parsed) of the folder's bytes: the findings and what `approve` needs (None if issues.json is unusable)."""
+def check(files, *, cfg, queues_dir=rq.QUEUES, jobs_dir=rj.JOBS, text_only=False):
+    """([(level, text)], parsed) of the folder's bytes: the findings and what `approve` needs (None if issues.json is unusable). text_only: the PRD writer's own gate for a
+    repository of `prd_writer.text_only_repos` (SPEC_K2_STEP1 Rev 1): the one check skipped is `queue.validate_new`, which refuses a repository the writers may not change; a
+    folder about such a repository is BLOCKED for everyone else. `approve` never passes it."""
     f = []
 
     def add(level, text):
@@ -131,11 +134,17 @@ def check(files, *, cfg, queues_dir=rq.QUEUES, jobs_dir=rj.JOBS):
     if type(spec["max_usd"]) not in (int, float) or not isinstance(spec["commit"], str) or not re.fullmatch(r"[0-9a-f]{40}", spec["commit"]) or not isinstance(spec["repo"], str):
         add(BLOCK, "issues.json: repo is a name, commit 40 hex, max_usd a number (not a string or a boolean)")
         return f, None
-    try:
-        v = rq.validate_new(repo=spec["repo"], commit=spec["commit"], max_usd=spec["max_usd"], issues=texts, cfg=cfg, queues_dir=queues_dir, jobs_dir=jobs_dir)
-    except (rj.Refused, ValueError, TypeError) as e:
-        add(BLOCK, str(e))
-        v = None
+    is_text_only = spec["repo"] in k2.text_only_repos(cfg)
+    v = None
+    if is_text_only and not text_only:
+        add(BLOCK, k2.REFUSAL)
+    elif is_text_only:
+        pass                                            # the writer's gate for a text-only repository: no queue is validated, none can be made from this folder (approve refuses it)
+    else:
+        try:
+            v = rq.validate_new(repo=spec["repo"], commit=spec["commit"], max_usd=spec["max_usd"], issues=texts, cfg=cfg, queues_dir=queues_dir, jobs_dir=jobs_dir)
+        except (rj.Refused, ValueError, TypeError) as e:
+            add(BLOCK, str(e))
     declared_all = set()
     for i, item in enumerate(spec["items"], 1):
         where = f"item {i}"
@@ -203,12 +212,33 @@ def report(dir_, *, cfg, queues_dir=rq.QUEUES, jobs_dir=rj.JOBS):
     return "\n".join(lines), not blocked
 
 
+def text_only_problem(dir_, files, cfg):
+    """k2.REFUSAL if the folder is about a text-only repository (its own issues.json says so: a copied folder is refused too) or the job it sits in says text_only; else None.
+    An unreadable issues.json is no excuse: `check` blocks it, and a folder whose parent job says text_only is refused here whatever its bytes say."""
+    try:
+        repo = json.loads(files["issues.json"].decode("utf-8")).get("repo")
+    except (KeyError, UnicodeDecodeError, ValueError, AttributeError, RecursionError):
+        repo = None
+    if isinstance(repo, str) and repo in k2.text_only_repos(cfg):
+        return k2.REFUSAL
+    try:
+        job = json.loads((Path(dir_).resolve().parent / "job.json").read_text("utf-8"))
+        if isinstance(job, dict) and ((isinstance(job.get("inputs"), dict) and job["inputs"].get("text_only")) or job.get("text_only")):      # any truthy value, in inputs (what the writer job writes) or at the top
+            return k2.REFUSAL
+    except (OSError, ValueError, RecursionError):
+        pass
+    return None
+
+
 def approve(dir_, sha, *, cfg, deps, queues_dir=rq.QUEUES, jobs_dir=rj.JOBS):
     """The human approves the folder they saw: the same check on the same bytes, then a PENDING queue with `prd` recorded. Returns the queue."""
     try:
         files = read_folder(dir_)
     except Folder as e:
         raise rj.Refused(f"{e}; nothing was approved") from None
+    why = text_only_problem(dir_, files, cfg)           # first: whatever the folder says about itself, and whatever job it came from
+    if why:
+        raise rj.Refused(why + "; nothing was approved")
     full = folder_sha(files)
     sha = sha.strip().lower() if isinstance(sha, str) else sha
     if not isinstance(sha, str) or not rj.SHA_SEEN.fullmatch(sha) or not full.startswith(sha):
