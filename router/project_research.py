@@ -95,14 +95,14 @@ def _preflight(cfg):
     return cap
 
 
-def _preread_key(cfg, deps, jobs_dir, repo_path):
+def _preread_key(cfg, deps, jobs_dir, repo_path, role=None):
     """With --key-file, the key's value is registered before the copy is planned, so a project file that holds the very key is withheld. This is for the
     confirmation screen; the guarantee is the re-plan inside `live` (a typed key is only known there). The same forbidden directories as `live`."""
     files = rj.key_files(deps.key_file)
     if not files:
         return
     forbidden = list(deps.key_forbidden) + [Path(jobs_dir), repo_path]
-    for name, _var, _kind, _shape in rj._needs_key(cfg, [_settings(cfg)["role"]], ()):
+    for name, _var, _kind, _shape in rj._needs_key(cfg, [role or _settings(cfg)["role"]], ()):
         path = files.get(name) if isinstance(files, dict) else files
         if path:
             key = rj.read_key_file(path, forbidden)
