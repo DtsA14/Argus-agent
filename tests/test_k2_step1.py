@@ -113,9 +113,9 @@ def test_the_writers_gate_passes_a_text_only_folder_and_everyone_elses_blocks_it
 def test_the_flag_changes_nothing_for_a_registered_repo(qe, tmp_path):
     f = tps.Folder(qe, tmp_path).write()
     files = rp.read_folder(f.dir)
-    a, _ = rp.check(files, cfg=qe.cfg, queues_dir=qe.queues, jobs_dir=qe.jobs, text_only=True)
+    a, pa = rp.check(files, cfg=qe.cfg, queues_dir=qe.queues, jobs_dir=qe.jobs, text_only=True)
     b, p = rp.check(files, cfg=qe.cfg, queues_dir=qe.queues, jobs_dir=qe.jobs)
-    assert a == b and p["valid"] is not None              # validate_new still ran for a repo the writers may change
+    assert a == b and p["valid"] is not None and pa["valid"] is not None              # validate_new still ran for a repo the writers may change
 
 
 def test_approve_refuses_a_text_only_folder_and_makes_no_queue(fo):
@@ -278,3 +278,18 @@ def test_the_chat_server_starts_read_only_on_a_config_that_breaks_k2():
     src = (ROOT / "scripts" / "argus.py").read_text()
     seg = src.split('if o.cmd == "chat":')[1].split("rchat.serve")[0]
     assert "except (OSError, ValueError, ConfigError)" in seg
+
+
+def test_a_failed_git_call_is_not_remembered(tmp_path, monkeypatch):
+    r = tmp_path / "r"
+    r.mkdir()
+    git("init", "-q", cwd=r)
+    k2._CACHE.clear()
+    real = subprocess.run
+
+    def boom(*a, **k):
+        raise OSError("no git")
+    monkeypatch.setattr(k2.subprocess, "run", boom)
+    assert k2._common_dir(r) is None
+    monkeypatch.setattr(k2.subprocess, "run", real)
+    assert k2._common_dir(r) is not None
