@@ -166,3 +166,16 @@ def test_the_names_are_in_the_report_even_when_the_intake_check_stops_the_check(
     (root / "fixtures" / "repos" / "shop" / "extra.txt").write_text("changed after the intake")
     report = dr.check(tdr.DRAFT, task="fix_shop", issue="conftest.py", max_usd=0.5, max_iterations=1, reference_patch=None, sandbox_cfg={}, root=root, profiles=None)
     assert any(p.startswith("intake shop:") for p in report["problems"]) and report["protected_named"] == ["conftest.py"]
+
+
+@pytest.mark.parametrize("name, ok", [("src/app.js", True), (".env", True), ("../x", False), ("a/../b", False), ("/etc/passwd", False), ("a//b", False), ("./a", False),
+                                      ("", False), ("a/" + "b" * 256, False), ("a/" + "b" * 255, True), ("a\0b", False)])
+def test_inside_accepts_only_plain_relative_names(name, ok):
+    assert dr._inside(name) is ok
+
+
+def test_a_file_system_error_is_no_name_not_a_failed_draft(base, monkeypatch):
+    def boom(self):
+        raise OSError(36, "File name too long")
+    monkeypatch.setattr(Path, "is_file", boom)
+    assert dr.protected_named(draft_of(), ISSUE, PROT, base) == []
