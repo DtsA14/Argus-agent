@@ -271,3 +271,15 @@ def test_the_page_says_so_in_words_and_hides_the_reply_box_for_a_text_only_plan(
 
 def test_the_one_tap_also_needs_the_explicit_text_only_marker_to_be_absent():
     assert "card.text_only !== true" in JS
+
+
+def test_the_accept_step_checks_the_repository_name_on_its_own(svc, monkeypatch):
+    make(svc, text_only=False)
+    p = svc.jobs / PJOB / "job.json"
+    d = json.loads(p.read_text())
+    d["inputs"]["repo_name"] = "argus-agent"
+    p.write_text(json.dumps(d))
+    monkeypatch.setattr(svc.actions.plans, "refuse_text_only", lambda data: None)      # the shared helper is out of the way: the accept step's own call with the config decides
+    with pytest.raises(svc.actions.accept.Refusal) as e:
+        svc.actions.accept.facts(PJOB)
+    assert e.value.gate == "text_only"
