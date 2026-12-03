@@ -271,8 +271,6 @@ class TopicSteps:
         if state in (ri.AWAITING_HUMAN, ri.WRITE_FAILED):
             try:
                 step["writer"] = self._words(d.get("conversation"))
-                if text_only and isinstance(step["writer"], dict):
-                    step["writer"]["can_reply"] = False                  # the chat cannot reply to a PRD about Argus (PR 4): no box that always refuses
             except Exception:
                 pass
         return [step, *self._queues_of(prd_id, listed)]

@@ -1091,7 +1091,7 @@
   // SPEC_CHAT_APPLY_REPLY PR3. The page sends the job id and what the person typed or ticked, nothing else; no field is ever filled from the card, the writer, a reader or the foreman.
   function replyBox(id, d) {
     var box = el("div", "nav");
-    if ((d.state !== "AWAITING_HUMAN" && d.state !== "WRITE_FAILED") || d.text_only === true) { return box; }
+    if (d.state !== "AWAITING_HUMAN" && d.state !== "WRITE_FAILED") { return box; }
     var ta = el("textarea", "reply");
     ta.rows = 3;
     ta.placeholder = "Reply to the plan writer (a model)";
