@@ -20,6 +20,7 @@ from pathlib import Path
 
 from codetask import examples as ex
 from router import example_gate as eg
+from router import k2
 from router import prd as rp
 from router import queue as rq
 from router import stage_data as sd
@@ -346,7 +347,7 @@ class Cards:
             card = {"id": job_id, "state": self.s(data.get("state")), "repo": self.s(i.get("repo_name")),
                     "inputs_commit12": self.s(str(i.get("commit"))[:12]), "turn": None, "commit12": None, "stale": None,
                     "superseded": None, "folder_sha12": None, "prd_md": None, "items": [], "warnings": [], "questions": [],
-                    "money": {"job_cap": data.get("max_usd") if isinstance(data.get("max_usd"), (int, float)) else None,
+                    "text_only": k2.job_text_only(data), "money": {"job_cap": data.get("max_usd") if isinstance(data.get("max_usd"), (int, float)) else None,
                               "spent": self._spent(data), "queue_usd": None}, "queues": [], "why": None}
             writer = [m for m in data.get("conversation") or [] if isinstance(m, dict) and m.get("from") == "writer"]
             if writer and isinstance(writer[-1].get("questions"), list):
@@ -693,7 +694,7 @@ class Cards:
                     first = (conv[0].get("text") if conv and isinstance(conv[0].get("text"), str) else "").split("\n", 1)[0]
                     turns = [t for t in data.get("prd_turns") or [] if isinstance(t, dict)]
                     rows.append({"id": jid, "kind": "prd", "title": self.s(first[:100] + ("…" if len(first) > 100 else "")), "state": self.s(data.get("state")),
-                                 "repo": self.s(data["inputs"].get("repo_name")), "at": self.s(data.get("created_at")),
+                                 "repo": self.s(data["inputs"].get("repo_name")), "at": self.s(data.get("created_at")), "text_only": k2.job_text_only(data),
                                  "items": turns[-1].get("items") if turns and isinstance(turns[-1].get("items"), int) else None})
             finally:
                 os.close(sfd)

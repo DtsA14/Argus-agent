@@ -12,6 +12,7 @@ import os
 
 from router import issue as ri
 from router import job as rj
+from router import k2
 from router.cards import UI_ID
 from router.chat_progress import Progress
 from router.manager_route import STATE_SHAPE
@@ -55,6 +56,7 @@ PRD_SENTENCE = {
     rj.ABANDONED: "This PRD was abandoned.",
     rj.BLOCKED: "This PRD is blocked.",
 }
+TEXT_ONLY_SENTENCE = "The PRD about Argus is written as text. Read it; there is no plan to accept and no queue. Claude builds it through you."
 QUEUE_SENTENCE = {
     "PENDING": "The plan is accepted and the queue exists. The money is not released yet: open the plan card.",
     "WAITING": "The queue is going, one issue at a time. Open the queue card for the next step.",
@@ -259,7 +261,9 @@ class TopicSteps:
             return None
         state = d.get("state")
         state = state if isinstance(state, str) and STATE_SHAPE.fullmatch(state) else "UNKNOWN"
-        step = {"job": prd_id, "kind": "prd", "state": state, "usd": _usd(usd), "text": PRD_SENTENCE.get(state, UNKNOWN), "act": "plan" if state in (ri.AWAITING_HUMAN, ri.WRITE_FAILED) else None}
+        text_only = k2.job_text_only(d)                                  # SPEC_K2_STEP1 R4: a PRD about Argus has no plan to accept and no queue: the step offers no button
+        step = {"job": prd_id, "kind": "prd", "state": state, "usd": _usd(usd), "text": TEXT_ONLY_SENTENCE if text_only and state == ri.AWAITING_HUMAN else PRD_SENTENCE.get(state, UNKNOWN),
+                "act": "plan" if state in (ri.AWAITING_HUMAN, ri.WRITE_FAILED) and not text_only else None}
         if state == ri.WRITING:
             pr = self.prog.writer(prd_id, d)
             if pr:
