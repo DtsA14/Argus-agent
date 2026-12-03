@@ -47,6 +47,28 @@ def test_the_drafts_own_tests_are_not_a_warning_even_when_protected(base):
     assert dr.protected_named(draft_of(changed=("tests/app.test.js",)), "tests/app.test.js", PROT, base) == []
 
 
+def test_dot_names_and_names_without_a_dot_or_slash_are_found(base):
+    (base / ".github" / "workflows").mkdir(parents=True)
+    (base / ".github" / "workflows" / "ci.yml").write_text("x")
+    for n in (".env", "Makefile", "src/[id].tsx"):
+        (base / n).parent.mkdir(parents=True, exist_ok=True)
+        (base / n).write_text("x")
+    prot = {"globs": [".github/**", ".env", "Makefile", "src/*"]}
+    got = dr.protected_named(draft_of(files=()), "edit .github/workflows/ci.yml and .env, then the Makefile and ./src/[id].tsx", prot, base)
+    assert got == [".github/workflows/ci.yml", ".env", "Makefile", "src/[id].tsx"]
+
+
+def test_a_name_that_leaves_the_intake_or_cannot_be_asked_about_is_no_name(base, tmp_path):
+    outside = tmp_path.parent / "outside_secret.txt"
+    outside.write_text("x")
+    (base / "link.txt").symlink_to(outside)
+    (base / "linkdir").symlink_to(tmp_path.parent)
+    prot = {"globs": ["**"]}
+    issue = f"/etc/passwd ../../../etc/hostname tests/../../../etc/hostname {outside} link.txt linkdir/outside_secret.txt tests/{'a' * 300}.js " + "x" * 10
+    got = dr.protected_named(draft_of(files=("/etc/passwd", "../x", "", "a//b")), issue, prot, base)
+    assert got == []                                                       # nothing outside, no link, no 300-byte part, and the plan's src/app.js is not in this plan
+
+
 def test_a_trailing_full_stop_and_a_directory_are_handled(base):
     assert dr.protected_named(draft_of(), "edit index.html.", PROT, base) == ["index.html"]
     assert dr.protected_named(draft_of(), "edit docs/index.html", PROT, base) == []                                 # another file with the same last part
@@ -130,3 +152,17 @@ def test_check_puts_the_names_in_the_report_from_the_intake_record(tmp_path):
     rec.write_text(json.dumps(data))
     report = dr.check(tdr.DRAFT, task="fix_shop", issue="also touch conftest.py", max_usd=0.5, max_iterations=1, reference_patch=None, sandbox_cfg={}, root=root, profiles=None)
     assert report["protected_named"] == []
+
+
+def test_the_names_are_in_the_report_even_when_the_intake_check_stops_the_check(tmp_path):
+    import json
+    import test_draft as tdr
+    from acceptance import intake
+    root = tdr.make_root(tmp_path)
+    rec = root / "fixtures" / "intake" / "shop.json"
+    data = json.loads(rec.read_text())
+    data["protected"] = intake.parse_protected(b"conftest.py\n")
+    rec.write_text(json.dumps(data))
+    (root / "fixtures" / "repos" / "shop" / "extra.txt").write_text("changed after the intake")
+    report = dr.check(tdr.DRAFT, task="fix_shop", issue="conftest.py", max_usd=0.5, max_iterations=1, reference_patch=None, sandbox_cfg={}, root=root, profiles=None)
+    assert any(p.startswith("intake shop:") for p in report["problems"]) and report["protected_named"] == ["conftest.py"]

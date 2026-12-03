@@ -474,7 +474,7 @@ def reference_problems(contract, new_paths, ws, patch, sandbox_cfg, validate=run
     return problems, seen
 
 
-NAMED_PATH = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_./@-]*")
+NAMED_PATH = re.compile(r"[A-Za-z0-9_.][A-Za-z0-9_./@+\[\]-]*")
 NAMED_MAX = 10
 
 
@@ -487,13 +487,31 @@ def protected_named(draft, issue, protected, base_dir):
         return []
     own = {t["path"] for key in ("new_tests", "changed_tests") for t in draft.get(key) or [] if isinstance(t, dict) and isinstance(t.get("path"), str)}
     words = [w.rstrip(".") for w in NAMED_PATH.findall(issue if isinstance(issue, str) else "")]
-    out = []
+    root, out = Path(base_dir), []
     for name in [*(draft.get("plan") or {}).get("files", []), *words]:
-        if not isinstance(name, str) or name in out or name in own or not ("." in name or "/" in name):
+        name = name[2:] if isinstance(name, str) and name.startswith("./") else name
+        if not isinstance(name, str) or name in out or name in own or not _inside(name):
             continue
-        if ct.matches(name, globs) and (Path(base_dir) / name).is_file():
+        try:                                    # the plan is model output and the issue is text: a name is asked about only as a relative path inside the intake, never a link
+            ok = ct.matches(name, globs) and (root / name).is_file() and not any((root / part).is_symlink() for part in _parents(name))
+        except OSError:
+            ok = False
+        if ok:
             out.append(name)
-    return out[:NAMED_MAX]
+            if len(out) == NAMED_MAX:
+                break
+    return out
+
+
+def _inside(name):
+    """A relative path of plain parts: not empty, not absolute, no `..`, no part over 255 bytes (the file system answers with an error for it)."""
+    parts = name.split("/")
+    return bool(name) and not name.startswith("/") and all(p not in ("", "..", ".") and len(p.encode("utf-8", "replace")) <= 255 for p in parts) and "\0" not in name
+
+
+def _parents(name):
+    parts = name.split("/")
+    return ["/".join(parts[:i]) for i in range(1, len(parts) + 1)]
 
 
 def check(draft, *, task, issue, max_usd, max_iterations, reference_patch, sandbox_cfg, root=".",
