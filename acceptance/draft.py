@@ -474,6 +474,28 @@ def reference_problems(contract, new_paths, ws, patch, sandbox_cfg, validate=run
     return problems, seen
 
 
+NAMED_PATH = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_./@-]*")
+NAMED_MAX = 10
+
+
+def protected_named(draft, issue, protected, base_dir):
+    """The files of the repository's own protected list (`.argus/protected`, the intake record's `protected`) that the issue text or the plan names and the draft does not
+    change: the agent can never change them, so that part of the issue is not covered, and a draft that silently leaves it out looks complete (pomodoro pilot, issue 4). A name
+    counts only when it is a file of the intake (so a word of the sentence never does), is not a path of the draft's own tests, and matches a protected glob. At most NAMED_MAX."""
+    globs = protected.get("globs") if isinstance(protected, dict) else None
+    if not globs:
+        return []
+    own = {t["path"] for key in ("new_tests", "changed_tests") for t in draft.get(key) or [] if isinstance(t, dict) and isinstance(t.get("path"), str)}
+    words = [w.rstrip(".") for w in NAMED_PATH.findall(issue if isinstance(issue, str) else "")]
+    out = []
+    for name in [*(draft.get("plan") or {}).get("files", []), *words]:
+        if not isinstance(name, str) or name in out or name in own or not ("." in name or "/" in name):
+            continue
+        if ct.matches(name, globs) and (Path(base_dir) / name).is_file():
+            out.append(name)
+    return out[:NAMED_MAX]
+
+
 def check(draft, *, task, issue, max_usd, max_iterations, reference_patch, sandbox_cfg, root=".",
           profiles, validate=run_validation, collect=collect_nodes, red=red_check, web=False, research=None):
     """The full report on a draft. ok only when every check passed. reference_patch=None: no reference check (W2b),
@@ -492,6 +514,7 @@ def check(draft, *, task, issue, max_usd, max_iterations, reference_patch, sandb
     if base is None or base.get("kind", "intake") != "intake":
         return {**report, "problems": [f"no intake named {draft['base']!r}"]}
     base_dir = root / "fixtures" / "repos" / draft["base"]
+    report["protected_named"] = protected_named(draft, issue, base.get("protected"), base_dir)
     problems = intake.check(base, base_dir)
     if problems:
         return {**report, "problems": [f"intake {draft['base']}: {p}" for p in problems]}
