@@ -18,7 +18,7 @@ def test_the_block_draws_only_text_nodes_and_never_a_html_sink():
 
 def test_the_block_reads_nothing_for_a_label_and_starts_nothing():
     assert 'method: "POST"' not in BLOCK and "post(" not in BLOCK and "prepare(" not in BLOCK and "confirm" not in BLOCK.lower()
-    assert "match(" not in BLOCK and "RegExp" not in BLOCK and ".test(" not in BLOCK and "approve" not in BLOCK.lower() and "prd_ok" not in BLOCK
+    assert "match(" not in BLOCK and "RegExp" not in BLOCK and ".test(" not in BLOCK and "approve" not in BLOCK.lower() and BLOCK.count("prd_ok") == 1      # the one use: the server's flag shows the fill-in button
 
 
 def test_the_form_prepares_the_project_and_the_question_only():
@@ -62,3 +62,23 @@ def test_a_failed_read_after_the_user_left_draws_nothing():
 def test_a_late_answer_is_dropped_before_anything_is_drawn_and_the_question_is_capped_at_2000():
     assert 'if (mode !== "project" || my !== preadSeq) { return; }\n      preadLive = ' in BLOCK
     assert "if (q) { message.maxLength = 2000; }" in JS
+
+
+def test_use_as_prd_input_only_fills_the_form_and_sends_nothing():
+    i = BLOCK.index('var use = el("button"'); seg = BLOCK[i:BLOCK.index("c.appendChild(use);")]
+    assert "d.prd_ok === true" in BLOCK[i - 200:i] and "!rp.withheld" in BLOCK[i - 200:i]
+    for bad in ("post(", "prepare(", "source_job", "source_turn", "fromProposal", "oneTap", "fetch("):
+        assert bad not in seg
+    assert 'setMode("prd")' in seg and "message.value = text" in seg and ".slice(0, PRD_FILL_MAX)" in seg and "repoSel.value = d.repo" in seg
+    assert seg.index("repoSel.value = d.repo") < seg.index('setMode("prd")') < seg.index("message.value = text")
+    assert "var PRD_FILL_MAX = 4000;" in BLOCK and "Jawaban riset (bacaan model, belum dicek)" in seg
+
+
+def test_the_fill_limit_is_the_servers_prd_limit():
+    import yaml
+    assert yaml.safe_load((HERE.parent / "config.yaml").read_text())["prd_writer"]["message_max"] == 4000
+
+
+def test_a_one_tap_start_is_never_accepted_for_a_project_question():
+    fn = JS.split("function oneTapSafe")[1].split("\n  }")[0]
+    assert "project_research_new" not in fn and 'card.action === "issue_new" || card.action === "prd_new"' in fn
