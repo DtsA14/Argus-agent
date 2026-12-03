@@ -55,6 +55,10 @@ def _preflight(cfg, cap):
     ri._preflight(cfg, cap, SECTION)
 
 
+def _no_code_runs(*a, **k):
+    raise rj.Refused("a text-only PRD runs no code, not even in the sandbox")
+
+
 def is_text_only(job):
     """True for a job the writer runs on a repository of `prd_writer.text_only_repos` (SPEC_K2_STEP1 Rev 1 R1)."""
     return (job.data.get("inputs") or {}).get("text_only") is True
@@ -74,10 +78,15 @@ def _text_only_repo(cfg, name):
 def _check_mode(job, cfg):
     """A job that names a text-only repository is a text-only job and a text-only job names one that is still listed: otherwise Refused (a flag dropped, or a
     config changed, never turns a text-only PRD into one with a queue or the other way round)."""
-    name = job.data["inputs"]["repo_name"]
+    i = job.data["inputs"]
+    name = i["repo_name"]
     listed = name in k2.text_only_repos(cfg)
     if is_text_only(job) != listed:
         raise rj.Refused(f"job {job.id}: {name} is {'' if listed else 'not '}a text-only repository now, and the job says {'text only' if is_text_only(job) else 'an ordinary repository'}; nothing was started")
+    if listed:
+        path, ref = _text_only_repo(cfg, name)
+        if i["repo"] != path or i["ref"] != ref:
+            raise rj.Refused(f"job {job.id}: its repository path or ref is not the one the configuration names for {name}; nothing was started")
 
 
 def _repo_state(cfg, repo_name, commit, queues_dir, jobs_dir):
@@ -96,6 +105,12 @@ def max_usd_for(cfg, n, text_only=False):
     return min(rq.QUEUE_MAX_USD, n * float(ri._settings(cfg)["code_max_usd"]))
 
 
+def _snapshot_ok(snap, commit):
+    """The snapshot a text-only job froze (plan.public()): its commit is the job's and its counts and sha have the shape `_screen` and the compare read."""
+    return (isinstance(snap, dict) and snap.get("commit") == commit and isinstance(snap.get("snapshot_sha256"), str) and sp.FULL_SHA.fullmatch(snap["snapshot_sha256"]) is not None
+            and isinstance(snap.get("counts"), dict) and all(type(snap["counts"].get(k)) is int for k in ("kept", "withheld_name", "withheld_content", "binary", "large")))
+
+
 def _valid(job):
     """The job.json of a PRD job holds what this module writes, in the types it writes (SPEC_PRD_WRITER 4.7); a damaged one
     is Refused, never half-read. (No job kind checks its keys today: this one does.)"""
@@ -104,7 +119,7 @@ def _valid(job):
     text_only = isinstance(i, dict) and i.get("text_only") is True
     keys = ("repo", "repo_name", "commit", "ref") if text_only else ("repo", "repo_name", "commit", "environment")
     ok = (isinstance(i, dict) and all(isinstance(i.get(k), str) for k in keys)
-          and (not text_only or ("environment" not in i and isinstance(d.get("snapshot"), dict) and d["snapshot"].get("commit") == i["commit"]))
+          and (not text_only or ("environment" not in i and _snapshot_ok(d.get("snapshot"), i["commit"])))
           and isinstance(d.get("conversation"), list) and isinstance(d.get("stages"), dict)
           and isinstance(d.get("prd_turns", []), list)
           and all(isinstance(t, dict) and isinstance(t.get("turn"), str) and isinstance(t.get("folder_sha"), str)
@@ -227,6 +242,11 @@ def new(*, repo, message, cfg, deps, jobs_dir=rj.JOBS, queues_dir=rq.QUEUES, job
                 raise
             with rj.live(deps, rj.stage_config(cfg, float(s["turn"]["cap_usd"])), [s["role"]],
                          _screen(job, cfg, "first turn"), job=job):
+                if text_only:                       # nothing has gone to the model yet: the plan made now, with a typed key registered, is the one the job freezes
+                    try:
+                        job.data["snapshot"] = sp.plan_snapshot(path, commit).public()
+                    except (intake.IntakeError, OSError) as e:
+                        raise rj.Refused(f"repository {repo}: {e}; nothing was started") from e
                 job.move(WRITING, deps, stage=ri._next_sid(job))
                 _turn(job, cfg, deps, queues_dir)
         except rj.Refused:
@@ -279,6 +299,11 @@ def reply(job_id, message, *, cfg, deps, jobs_dir=rj.JOBS, queues_dir=rq.QUEUES,
         with rj.live(deps, rj.stage_config(cfg, float(s["turn"]["cap_usd"])), [s["role"]],
                      _screen(job, cfg, "next turn"), job=job):
             if rebase:
+                if text_only:                       # the key is registered by now (live): the new commit and its plan are stored together, before the job moves
+                    try:
+                        job.data["snapshot"] = sp.plan_snapshot(i["repo"], commit).public()
+                    except (intake.IntakeError, OSError) as e:
+                        raise rj.Refused(f"repository {i['repo_name']}: {e}; nothing was started") from e
                 i["commit"] = commit
                 job.data["repo_notes"] = None
             job.data["conversation"].append({"from": "human", "at": deps.clock(), "text": message.strip()})
@@ -392,9 +417,9 @@ def _turn(job, cfg, deps, queues_dir):
               **({"refs": job.data["refs"]} if job.data.get("refs") else {})}
     try:
         source = _text_only_source(job, sid, run_id) if text_only else ri._snapshot(job.runs / run_id, i["repo"], i["commit"])
-    except (intake.IntakeError, OSError) as e:
+    except (intake.IntakeError, OSError, rj.Refused) as e:
         st.update(ended_at=deps.clock(), status=iw.BLOCKED, usd=0.0)
-        job.move(BLOCKED, deps, stage=sid, reason=f"the repository cannot be copied: {e}")
+        job.move(BLOCKED, deps, stage=sid, reason=f"the repository cannot be copied: {e}"[:300])
         return
     jobs_dir = job.dir.parent
 
@@ -419,7 +444,7 @@ def _turn(job, cfg, deps, queues_dir):
         ((scfg.get("sandbox") or {}).get("environments") or {}).pop(k2.SENTINEL_ENV, None)
     r = pw.run_prd_writer(run_id=run_id, runs_dir=job.runs, cfg=scfg, inputs=inputs, resume=again, models=deps.models,
                           prepare=lambda run_dir: source, finish=finish,
-                          item_max=int(ri._settings(cfg)["message_max"]), example_runner=None if text_only else deps.example_runner)
+                          item_max=int(ri._settings(cfg)["message_max"]), example_runner=_no_code_runs if text_only else deps.example_runner)
     deps.echo(f"{sid} finished: {r.get('status')} (${r.get('usd_billed', 0):.4f})")
     st.update(ended_at=deps.clock(), status=r.get("status"), usd=r.get("usd_billed"), rejections=r.get("rejections") or {})
     if r.get("status") != iw.WRITTEN:

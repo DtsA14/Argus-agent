@@ -171,8 +171,8 @@ def test_a_key_registered_after_the_job_froze_its_plan_stops_the_turn(tmp_path):
     env.new()                                                                      # the key is not known yet: the file is kept
     assert env.job().data["snapshot"]["counts"]["withheld_content"] == 0
     redact.register(secret)                                                        # now it is: the plan the job froze is not the plan of this turn
-    with pytest.raises(rj.Refused, match="not the one"):
-        env.reply()
+    job = env.reply()
+    assert job.data["state"] == pj.BLOCKED and "not the one this job froze" in job.data["log"][-1].get("reason", "")
     assert len(env.model.calls) == 1 and secret not in "\n".join(env.prompts())
 
 
@@ -220,3 +220,101 @@ def test_the_screen_says_text_only_and_what_leaves_the_machine(tmp_path):
     env.new()
     screen = "\n".join(env.screens)
     assert "text only" in screen and "files in a read-only copy" in screen and "model provider" in screen and "RUNS in the sandbox" not in screen
+
+
+# ---- the review of PR 2a (Opus, 2026-12-03) ---------------------------------------------------------------------------------------
+
+def _tamper(env, mutate):
+    job = env.job()
+    with job.lock():
+        mutate(job.data)
+        job.save()
+    return job
+
+
+def test_a_text_only_flag_dropped_while_the_environment_stays_is_refused_by_the_mode_check_for_reply_and_resume(tmp_path):
+    env = TEnv(tmp_path, [tpw.submit(text_args()), tpw.submit(text_args())])
+    env.new()
+    _tamper(env, lambda d: d["inputs"].update(text_only=False, environment=tpw.ENV))          # a well-formed ordinary job that names a text-only repository
+    with pytest.raises(rj.Refused, match="a text-only repository now, and the job says an ordinary"):
+        env.reply()
+
+    def to_writing(d):
+        d["state"] = pj.WRITING
+    job = _tamper(env, to_writing)
+    with pytest.raises(rj.Refused, match="a text-only repository now, and the job says an ordinary"):
+        pj.resume(job, env.cfg, env.deps)
+    assert len(env.model.calls) == 1
+
+
+def test_a_path_or_ref_edited_in_job_json_is_not_the_one_the_config_names(tmp_path):
+    env = TEnv(tmp_path, [tpw.submit(text_args()), tpw.submit(text_args())])
+    env.new()
+    _tamper(env, lambda d: d["inputs"].update(repo=str(tmp_path)))
+    with pytest.raises(rj.Refused, match="path or ref is not the one"):
+        env.reply()
+    _tamper(env, lambda d: d["inputs"].update(repo=str(env.repo), ref="main"))
+    with pytest.raises(rj.Refused, match="path or ref is not the one"):
+        env.reply()
+    assert len(env.model.calls) == 1
+
+
+@pytest.mark.parametrize("snap", [{"commit": "x"}, {"commit": None}, "text", None])
+def test_a_snapshot_that_is_not_what_the_plan_writes_is_refused_not_half_read(tmp_path, snap):
+    env = TEnv(tmp_path, [tpw.submit(text_args())])
+    env.new()
+    c = env.job().data["inputs"]["commit"]
+    _tamper(env, lambda d: d.update(snapshot=({**snap, "commit": c} if isinstance(snap, dict) and snap["commit"] == "x" else snap)))
+    with pytest.raises(rj.Refused, match="not a PRD job's"):
+        env.reply()
+
+
+def test_the_writer_is_given_a_runner_that_refuses_and_a_config_without_the_sentinel(tmp_path, monkeypatch):
+    seen = {}
+    real = pj.pw.run_prd_writer
+
+    def spy(**kw):
+        seen.update(runner=kw["example_runner"], envs=dict((kw["cfg"].get("sandbox") or {}).get("environments") or {}), env=kw["inputs"]["environment"])
+        return real(**kw)
+    monkeypatch.setattr(pj.pw, "run_prd_writer", spy)
+    env = TEnv(tmp_path, [tpw.submit(text_args())])
+    env.cfg["sandbox"]["environments"][SENT] = dict(env.cfg["sandbox"]["environments"][tpw.ENV])
+    env.new()
+    assert seen["runner"] is pj._no_code_runs and SENT not in seen["envs"] and seen["env"] == SENT
+    with pytest.raises(rj.Refused, match="runs no code"):
+        seen["runner"]()
+
+
+def test_the_copy_the_turn_reads_is_the_plan_not_the_plain_tree(tmp_path):
+    secret = "plainsecret-77aa-zork"
+    env = TEnv(tmp_path, [tpw.submit(text_args())])
+    (env.repo / "src" / "leak.js").write_text(f"export const K = '{secret}'\n")
+    td.git(env.repo, "add", "-A")
+    td.git(env.repo, "commit", "-qm", "leak")
+    redact.register(secret)
+    env.new()
+    src = env.jobs / "jp" / "runs" / "jp-w1" / "source"
+    assert (src / "src" / "list.js").exists() and not (src / "src" / "leak.js").exists()
+
+
+def test_a_commit_or_rules_sha_for_an_ordinary_repository_is_refused(tmp_path):
+    env = tpw.Env(tmp_path, [tpw.submit()])
+    for kw in ({"commit": "0" * 40}, {"rules_sha": "f" * 64}):
+        with pytest.raises(rj.Refused, match="belong to a text-only repository"):
+            env.new(**kw)
+    assert not (env.jobs / "jp").exists() and env.model.calls == []
+
+
+def test_a_ref_that_looks_like_an_option_is_refused(tmp_path):
+    env = TEnv(tmp_path, [])
+    env.cfg["prd_writer"]["text_only_repos"][NAME]["ref"] = "--upload-pack=x"
+    with pytest.raises(rj.Refused, match="not a branch or commit name"):
+        env.new()
+
+
+def test_the_command_line_passes_the_card_commit_and_rules_to_the_job(tmp_path):
+    import subprocess
+    root = Path(__file__).resolve().parent.parent
+    out = subprocess.run([sys.executable, str(root / "scripts" / "argus.py"), "--jobs-dir", str(tmp_path / "j"), "--queues-dir", str(tmp_path / "q"),
+                          "prd", "new", "--repo", NAME, "--commit", "0" * 40, "--message", "x"], capture_output=True, text=True, cwd=root, timeout=120)
+    assert out.returncode != 0 and "moved since the card" in out.stdout + out.stderr, out.stdout + out.stderr
