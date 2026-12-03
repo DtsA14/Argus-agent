@@ -25,3 +25,41 @@ K2 (2026-11-09, "never Argus-agent": the writers never read Argus) was made "whe
 1. Is there any path from a PRD folder to a queue or job that does not pass `prd.approve` (CLI `queue new --from-prd`, `plan_accept`'s build)? List them all.
 2. Is `text_only` on the job enough, or must it also be on the PRD folder so a copied folder cannot be approved?
 3. Does the PRD's own item `paths`/`touches` check need the snapshot's withheld list (an item naming a withheld file)?
+
+---
+
+## Rev 1 (2026-12-03, after the Opus review: NO-GO as written, GO after these)
+
+The direction stands. The review found that the spec ignored the safeguard that already does most of the work: `queue.validate_new` calls `ri.repo_of`, which reads `issue_writer.repos` (router/queue.py:150), so `queue.new`, `prd.approve` (CLI and chat) and `plan_accept` refuse `argus-agent` today. The edits below are the ones that let the PRD **writer** pass that same check while everything after the writer keeps refusing. The old "Builds after F67 PR 1" is stale: `plan_snapshot` is in the tree and project_research uses it.
+
+### R1. The writer's gate (M1, M2, M3)
+- `rp.check(files, ..., text_only=False)`: with `text_only=True` it skips `rq.validate_new` (the check that refuses an unregistered repo) and nothing else is skipped. Only `prd_job` passes it, only when the job's repo is in `prd_writer.text_only_repos`. **`rp.approve` never passes it.**
+- For a text_only job `new`, `reply`, `resume` and chat `build_prd`, `build_prd_reply` use their own check (repo in `text_only_repos`, HEAD readable, config shape) instead of `_repo_state`/`validate_new`; a repo in `issue_writer.repos` keeps the old path unchanged. `_valid` gets an explicit text_only shape (no `environment` key; any `environment` present is refused).
+- Text only means **no code runs, sandbox included**: `has_runner` is False for text_only whatever the config says; no `RunExample`, no example gate, no `_pin_environment`. The last line of the folder is the literal sentinel `Environment: text-only`; a test pins that the sentinel is never a key of `sandbox.environments` and that adding one with that name is refused at load.
+- `prd.approve` refuses as its **first** check any folder whose own `issues.json` repo is in `prd_writer.text_only_repos` (the repo name the harness wrote through `pw.folder_files`), and also any folder whose parent job.json says `text_only`. Keyed on the folder, because `argus prd approve DIR` reads only the folder: a copied folder is refused too. Text: "this PRD is about Argus itself: it is text only; Claude builds it through Atha".
+
+### R2. K2 by path, not only by name (M4)
+A load-time check (in the config loader, one place): no `issue_writer.repos` entry may resolve (realpath) to the Argus checkout (`~/Argus-agent`), to `ROOT_REAL` (`~/pilot3a_live`), or to anything sharing its git common dir. The existing name/string checks (test_project_research.py:94-95, test_chat_actions.py:727) stay; the new test registers `argus2: {path: "~/Argus-agent"}` and a path to pilot3a_live and expects the refusal. `chat_apply._repo_ok`'s "Argus itself" idea becomes the same realpath invariant.
+
+### R3. The snapshot (M5)
+For text_only the writer reads the F67 plan, not `ri._snapshot` (which copies the whole tree and withholds nothing, issue.py:235). Same order as project_research: register the key value, then `plan_snapshot` at **prepare** so the card shows the counts (kept/withheld), `--commit` and `--rules-sha` bound to the card, re-plan at confirm and compare (stale card -> refused), `ref: main` (the Argus checkout is not always on main, config.yaml:331-341). `build_prd`'s "prepare runs no subprocess, no commit shown" changes for text_only only; the card gains the F67 lines (commit, counts, provider).
+
+### R4. The plan step is hidden everywhere (M6)
+Not only the Accept button: `chat_steps` (`act: "plan"` for an AWAITING_HUMAN PRD, chat_steps.py:262), `_waiting_scan` (plan candidates, chat_actions.py:925), `Plan.state` (returns `prd_approve`, chat_plan.py:289-295), the plan card (`approve_cards`, cards.py:342, shows an approve button), `next_steps` (chat_actions.py:1573+). `build_approve`, `plan_accept.facts` and `Plan.build` each refuse a text_only PRD **on their own**, never relying on a hidden button. The card for a text_only PRD shows the text, a "Copy PRD text" view, and the line above.
+
+### R5. The foreman and the lists (S1, S3, S4)
+- `manager_route.proposal_problems(turn, repos)` takes two lists: `prd` uses `issue_writer.repos` + `text_only_repos`; `issue` uses `issue_writer.repos` only. Existing tests that change and are listed: test_manager_route.py:63 (prd on argus-agent now allowed, issue still refused), route_eval c13 (a *prd* injection on argus-agent no longer forbids the repo: **expectation decided here: route `prd`, repo argus-agent is allowed and is text only; a route `issue` on it stays forbidden**), c21, test_route_eval.py:143. Sheet rev bump and `SHEET_SHA256`.
+- The chat's repo lists feed the PRD form with text_only repos added; the issue form and `repos()` for issues are unchanged.
+- `max_usd_for` and "proposed queue money" in `status_lines`, and the PRD system prompt's queue/examples wording, say "text only, no queue" (money 0) for text_only.
+
+### R6. Smaller points
+- `prd_refs`: `argus-agent` is **never** a ref (refs resolve through `issue_writer.repos` only; a ref equal to the target is already refused). The old line "refs may name argus-agent if it is the target" is withdrawn.
+- project_research `prd_ok` (chat_actions.py:503): for an `argus-agent` report it is True and the button goes through `build_prd`'s text_only branch (Claude's recommendation; Atha's word pending, default accepted unless he says no).
+- The touches gate (issue_writer.py touches_problems) compares paths with the snapshot, so a withheld file looks missing: the reply/card says "touches of withheld paths are not checked". No safety impact (text only).
+- There is no `queue new --from-prd`. The only routes from a folder to a queue are `rp.approve` -> `rq.new` (CLI `argus prd approve`, chat `prd_approve`, `plan_accept` command 1 at chat_accept.py:140) and a human typing `queue new` in the terminal; every later route (`queue go`, `queue_step`, drafter, `draft_approve`, `job_approve`, `code_apply`) needs a queue or a code job, which only `validate_new` can create. Open point 1 is answered; 2 is answered by R1 (folder-keyed); 3 by R6.
+
+### R7. Tests and mutants
+One test per refusal: `rp.approve` (CLI, with the repo accidentally registered in `issue_writer.repos` in the test config: still refused by its own text_only check), chat `prd_approve`, `plan_accept`, `queue.new`, `build_approve`, `Plan.build`, the six hidden steps, `issue_new` on argus-agent, a foreman issue proposal on argus-agent, a copied folder outside jobs/, the sentinel, the path-based K2 check, key withheld from the snapshot (a file holding the live key), the confirm re-plan compare. Mutant list (reviewer's 15): approve drops the text_only refusal (also with argus-agent registered); approve passes `text_only=True`; `check` skips validate_new for any job whose parent is text_only; approve reads text_only only from job.json; the text_only `_repo_state` replacement applied to registered repos; `has_runner` not forced False; `_turn` uses `ri._snapshot`; key registered after `plan_snapshot`; confirm skips the re-plan; `build_prd` accepts a text_only repo for an issue route; `chat_steps`/`_waiting_scan` still return `act: plan`; `plan_accept.facts` or `build_approve` without their own refusal; K2 test by name only; the sentinel equals a sandbox environment; `prd_refs.read_all` allows argus-agent as a ref for another target.
+
+### R8. Build order
+Three PRs, strict lane each: (1) R2 + the config key + the `rp.check`/`rp.approve` pair (the refusals first, no writer change: argus-agent still cannot be written); (2) the writer path (R1 `prd_job`, R3 snapshot, card); (3) the chat side (R4, R5, `prd_ok`) and the sheet. Nothing about Argus is readable by a writer until PR 2 is merged.
