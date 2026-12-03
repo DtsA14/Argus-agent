@@ -972,7 +972,9 @@ class Actions:
             raise Refusal(400, "form", "a PRD job takes a repository and a message and nothing else")
         repo, text = params.get("repo"), normalize(params.get("message") or "")
         repos = (cfg.get("issue_writer") or {}).get("repos") or {}
-        if repo in k2.text_only_repos(cfg) and repo not in repos:
+        if repo in k2.text_only_repos(cfg):
+            if repo in repos:                      # load_config refuses this; a config that got here anyway is no PRD form's business: the CLI would decide differently from this card
+                raise Refusal(409, "config", "that repository is listed both as text only and as one the writers may change; the configuration is not valid")
             return self._build_prd_text_only(cfg, repo, text)
         if repo not in repos:
             raise Refusal(400, "form", "that repository is not one the writer reads")

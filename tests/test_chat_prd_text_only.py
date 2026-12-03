@@ -66,8 +66,19 @@ def test_confirm_starts_the_cli_with_the_commit_and_rules_of_the_card_and_the_me
 
 def test_a_commit_that_moved_between_the_card_and_the_confirm_is_refused(svc):
     token = prep(svc)[1]["token"]
-    (svc.repo / "src" / "shop.py").write_text("def total(items):\n    return 0\n")
-    tpr.td.git(svc.repo, "commit", "-qam", "moved")
+    tpr.td.git(svc.repo, "commit", "-q", "--allow-empty", "-m", "moved")          # the copy is the same, only the commit moved
+    s, d = svc.confirm(token)
+    assert s == 409 and svc.actions.spawner.calls == []
+
+
+def test_a_changed_copy_with_the_same_commit_is_refused(svc, monkeypatch):
+    token = prep(svc)[1]["token"]
+    real = sp.plan_snapshot
+
+    def other(repo, commit):
+        p = real(repo, commit)
+        return sp.Plan(**{**p.__dict__, "snapshot_sha256": "0" * 64}) if hasattr(p, "__dict__") else p
+    monkeypatch.setattr(sp, "plan_snapshot", other)
     s, d = svc.confirm(token)
     assert s == 409 and svc.actions.spawner.calls == []
 
@@ -110,7 +121,7 @@ def test_an_ordinary_repository_keeps_its_card_and_its_cli(tmp_path):
         s.stop()
 
 
-def test_a_name_in_both_lists_takes_the_ordinary_path_not_the_text_only_card(tmp_path):
+def test_a_name_in_both_lists_is_refused_not_given_either_card(tmp_path):
     repo = tpr.make_repo(tmp_path)
     (tmp_path / "svc").mkdir(exist_ok=True)
     c = config(repo)
@@ -118,6 +129,48 @@ def test_a_name_in_both_lists_takes_the_ordinary_path_not_the_text_only_card(tmp
     s = t.Service(tmp_path / "svc", cfg=c)
     try:
         st, d = s.prepare(action="prd_new", repo=NAME, message=MSG)
-        assert st == 200 and "counts" not in d["card"] and "Text only" not in d["card"]["data_sent"]
+        assert st == 409 and "token" not in (d or {}) and s.actions.spawner.calls == []
     finally:
         s.stop()
+
+
+def test_the_card_counts_what_is_left_out_and_scrubs_the_names(svc):
+    (svc.repo / ".env").write_text("A=1\n")
+    tpr.td.git(svc.repo, "add", "-f", ".env")
+    tpr.td.git(svc.repo, "commit", "-qm", "env")
+    c = prep(svc)[1]["card"]
+    assert c["counts"]["withheld_name"] == 1 and ".env" in c["withheld"]
+    held = sum(v for k, v in c["counts"].items() if k != "kept")
+    assert held == 1 and f"({c['counts']['kept']} files, 1 left out)" in c["data_sent"]
+
+
+def test_no_token_without_the_writers_key(tmp_path):
+    repo = tpr.make_repo(tmp_path)
+    (tmp_path / "svc").mkdir(exist_ok=True)
+    s = t.Service(tmp_path / "svc", cfg=config(repo), environ={})
+    try:
+        st, d = s.prepare(action="prd_new", repo=NAME, message=MSG)
+        assert st in (409, 503) and "token" not in (d or {})
+    finally:
+        s.stop()
+
+
+def test_a_broken_ref_or_path_is_refused_at_prepare(tmp_path):
+    repo = tpr.make_repo(tmp_path)
+    (tmp_path / "svc").mkdir(exist_ok=True)
+    for bad in ({"path": str(tmp_path / "nowhere"), "ref": "HEAD"}, {"path": str(repo), "ref": "no-such-branch"}, {"path": str(repo), "ref": "--x"}):
+        c = config(repo)
+        c["prd_writer"]["text_only_repos"] = {NAME: bad}
+        s = t.Service(tmp_path / "svc", cfg=c)
+        try:
+            st, d = s.prepare(action="prd_new", repo=NAME, message=MSG)
+            assert st in (409, 400) and "token" not in (d or {}), bad
+        finally:
+            s.stop()
+
+
+def test_the_audit_names_the_repository_and_the_commit_and_never_the_message(svc):
+    svc.confirm(prep(svc)[1]["token"])
+    assert MSG not in svc.actions.audit_path.read_text()
+    last = [r for r in svc.audit() if r.get("attempt") == "confirm" or r.get("ok") == "confirm"][-1]
+    assert last["repo"] == NAME and last["commit"] == tpr.sha_of(svc.repo)[:12]
