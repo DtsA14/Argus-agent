@@ -228,7 +228,7 @@ class Actions:
     def cfg(self):
         try:
             c = self._cfg() if callable(self._cfg) else self._cfg
-        except (OSError, ValueError):
+        except (OSError, ValueError, ConfigError):
             raise Refusal(503, "config", "the config cannot be read") from None
         if not isinstance(c, dict):
             raise Refusal(503, "config", "the config cannot be read")

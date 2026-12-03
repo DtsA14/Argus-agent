@@ -431,7 +431,7 @@ def main(argv=None, deps=None):
         from router import chat as rchat
         try:
             cfg = load_config(o.config)
-        except (OSError, ValueError) as e:             # the config cannot be read: the chat still serves the jobs, read only
+        except (OSError, ValueError, ConfigError) as e:             # the config cannot be read (or breaks K2): the chat still serves the jobs, read only
             print(f"argus chat: the config cannot be read ({type(e).__name__}); read only", file=sys.stderr, flush=True)
             cfg = None
         rchat.serve(Path(o.jobs_dir), cfg=cfg, config_path=o.config, load=(lambda: load_config(o.config)), port=o.port,

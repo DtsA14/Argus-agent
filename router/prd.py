@@ -223,7 +223,7 @@ def text_only_problem(dir_, files, cfg):
         return k2.REFUSAL
     try:
         job = json.loads((Path(dir_).resolve().parent / "job.json").read_text("utf-8"))
-        if isinstance(job, dict) and isinstance(job.get("inputs"), dict) and job["inputs"].get("text_only") is True:
+        if isinstance(job, dict) and ((isinstance(job.get("inputs"), dict) and job["inputs"].get("text_only")) or job.get("text_only")):      # any truthy value, in inputs (what the writer job writes) or at the top
             return k2.REFUSAL
     except (OSError, ValueError, RecursionError):
         pass
