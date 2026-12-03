@@ -253,20 +253,21 @@ def test_a_reference_never_names_a_text_only_repository_either_way(tmp_path, nam
 
 # ---- review of PR 3: the words and the reply box ----------------------------------------------------------------------
 
-def test_the_plan_card_carries_text_only_and_the_topic_step_offers_no_reply(svc):
+def test_the_plan_card_carries_text_only_and_the_topic_step_offers_a_reply_but_no_plan(svc):
     make(svc)
     assert svc.actions.approve.plan(PJOB)["text_only"] is True
     [step] = svc.actions.steps_view._prd(PJOB, set())[:1]
-    assert step["writer"]["can_reply"] is False
+    assert step["writer"]["can_reply"] is True and step["act"] is None            # PR 4a: the writer's questions can be answered in the chat; there is still no plan to accept
     make(svc, text_only=False)
     assert svc.actions.approve.plan(PJOB)["text_only"] is False
     [step] = svc.actions.steps_view._prd(PJOB, set())[:1]
     assert step["writer"]["can_reply"] is True
 
 
-def test_the_page_says_so_in_words_and_hides_the_reply_box_for_a_text_only_plan():
+def test_the_page_says_so_in_words_and_draws_the_reply_box_for_a_text_only_plan_too():
     assert 'st === "AWAITING_HUMAN" && f.text_only === true' in JS and "tidak ada antrean" in JS
-    assert re.search(r'function replyBox\(id, d\) \{.*?d\.text_only === true\) \{ return box; \}', JS, re.S)
+    m = re.search(r'function replyBox\(id, d\) \{(.*?)\n    var ta = ', JS, re.S)
+    assert m and "text_only" not in m.group(1) and 'd.state !== "AWAITING_HUMAN" && d.state !== "WRITE_FAILED"' in m.group(1)
 
 
 def test_the_one_tap_also_needs_the_explicit_text_only_marker_to_be_absent():

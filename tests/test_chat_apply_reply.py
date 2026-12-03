@@ -194,6 +194,131 @@ def test_a_reply_needs_the_writers_key_and_one_turn_of_budget_and_a_repository_t
     assert s == 409 and "not finished" in json.dumps(out)
 
 
+# ---- K2 step 1, PR 4a: a reply to a PRD about Argus ----------------------------------------------------------------------------------
+
+def text_only_cfg(svc, listed=True, ref="main"):
+    cfg = cfg_with_athena()
+    if listed:
+        cfg["prd_writer"] = {**cfg.get("prd_writer", {}), "text_only_repos": {"argus-agent": {"path": str(svc.home / "argus"), "ref": ref}}}
+    svc.actions._cfg = cfg
+
+
+def text_only_job(svc, flag=True, repo=None, ref="main"):
+    d = prd_job(svc)
+    tac.edit_job(d, lambda j: (j["inputs"].pop("environment"), j["inputs"].update(
+        repo=repo or str(svc.home / "argus"), repo_name="argus-agent", ref=ref, **({"text_only": True} if flag else {}))))
+    return d
+
+
+def test_a_reply_to_a_prd_about_argus_is_prepared_without_a_queue_check_and_says_so(svc, monkeypatch):
+    text_only_cfg(svc)
+    text_only_job(svc)
+    monkeypatch.setattr(pj, "_repo_state", lambda *a, **k: (_ for _ in ()).throw(AssertionError("a text-only PRD has no queue to check")))
+    status, out = reply(svc)
+    assert status == 200, out
+    assert svc.spawner.calls == []
+    c = out["card"]
+    assert c["text_only"] is True and c["repo"] == "argus-agent" and "Nothing is queued" in c["note"] and "lapses" not in c["note"] and "runs_code" not in c
+    status, body = confirm(svc, out)
+    assert status == 200 and body == {"job": PJOB, "started": True}
+    a = svc.spawner.calls[-1]["argv"]
+    assert a[a.index("prd"):a.index("prd") + 2] == ["prd", "reply"] and a[-2:] == ["--", PJOB]
+
+
+def test_an_ordinary_prd_reply_still_checks_the_queue_side_and_is_not_marked_text_only(svc, monkeypatch):
+    seen = []
+    monkeypatch.setattr(pj, "_repo_state", lambda *a, **k: seen.append(a))
+    prd_job(svc)
+    status, out = reply(svc)
+    assert status == 200 and len(seen) == 1 and "text_only" not in out["card"] and "lapses" in out["card"]["note"]
+
+
+@pytest.mark.parametrize("listed, flag, repo, ref", [
+    (False, True, None, "main"),                      # the job says text only, the repository is not listed any more
+    (True, False, None, "main"),                      # the repository is listed, the job lost its flag
+    (True, True, "/elsewhere", "main"),               # the job's path is not the configured one
+    (True, True, None, "other"),                      # the job's ref is not the configured one
+])
+def test_a_reply_to_a_prd_about_argus_is_refused_when_the_job_and_the_configuration_disagree(svc, monkeypatch, listed, flag, repo, ref):
+    text_only_cfg(svc, listed=listed)
+    text_only_job(svc, flag=flag, repo=repo, ref=ref)
+    monkeypatch.setattr(pj, "_repo_state", lambda *a, **k: (_ for _ in ()).throw(AssertionError("never reached")))
+    status, out = reply(svc)
+    assert status == 409 and svc.spawner.calls == [] and "token" not in out
+
+
+def test_a_reply_to_a_prd_about_argus_still_needs_the_state_the_key_and_a_turn_of_budget(svc):
+    text_only_cfg(svc)
+    d = text_only_job(svc)
+    tac.edit_job(d, lambda j: j.update(state="WRITING"))
+    assert reply(svc)[0] == 409
+    tac.edit_job(d, lambda j: j.update(state="AWAITING_HUMAN", max_usd=0.2))
+    assert reply(svc)[0] == 409
+    tac.edit_job(d, lambda j: j.update(max_usd=1.5))
+    svc.actions.environ = {}
+    assert reply(svc)[0] == 409
+
+
+def test_the_card_uses_the_clis_own_text_only_test_and_the_code_warning_stays_for_an_ordinary_job(svc):
+    cfg = cfg_with_athena()
+    svc.actions._cfg = cfg
+    assert "runs_code" in (lambda o: o["card"])(reply_after(svc, prd_job(svc)))              # the fixture environment has an example runner: an ordinary card says so
+    for edit in (lambda j: j["inputs"].update(text_only="yes"), lambda j: j.update(text_only=True)):      # a flag the CLI does not read as text only
+        tac.edit_job(prd_job(svc), edit)
+        c = reply(svc)[1]["card"]
+        assert "text_only" not in c and "lapses" in c["note"] and "runs_code" in c
+
+
+def reply_after(svc, d):
+    status, out = reply(svc)
+    assert status == 200, out
+    return out
+
+
+def test_a_text_only_card_has_no_code_warning_even_with_an_environment_and_the_confirm_has_no_rebase(svc):
+    text_only_cfg(svc)
+    d = text_only_job(svc)
+    tac.edit_job(d, lambda j: j["inputs"].update(environment="athena_py312"))
+    status, out = reply(svc)
+    assert status == 200 and "runs_code" not in out["card"]
+    assert confirm(svc, out)[0] == 200
+    a = svc.spawner.calls[-1]["argv"]
+    assert "--rebase" not in a and a[a.index("prd"):a.index("prd") + 2] == ["prd", "reply"]
+
+
+def test_a_text_only_reply_card_is_refused_at_confirm_when_the_configuration_changes_in_between(svc):
+    text_only_cfg(svc)
+    text_only_job(svc)
+    status, out = reply(svc)
+    assert status == 200
+    text_only_cfg(svc, listed=False)
+    assert confirm(svc, out)[0] == 409 and svc.spawner.calls == []
+
+
+def test_a_reply_to_a_job_without_inputs_is_refused_not_a_crash(svc):
+    text_only_cfg(svc)
+    d = text_only_job(svc)
+    tac.edit_job(d, lambda j: j.pop("inputs"))
+    status, out = reply(svc)
+    assert status in (409, 404) and svc.spawner.calls == []
+
+
+def test_a_symlink_to_the_checkout_of_argus_is_argus_itself(svc, tmp_path):
+    d = code_job(svc)
+    link = tmp_path / "looks_innocent"
+    link.symlink_to(rj.ROOT, target_is_directory=True)
+    tac.edit_job(d, lambda j: j["inputs"].update(repo=str(link)))
+    svc.actions._cfg = cfg_with_athena(path=str(link))
+    s, out = svc.prepare(**apply_params(svc))
+    assert s == 409 and "Argus itself" in json.dumps(out)
+    sub = tmp_path / "also_innocent"
+    sub.symlink_to(rj.ROOT / "router", target_is_directory=True)
+    tac.edit_job(d, lambda j: j["inputs"].update(repo=str(sub)))
+    svc.actions._cfg = cfg_with_athena(path=str(sub))
+    s, out = svc.prepare(**apply_params(svc))
+    assert s == 409 and "Argus itself" in json.dumps(out)
+
+
 def test_a_reply_card_changes_when_the_job_changes_before_the_confirm(svc):
     prd_job(svc)
     status, out = reply(svc)

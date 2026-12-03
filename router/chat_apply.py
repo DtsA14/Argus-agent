@@ -91,8 +91,11 @@ class ApplyReply:
             raise self._no(503, "cap", "the job's budget cannot be read") from None
         if left + 1e-12 < turn_cap:
             raise self._no(409, "cap", f"${left:.4f} of the job cap is left, less than one turn (${turn_cap:.2f})")
+        text_only = isinstance(i, dict) and i.get("text_only") is True          # the CLI's own test (prd_job.is_text_only); _check_mode below makes it agree with the configuration
         try:                                                 # the repository's side, as the CLI checks it before any model call: nothing is started then, so nothing is spent
-            pj._repo_state(cfg, i["repo_name"], i["commit"], a.cards.queues_dir, a.jobs_dir)
+            pj._check_mode(SimpleNamespace(data=d, id=job_id), cfg)      # a PRD about Argus is text only and its repository is still listed as such, or neither (the CLI's own rule)
+            if not text_only:
+                pj._repo_state(cfg, i["repo_name"], i["commit"], a.cards.queues_dir, a.jobs_dir)
         except rj.Refused as e:
             raise self._no(409, "repo", strip_refused(str(e))) from None
         except Exception:
@@ -100,8 +103,9 @@ class ApplyReply:
         counted = a.created_from_ui_in_window(SimpleNamespace(data=d))
         card = {"action": "prd_reply", "title": "Reply to the PRD writer", "job": job_id, "repo": i.get("repo_name"), "state": state, "message": text,
                 "turn_cap_usd": turn_cap, "left_usd": round(left, 6), "counted": counted,
-                "note": "the writer writes the plan again: the plan shown now is replaced, and an approval of it that waits lapses (its folder changes)",
-                **a.runs_code(cfg, i.get("environment"))}
+                "note": ("the writer writes the text about Argus again: the text shown now is replaced. Nothing is queued and nothing runs on Argus" if text_only
+                         else "the writer writes the plan again: the plan shown now is replaced, and an approval of it that waits lapses (its folder changes)"),
+                **({"text_only": True} if text_only else a.runs_code(cfg, i.get("environment")))}
         return card, {"job": job_id, "message": text}
 
     # ---- the install card, once ---------------------------------------------------------------------------------------------
