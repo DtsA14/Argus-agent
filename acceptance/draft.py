@@ -474,6 +474,46 @@ def reference_problems(contract, new_paths, ws, patch, sandbox_cfg, validate=run
     return problems, seen
 
 
+NAMED_PATH = re.compile(r"[A-Za-z0-9_.][A-Za-z0-9_./@+\[\]-]*")
+NAMED_MAX = 10
+
+
+def protected_named(draft, issue, protected, base_dir):
+    """The files of the repository's own protected list (`.argus/protected`, the intake record's `protected`) that the issue text or the plan names and the draft does not
+    change: the agent can never change them, so that part of the issue is not covered, and a draft that silently leaves it out looks complete (pomodoro pilot, issue 4). A name
+    counts only when it is a file of the intake (so a word of the sentence never does), is not a path of the draft's own tests, and matches a protected glob. At most NAMED_MAX."""
+    globs = protected.get("globs") if isinstance(protected, dict) else None
+    if not globs:
+        return []
+    own = {t["path"] for key in ("new_tests", "changed_tests") for t in draft.get(key) or [] if isinstance(t, dict) and isinstance(t.get("path"), str)}
+    words = [w.rstrip(".") for w in NAMED_PATH.findall(issue if isinstance(issue, str) else "")]
+    root, out = Path(base_dir), []
+    for name in [*(draft.get("plan") or {}).get("files", []), *words]:
+        name = name[2:] if isinstance(name, str) and name.startswith("./") else name
+        if not isinstance(name, str) or name in out or name in own or not _inside(name):
+            continue
+        try:                                    # the plan is model output and the issue is text: a name is asked about only as a relative path inside the intake, never a link
+            ok = ct.matches(name, globs) and (root / name).is_file() and not any((root / part).is_symlink() for part in _parents(name))
+        except OSError:
+            ok = False
+        if ok:
+            out.append(name)
+            if len(out) == NAMED_MAX:
+                break
+    return out
+
+
+def _inside(name):
+    """A relative path of plain parts (an absolute one has an empty first part): not empty, no `..`, no part over 255 bytes (the file system answers with an error for it)."""
+    parts = name.split("/")
+    return bool(name) and all(p not in ("", "..", ".") and len(p.encode("utf-8", "replace")) <= 255 for p in parts) and "\0" not in name
+
+
+def _parents(name):
+    parts = name.split("/")
+    return ["/".join(parts[:i]) for i in range(1, len(parts) + 1)]
+
+
 def check(draft, *, task, issue, max_usd, max_iterations, reference_patch, sandbox_cfg, root=".",
           profiles, validate=run_validation, collect=collect_nodes, red=red_check, web=False, research=None):
     """The full report on a draft. ok only when every check passed. reference_patch=None: no reference check (W2b),
@@ -492,6 +532,7 @@ def check(draft, *, task, issue, max_usd, max_iterations, reference_patch, sandb
     if base is None or base.get("kind", "intake") != "intake":
         return {**report, "problems": [f"no intake named {draft['base']!r}"]}
     base_dir = root / "fixtures" / "repos" / draft["base"]
+    report["protected_named"] = protected_named(draft, issue, base.get("protected"), base_dir)
     problems = intake.check(base, base_dir)
     if problems:
         return {**report, "problems": [f"intake {draft['base']}: {p}" for p in problems]}

@@ -365,7 +365,7 @@ def draft_summary(draft, report, stage):
             red.append({"validation": _short(v.get("id"), 160), "test": _short(n, 300),
                         "status": _short((b.get("must_pass") or {}).get(n), 40),
                         "reason": _short(line[len(n) + 2:] if line.startswith(n + ": ") else line, 500)})
-    warn = cd.warnings(draft) + [w for w in [cd.call_path_warning(draft, report)] if w]
+    warn = cd.warnings(draft) + [w for w in [cd.call_path_warning(draft, report)] if w] + cd.protected_warnings(report)
     return {"draft_sha256": report["draft_sha256"],
             "cost": {"usd": _money(stage.get("usd")), "cap_usd": _money(stage.get("cap_usd"))},
             "conflicts": _list(dr.conflict_entries(draft), 500),

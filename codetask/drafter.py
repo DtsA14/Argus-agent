@@ -1051,6 +1051,16 @@ def warnings(draft):
     return out
 
 
+def protected_warnings(report):
+    """One warning per protected file the issue or the plan names and the draft leaves out (acceptance.draft.protected_named, kept in check_report.json). The report may be a
+    file someone edited: only a short list of short strings is read, anything else is no warning."""
+    names = (report or {}).get("protected_named")
+    if not isinstance(names, list):
+        return []
+    return [f"the issue or the plan names `{cell(n, 200)}`, which the repository protects ({intake.PROTECTED_FILE}): the draft cannot change it, so that part of the issue is not covered"
+            for n in names[:dr.NAMED_MAX] if isinstance(n, str) and 0 < len(n) <= 200]
+
+
 def call_path_warning(draft, report):
     """SPEC_DRAFT_CALL_PATH 2.3: the call path outside writable as one warning for the human, or None."""
     outside = call_path_outside(draft, report or {})
@@ -1104,7 +1114,7 @@ def review_text(run_id, inputs, state, cost, source=None):
         out += [f"- {cell(s, 500)}" for s in p["steps"]] + ["", "Risks:"] + [f"- {cell(r, 500)}" for r in p["risks"]]
         out += ["", "## Scope", "", "Writable: " + ", ".join(f"`{cell(w)}`" for w in c["scope"]["writable"]),
                 "", "Protected: " + ", ".join(f"`{cell(w)}`" for w in c["scope"]["protected"])]
-        warn = warnings(draft) + [w for w in [call_path_warning(draft, report)] if w]
+        warn = warnings(draft) + [w for w in [call_path_warning(draft, report)] if w] + protected_warnings(report)
         out += (["", "**Warnings:**", ""] + [f"- {w}" for w in warn]) if warn else ["", "No scope warnings."]
         out += ["", "## Validations", ""]
         for v in c["validation"]:
