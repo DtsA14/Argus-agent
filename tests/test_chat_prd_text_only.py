@@ -174,3 +174,14 @@ def test_the_audit_names_the_repository_and_the_commit_and_never_the_message(svc
     assert MSG not in svc.actions.audit_path.read_text()
     last = [r for r in svc.audit() if r.get("attempt") == "confirm" or r.get("ok") == "confirm"][-1]
     assert last["repo"] == NAME and last["commit"] == tpr.sha_of(svc.repo)[:12]
+
+
+def test_the_writers_own_preflight_can_refuse_the_card(svc, monkeypatch):
+    from router import job as rj
+    from router import prd_job as pj
+
+    def no(cfg, cap):
+        raise rj.Refused("the writer cannot be funded")
+    monkeypatch.setattr(pj, "_preflight", no)
+    s, d = prep(svc)
+    assert s == 409 and "token" not in (d or {}) and svc.actions.spawner.calls == []
