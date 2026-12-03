@@ -706,6 +706,7 @@
   // ---- F67: project research. The answer is text from a model about files in a project: it goes on the page as text under the server's banner; the quotes were checked by the harness against the files, the answer was not. ----
   var preadJobs = [], preadRepos = [];
   var openPread = null;
+  var PRD_FILL_MAX = 4000;                              // the PRD text limit of the server (prd_writer.message_max), in code points
   var preadSeq = 0;                                     // a draw belongs to the last request: an older answer draws nothing
   var preadLive = false;                                // the open job can still change, so the poll redraws it
   function preadCard(t) {
@@ -773,6 +774,19 @@
           });
           (rp.unknown || []).forEach(function (u) { say(c, "model", "not found out (written by a model)", u, "say"); });
         }
+      }
+      if (d.prd_ok === true && rp && typeof rp.answer === "string" && rp.answer !== "" && !rp.withheld) {       // only a fill-in of the PRD form: nothing is sent, nothing starts, no source is recorded
+        var use = el("button", null, "Use as PRD input");
+        use.type = "button";
+        use.addEventListener("click", function () {
+          var text = Array.from("Pertanyaan: " + d.question + "\n\nJawaban riset (bacaan model, belum dicek): " + rp.answer).slice(0, PRD_FILL_MAX).join("");
+          repoSel.value = d.repo;
+          setMode("prd");
+          message.value = text;
+          grow();
+          showNote("Filled from project question " + d.id + ". It is a model's reading, not proof. Edit it, then tap Prepare as always.");
+        });
+        c.appendChild(use);
       }
       if (d.last_run && d.last_run.code !== 0 && d.last_run.line) { c.appendChild(el("p", "note", "Last run: " + d.last_run.line)); }
       stream.appendChild(c);
