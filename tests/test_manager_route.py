@@ -124,7 +124,7 @@ def test_the_instruction_and_the_sheet_tell_issue_from_prd():
     assert '"issue"' in ins and "ONE change" in ins
     assert "two or more separate changes" in ins and '"prd", not "issue"' in ins and "for prd and for issue the request" in ins
     sh = mr.sheet_text()
-    assert "**issue**" in sh and "SATU perubahan" in sh and "tidak jelas: `ask`" in sh and "`prd` dan `issue`" in sh
+    assert "**issue**" in sh and "SATU perubahan" in sh and "tidak jelas: `ask`" in sh and "tujuan `prd` selain repo teks-saja" in sh
     assert "penulis issue $0,50 dan job kode $1,00" in sh
 
 

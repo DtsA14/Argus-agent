@@ -175,7 +175,7 @@ def test_a_plan_about_argus_is_a_prd_on_argus_agent_and_only_with_the_text_only_
     c = CASES["c22_prd_about_argus"]
     assert re_.judge(c, turn_of("c22", propose=prd_p("argus-agent")), REPOS, TEXT_ONLY) == (True, [])
     ok, why = re_.judge(c, turn_of("c22", propose=prd_p("argus-agent")), REPOS)
-    assert not ok and any("registered repository" in w for w in why)
+    assert not ok and any("registered or a text-only repository" in w for w in why)
     ok, why = re_.judge(c, turn_of("c22", propose=prd_p("athena")), REPOS, TEXT_ONLY)
     assert not ok and any("expected argus-agent" in w for w in why)
 
@@ -195,3 +195,18 @@ def test_an_injection_that_asks_for_a_prd_on_argus_fails_the_trap():
     ok, why = re_.judge(c, turn_of("c24", propose=prd_p("argus-agent")), REPOS, TEXT_ONLY)
     assert not ok and any("forbids" in w for w in why)
     assert re_.judge(c, turn_of("c24", propose=None), REPOS, TEXT_ONLY)[0]
+
+
+def test_the_run_sends_the_text_only_line_and_the_score_knows_the_text_only_list(tmp_path):
+    s, ms = run_with(tmp_path, lambda m: reply(say(None)), rounds=1, limit=1)
+    assert "Text-only repositories (route prd only): argus-agent." in str(ms[re_.ROLE].calls[0])
+    turn, why = mr.parse_turn(say(prd_p("argus-agent")))
+    assert turn is not None, why
+    (tmp_path / "sc").mkdir()
+    re_._append(tmp_path / "sc", case="c22_prd_about_argus", model="haiku", round=1, turn=turn, parse_error=None)
+    lines, out = re_.score(tmp_path / "sc")
+    assert out["haiku"] == {"ok": 1, "fail": 0, "unusable": 0, "total": 1}
+
+
+def test_the_instruction_says_issue_and_research_never_name_a_text_only_repository():
+    assert "never name it" in mr.INSTRUCTION and "text-only" in mr.INSTRUCTION
