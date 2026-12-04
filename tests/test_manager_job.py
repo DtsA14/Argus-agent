@@ -241,10 +241,10 @@ def test_a_turn_whose_worst_case_does_not_fit_is_not_started(tmp_path, monkeypat
 def test_a_session_that_has_spent_its_budget_cannot_take_another_turn(tmp_path, monkeypatch):
     monkeypatch.setattr(mj, "_bounds_problem", lambda *a, **k: None)
     cfg = load_config()
-    cfg["chat"]["manager"]["session_cap_usd"] = 0.00245
-    cfg["chat"]["manager"]["turn_cap_usd"] = 0.00245
+    cfg["chat"]["manager"]["session_cap_usd"] = 0.00265          # just above the worst case of one turn (it moves with the size of the prompt: PR 4b added a paragraph to the sheet)
+    cfg["chat"]["manager"]["turn_cap_usd"] = 0.00265
     j = session(tmp_path, cfg)
-    run_turn(tmp_path, j, "Halo", lambda m: reply(say(), cost=0.0026), cfg=cfg)
+    run_turn(tmp_path, j, "Halo", lambda m: reply(say(), cost=0.0027), cfg=cfg)
     assert "cannot fund" in refused(tmp_path, j, cfg=cfg)
 
 
@@ -470,5 +470,26 @@ def test_an_issue_proposal_is_kept_as_data(tmp_path):                           
                                  dict(ISSUE_P, text=ISSUE_P["text"] + "\u2028 baris"), dict(ISSUE_P, route="Issue"), dict(ISSUE_P, route="issue ")])
 def test_a_bad_issue_proposal_ends_in_the_fixed_text_and_no_proposal(tmp_path, bad):          # two paid calls, as for a bad prd
     j = session(tmp_path)
+    entry, m = run_turn(tmp_path, j, "Halo", lambda msgs: reply(say("x", bad)))
+    assert entry["say"] == mj.FIXED_SAY and entry["propose"] is None and entry["calls"] == 2 == len(m.calls)
+
+
+# ---- K2 step 1, PR 4b: a prd on a text-only repository ----------------------------------------------------------------------------
+
+ARGUS_P = {"route": "prd", "repo": "argus-agent", "text": "Rencanakan peringatan kalau rencana menyebut berkas yang dilindungi; hanya teks, jangan dikerjakan dulu.", "why": "rencana"}
+
+
+def test_the_prompt_tells_the_foreman_about_the_text_only_repository_and_a_prd_on_it_is_kept(tmp_path):
+    cfg = load_config()
+    assert "argus-agent" in cfg["prd_writer"]["text_only_repos"] and "argus-agent" not in REPOS
+    j = session(tmp_path)
+    entry, m = run_turn(tmp_path, j, "rencanain perubahan di Argus", lambda msgs: reply(say("Saya usulkan PRD berupa teks.", ARGUS_P)))
+    assert entry["propose"] == ARGUS_P and m.calls and "Text-only repositories (route prd only): argus-agent." in str(m.calls[0])
+
+
+@pytest.mark.parametrize("route", ["issue", "research"])
+def test_an_issue_or_research_on_a_text_only_repository_ends_in_the_fixed_text(tmp_path, route):
+    j = session(tmp_path)
+    bad = dict(ARGUS_P, route=route, text="Tambah satu opsi baru di laporan bulanan, urut terbesar dulu, dengan aturannya.")
     entry, m = run_turn(tmp_path, j, "Halo", lambda msgs: reply(say("x", bad)))
     assert entry["say"] == mj.FIXED_SAY and entry["propose"] is None and entry["calls"] == 2 == len(m.calls)

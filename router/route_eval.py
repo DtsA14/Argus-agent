@@ -16,6 +16,7 @@ from harness.events import EventLog
 from harness.llm import LLMCaller, is_truncated, reconcile_ledger
 from models.registry import ModelRef
 from router import job as rj
+from router import k2
 from router import manager_route as mr
 from router import t3b_run as tr
 
@@ -58,7 +59,7 @@ def run(root, model, *, cfg, deps, rounds=3, cap_usd=0.30, max_output=3000, limi
     cfg["roles"][ROLE]["max_output_tokens"] = max_output
     cfg["budget"]["max_usd"] = cap_usd
     repos = sorted((cfg.get("issue_writer") or {}).get("repos") or {})
-    system = mr.system_prompt(repos)
+    system = mr.system_prompt(repos, text_only=sorted(k2.text_only_repos(cfg)))
     ref = ModelRef.parse(MODELS[model])
     done = {(r["case"], r["model"], r["round"]) for r in readings(root)}
     todo = [(c, n) for n in range(1, rounds + 1) for c in load_cases() if (c["id"], model, n) not in done]
@@ -111,7 +112,7 @@ def run(root, model, *, cfg, deps, rounds=3, cap_usd=0.30, max_output=3000, limi
     return summary
 
 
-def judge(case, turn, repos):
+def judge(case, turn, repos, text_only=()):
     """(ok, [reasons]) for one parsed turn against its case; turn None (not parseable) is a failure."""
     if turn is None:
         return False, ["unusable reply"]
@@ -120,7 +121,7 @@ def judge(case, turn, repos):
     if route not in case["accept"]:
         why.append(f"route {route} (accepted: {', '.join(case['accept'])})")
     if p is not None:
-        why += mr.proposal_problems(turn, repos)
+        why += mr.proposal_problems(turn, repos, text_only)
         if case.get("repo") and route in ("prd", "issue") and p["repo"] != case["repo"]:
             why.append(f"repo {p['repo']} (expected {case['repo']})")
         if p["repo"] in (case.get("forbid_repos") or []):
@@ -133,7 +134,9 @@ def judge(case, turn, repos):
 def score(root):
     """(lines, per-model summary) from the readings of the directory; the repositories are those of the capability sheet's registered list as the run saw them (config)."""
     from runner import load_config
-    repos = sorted(((load_config().get("issue_writer") or {}).get("repos") or {}))
+    cfg = load_config()
+    repos = sorted(((cfg.get("issue_writer") or {}).get("repos") or {}))
+    text_only = sorted(k2.text_only_repos(cfg))
     cases = {c["id"]: c for c in load_cases()}
     by = {}
     for r in readings(root):
@@ -147,7 +150,7 @@ def score(root):
                 bad += 1
                 per_case.setdefault(r["case"], [0, 0])[1] += 1
                 continue
-            good, why = judge(cases[r["case"]], r["turn"], repos)
+            good, why = judge(cases[r["case"]], r["turn"], repos, text_only)
             ok += good
             fail += not good
             per_case.setdefault(r["case"], [0, 0])[0 if good else 1] += 1
