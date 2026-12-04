@@ -93,7 +93,7 @@ def read(path):
 @pytest.mark.parametrize("kw,why", [
     ({"repo": "nope"}, "is not one of issue_writer.repos"),
     ({"max_usd": 5.01}, "at most"), ({"max_usd": 0}, "at most"), ({"max_usd": 0.5}, "less than one job's cap"),
-    ({"issues": []}, "1 to 8 issues"), ({"issues": ["x"] * 9}, "1 to 8 issues"), ({"issues": ["  "]}, "is empty"),
+    ({"issues": []}, f"1 to {rq.QUEUE_MAX_ITEMS} issues"), ({"issues": ["x"] * (rq.QUEUE_MAX_ITEMS + 1)}, f"1 to {rq.QUEUE_MAX_ITEMS} issues"), ({"issues": ["  "]}, "is empty"),
 ])
 def test_new_refuses_a_bad_queue_and_writes_nothing(qe, kw, why):
     with pytest.raises(rj.Refused, match=why):
@@ -854,3 +854,17 @@ def test_a_queue_approval_through_the_chat_records_ui_unless_a_claude_shell_ran_
     assert rj.actor("ui") == "ui" and rj.actor() == "terminal"
     monkeypatch.setenv("CLAUDECODE", "1")
     assert rj.actor("ui") == "claude"
+
+
+# ---- the item limit (2026-12-04: 8 -> 15) -----------------------------------------------------------------------------
+
+def test_a_queue_may_hold_the_most_items_and_one_more_is_refused(qe):
+    q = qe.new(n=rq.QUEUE_MAX_ITEMS, max_usd=5.0)
+    assert len(qe.q(q)["items"]) == rq.QUEUE_MAX_ITEMS == 15
+    with pytest.raises(rj.Refused, match="1 to 15 issues"):
+        qe.new(n=rq.QUEUE_MAX_ITEMS + 1, max_usd=5.0)
+
+
+def test_the_cards_show_every_item_a_queue_may_hold():
+    from router import cards
+    assert cards.ITEMS_MAX == rq.QUEUE_MAX_ITEMS and cards.QUEUE_ITEMS_MAX >= rq.QUEUE_MAX_ITEMS

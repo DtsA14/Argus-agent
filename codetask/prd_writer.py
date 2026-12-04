@@ -20,9 +20,9 @@ from . import issue_writer as iw
 from .tools import ListFiles, ReadFile, SearchFiles, Toolbox
 
 WRITTEN, FAILED, BLOCKED, FAILED_BUDGET = iw.WRITTEN, iw.FAILED, iw.BLOCKED, iw.FAILED_BUDGET
-VERSIONS = {"ListFiles": "2", "SearchFiles": "2", "ReadFile": "3", "SubmitPRD": "2", "RunExample": "1"}
+VERSIONS = {"ListFiles": "2", "SearchFiles": "2", "ReadFile": "3", "SubmitPRD": "3", "RunExample": "1"}
 PRD_MAX = 8000                      # characters of PRD.md (SPEC 3.4: the revision turn carries the previous folder)
-TOTAL_MAX = 16000                   # characters of all the issues together (one submit must fit max_output_tokens)
+TOTAL_MAX = 28000                   # characters of all the issues together (one submit must fit max_output_tokens); 16000 until 2026-12-04
 PATHS_MAX, FIELDS_MAX, CREATES_MAX, FIELD_MAX, PATH_LEN_MAX = 10, 20, 12, 120, 200
 CLASH_KEYS = {"file", "line", "why"}
 TOP_KEYS = {"reply", "prd_md", "items", "questions", "notes"}
@@ -300,6 +300,11 @@ SYSTEM = "\n".join([
     "ledger itself, written without /api, with via_proxy true or false: will the viewer call it through the proxy). Fields "
     "the issue relies on go in `fields`. The harness checks them against the running code and refuses what Argus does not "
     "publish or forward: change the PRD so it does not need it.",
+    "- A web app that this repository itself builds and serves is NOT the Argus viewer: never write /api/... in an issue (the "
+    "harness reads every /api/... as the viewer's proxy path and refuses it). Serve that app's endpoints without an /api prefix "
+    "(for example POST /auth/login) and declare each one in `paths` as side `ledger` with via_proxy false.",
+    "- Stay inside the limits at the first submit: at most the configured number of issues, all issues together at most "
+    f"{TOTAL_MAX} characters. Every refused submit stays in the conversation and uses up its room.",
     "- Write the word 'contract' in the PRD.",
     "- Match the issues against each other before you submit: for every name, shape or behaviour that one item produces and a later "
     "item uses (synchronous or asynchronous, what is returned, units, the order of arguments), the two issue texts must say the same "

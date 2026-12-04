@@ -539,10 +539,12 @@ def test_money_of_a_prd_job_is_its_own_total_in_the_scoreboard(tmp_path, monkeyp
 def test_the_issues_together_may_not_pass_the_total_limit(tmp_path):
     def big(n):
         return item(f"Item {n}", creates=[f"name_{n}"], text=issue_text(f"Item {n}", extra=" " + "x" * 3400))
-    items = [big(n) for n in range(1, 6)]
+    count = pw.TOTAL_MAX // 3400 + 1                      # just over the total limit, and not over max_items
+    assert count <= int(load_config()["prd_writer"]["max_items"])
+    items = [big(n) for n in range(1, count + 1)]
     env = Env(tmp_path, [submit(prd_args(items)), submit(prd_args(items[:2]))])
     env.new()
-    assert "the issues together have" in env.rejections()[0] and "more than 16000" in env.rejections()[0]
+    assert "the issues together have" in env.rejections()[0] and f"more than {pw.TOTAL_MAX}" in env.rejections()[0]
 
 
 def test_notes_cannot_close_their_own_data_block(tmp_path):
@@ -1050,3 +1052,15 @@ def test_the_writing_move_carries_via_when_the_chat_replied(tmp_path, monkeypatc
     env.reply("update", via="ui")
     e = [x for x in env.job().data["log"] if x.get("what") == "state" and x.get("new") == pj.WRITING][-1]
     assert e["actor"] == "claude" and e["via"] == "ui"
+
+
+def test_the_system_prompt_states_the_total_limit_and_keeps_an_own_web_app_off_the_viewer_paths():
+    for runs in (False, True):
+        text = pw.system_for(runs, False)
+        assert f"at most {pw.TOTAL_MAX} characters" in text and "never write /api/... in an issue" in text
+        assert "side `ledger` with via_proxy false" in text and "Every refused submit stays in the conversation" in text
+
+
+def test_the_turn_input_limit_leaves_room_for_several_refused_submits():
+    turn = load_config()["prd_writer"]["turn"]
+    assert turn["max_input_tokens"] >= 60000 and pw.VERSIONS["SubmitPRD"] == "3"

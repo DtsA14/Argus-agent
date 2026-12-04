@@ -328,7 +328,7 @@ prd_writer:
   message_max: 4000
   reply_max: 2000
   max_items: 15   # was 5 (D7); Atha 2026-12-04 for the POS prompt, which hit the output limit at 5. Needs issue_writer.max_output_tokens >= ~24000 for a full 15-item submit.
-  turn: {cap_usd: 0.30, attempt_tokens: 1200000, max_input_tokens: 40000, max_steps: 24, max_submits: 6}
+  turn: {cap_usd: 0.30, attempt_tokens: 1200000, max_input_tokens: 60000, max_steps: 24, max_submits: 6}
   # SPEC_K2_STEP1 Rev 1 (Atha 2026-12-02): repositories the PRD writer may write TEXT about and nothing else: no queue, no code job, no install (every step after the
   # writer refuses such a PRD; `prd approve` keys the refusal on the folder's own repo name). Never also in issue_writer.repos (router/k2.py checks it at load).
   text_only_repos:
