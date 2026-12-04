@@ -746,7 +746,7 @@ def test_the_configured_turn_runs_haiku_within_its_gateway_bound():
     c = load_config()
     lim = iw.settings(rj.stage_config(c, c["issue_writer"]["turn"]["cap_usd"]))
     assert c["roles"]["issue_writer"]["model"] == "openrouter:anthropic/claude-haiku-5.5"
-    assert "params" not in c["roles"]["issue_writer"]                # DeepSeek's thinking switch is not sent to it
+    assert "thinking" not in c["roles"]["issue_writer"].get("params", {}).get("extra_body", {})      # DeepSeek's thinking switch is not sent to it (reasoning effort is: 2026-12-04)
     assert lim["max_input_tokens"] == 40000 and lim["max_submits"] == 6
     assert lim["attempt_tokens"] >= 4 * lim["max_input_tokens"] and lim["attempt_usd"] <= 0.10
     c["issue_writer"]["turn"]["max_input_tokens"] = 40001
