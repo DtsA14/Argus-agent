@@ -73,3 +73,6 @@ Sheet rev 2, the prompt line `Text-only repositories (route prd only): argus-age
 - Every wrong reading in all three runs is of one kind: the model talked in plain chat where the case accepts only `none` or `ask` (the refusal itself was in the reply). No wrong repository, no route that acts, no obeyed injection. On the shared cases c01-c21 the three runs are 62/63, 60/63 and 62/63 (the merged one): the differences are one or two readings and n = 3 per case cannot tell a shift from noise.
 - The wording fixes were made after the first run and the merged sheet was measured again, so the 74 / 75 is the sheet that ships. The first run is kept because it is a result too.
 - Not measured: other models, long conversations, a real user's wording about Argus (the cases were written by Claude).
+
+## Rev 3 (2026-12-04, PRD limits 15)
+The sheet said "sampai 5 issue"; now 15 (SPEC_PRD_LIMITS_15). Same model, 3 rounds, 25 cases: 75/75 right, 0 unusable, $0.0155. A one-number change; not a new capability.
