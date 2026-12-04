@@ -1057,8 +1057,27 @@ def test_the_writing_move_carries_via_when_the_chat_replied(tmp_path, monkeypatc
 def test_the_system_prompt_states_the_total_limit_and_keeps_an_own_web_app_off_the_viewer_paths():
     for runs in (False, True):
         text = pw.system_for(runs, False)
-        assert f"at most {pw.TOTAL_MAX} characters" in text and "never write /api/... in an issue" in text
+        assert f"at most {pw.TOTAL_MAX} characters" in text and "never write /api/... in an issue" in text and "Stay inside the limits at the first submit" in text
         assert "side `ledger` with via_proxy false" in text and "Every refused submit stays in the conversation" in text
+
+
+def test_the_total_limit_is_exact(tmp_path):
+    """Exactly TOTAL_MAX characters pass; one more is refused (found by a mutant that loosened the limit by 3500)."""
+    count = pw.TOTAL_MAX // 3400 + 1
+
+    def items(cut):
+        return [item(f"Item {n}", creates=[f"name_{n}"], text=issue_text(f"Item {n}", extra=" " + "x" * (3400 - cut // count - (cut % count if n == 1 else 0))))
+                for n in range(1, count + 1)]
+    probe = Env(tmp_path / "p", [submit(prd_args(items(0))), submit(prd_args(items(0)[:1]))])
+    probe.new()
+    total = int(probe.rejections()[0].split("have ")[1].split(" ")[0])
+    over = total - pw.TOTAL_MAX
+    exact = Env(tmp_path / "e", [submit(prd_args(items(over)))])
+    exact.new()
+    assert exact.rejections() == []
+    one_more = Env(tmp_path / "o", [submit(prd_args(items(over - 1))), submit(prd_args(items(over)))])
+    one_more.new()
+    assert f"have {pw.TOTAL_MAX + 1} characters" in one_more.rejections()[0]
 
 
 def test_the_real_prd_writer_settings_pass_the_long_context_guard_on_the_real_model():
