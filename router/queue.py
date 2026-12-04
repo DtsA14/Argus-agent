@@ -34,7 +34,7 @@ from . import patch_read as pr
 
 QUEUES = rj.ROOT / "queues"
 QUEUE_MAX_USD = 5.00            # D2 (Atha 2026-11-15): the ceiling of one queue's money
-QUEUE_MAX_ITEMS = 8
+QUEUE_MAX_ITEMS = 15            # 8 until 2026-12-04 (Atha, the POS test: a PRD of 15 issues); money is still capped by QUEUE_MAX_USD
 MAX_RETRIES = 2                 # per item: a rejected attempt is retried at most twice, each with the readers' findings (2026-11-19)
 FINDINGS_MAX = 3000             # characters of findings handed to a drafter
 QUEUE_ID = re.compile(r"^q[0-9]{8}T[0-9]{6}Z-[0-9a-f]{4}$")

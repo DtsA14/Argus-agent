@@ -320,7 +320,7 @@ chat:
 
 # SPEC_PRD_WRITER 5: the PRD writer (job kind prd, `argus prd new|reply`). It reads the same repos (issue_writer.repos, K2) and
 # the same role as the issue writer (D6). The numbers are guesses to be measured on the first three PRDs (D8): max_usd is one
-# PRD job, turn one writer turn (a PRD turn writes up to max_items issues); max_items 5 (D7) because one submit must fit
+# PRD job, turn one writer turn (a PRD turn writes up to max_items issues); max_items 5 (D7), 15 since 2026-12-04 (queue and cards allow 15) because one submit must fit
 # the role's max_output_tokens. Changing this block is a strict-lane PR.
 prd_writer:
   role: issue_writer

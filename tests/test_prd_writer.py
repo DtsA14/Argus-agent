@@ -539,10 +539,12 @@ def test_money_of_a_prd_job_is_its_own_total_in_the_scoreboard(tmp_path, monkeyp
 def test_the_issues_together_may_not_pass_the_total_limit(tmp_path):
     def big(n):
         return item(f"Item {n}", creates=[f"name_{n}"], text=issue_text(f"Item {n}", extra=" " + "x" * 3400))
-    items = [big(n) for n in range(1, 6)]
+    count = pw.TOTAL_MAX // 3400 + 1                      # just over the total limit, and not over max_items
+    assert count <= int(load_config()["prd_writer"]["max_items"])
+    items = [big(n) for n in range(1, count + 1)]
     env = Env(tmp_path, [submit(prd_args(items)), submit(prd_args(items[:2]))])
     env.new()
-    assert "the issues together have" in env.rejections()[0] and "more than 16000" in env.rejections()[0]
+    assert "the issues together have" in env.rejections()[0] and f"more than {pw.TOTAL_MAX}" in env.rejections()[0]
 
 
 def test_notes_cannot_close_their_own_data_block(tmp_path):
@@ -1050,3 +1052,51 @@ def test_the_writing_move_carries_via_when_the_chat_replied(tmp_path, monkeypatc
     env.reply("update", via="ui")
     e = [x for x in env.job().data["log"] if x.get("what") == "state" and x.get("new") == pj.WRITING][-1]
     assert e["actor"] == "claude" and e["via"] == "ui"
+
+
+def test_the_system_prompt_states_the_total_limit_and_keeps_an_own_web_app_off_the_viewer_paths():
+    for runs in (False, True):
+        text = pw.system_for(runs, False)
+        assert f"at most {pw.TOTAL_MAX} characters" in text and "never write /api/... in an issue" in text and "Stay inside the limits at the first submit" in text
+        assert "side `ledger` with via_proxy false" in text and "Every refused submit stays in the conversation" in text
+
+
+def test_the_total_limit_is_exact(tmp_path):
+    """Exactly TOTAL_MAX characters pass; one more is refused (found by a mutant that loosened the limit by 3500)."""
+    count = pw.TOTAL_MAX // 3400 + 1
+
+    def items(cut):
+        return [item(f"Item {n}", creates=[f"name_{n}"], text=issue_text(f"Item {n}", extra=" " + "x" * (3400 - cut // count - (cut % count if n == 1 else 0))))
+                for n in range(1, count + 1)]
+    probe = Env(tmp_path / "p", [submit(prd_args(items(0))), submit(prd_args(items(0)[:1]))])
+    probe.new()
+    total = int(probe.rejections()[0].split("have ")[1].split(" ")[0])
+    over = total - pw.TOTAL_MAX
+    exact = Env(tmp_path / "e", [submit(prd_args(items(over)))])
+    exact.new()
+    assert exact.rejections() == []
+    one_more = Env(tmp_path / "o", [submit(prd_args(items(over - 1))), submit(prd_args(items(over)))])
+    one_more.new()
+    assert f"have {pw.TOTAL_MAX + 1} characters" in one_more.rejections()[0]
+
+
+def test_the_real_prd_writer_settings_pass_the_long_context_guard_on_the_real_model():
+    """The fake model of cfg_for has no long_context_above, so the guard never ran in the other tests: run it on the real config and the real role."""
+    cfg = rj.stage_config(load_config(), 0.30)
+    assert cfg["roles"]["issue_writer"]["model"].startswith("openrouter:anthropic/claude-haiku")
+    got = iw.settings(cfg, "prd_writer")
+    assert got["max_input_tokens"] == 40000 and pw.VERSIONS["SubmitPRD"] == "3"
+
+
+def test_the_limits_agree_with_each_other_and_the_total_is_pinned():
+    from router import cards
+    assert int(load_config()["prd_writer"]["max_items"]) <= rq.QUEUE_MAX_ITEMS == cards.ITEMS_MAX == 15
+    assert pw.TOTAL_MAX == 28000
+
+
+def test_an_item_that_serves_its_own_endpoints_without_api_passes_the_path_check(tmp_path):
+    it = item("Login", creates=["login"], text=issue_text("Login", extra=" POST /auth/login returns a token."))
+    it["paths"] = [{"side": "ledger", "path": "/auth/login", "via_proxy": False}]
+    env = Env(tmp_path, [submit(prd_args([it]))])
+    env.new()
+    assert not env.rejections()
