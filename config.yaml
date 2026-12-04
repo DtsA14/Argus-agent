@@ -503,6 +503,7 @@ roles:
     model: "openrouter:anthropic/claude-haiku-5.5"
     max_output_tokens: 32000
     timeout_s: 180
+    params: {extra_body: {reasoning: {effort: low}}}   # 2026-12-04 (Atha "A"): a POS PRD turn spent 19,805 of 32,000 output tokens on reasoning and never submitted; with low: reasoning <= 4,050, submitted (job j20261204_090112_c4bb)
   # SPEC_PROJECT_RESEARCH (F67, Atha 2026-12-02): the project reader reads a frozen copy of a project and submits a report with checked quotes.
   # The same model as the issue writer at first (Haiku 5.5 through OpenRouter); no fallback_models (a fallback would be a free model that may
   # train on the project's files: gateway.check_use refuses those for a role with repository tools). Compared with other models after PR 3.

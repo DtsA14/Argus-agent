@@ -1100,3 +1100,9 @@ def test_an_item_that_serves_its_own_endpoints_without_api_passes_the_path_check
     env = Env(tmp_path, [submit(prd_args([it]))])
     env.new()
     assert not env.rejections()
+
+
+def test_the_issue_writer_role_asks_for_low_reasoning():
+    """2026-12-04: a PRD turn spent 19,805 of 32,000 output tokens on reasoning and never submitted; with effort low the same prompt submitted (reasoning at most 4,050)."""
+    role = load_config()["roles"]["issue_writer"]
+    assert role["params"] == {"extra_body": {"reasoning": {"effort": "low"}}}
