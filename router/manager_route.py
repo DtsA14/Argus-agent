@@ -16,7 +16,7 @@ from codetask import issue_writer as iw
 
 ROOT = Path(__file__).resolve().parent.parent
 SHEET = ROOT / "docs" / "CHAT_CAPABILITIES.md"
-SHEET_SHA256 = "7386a37481f155d4127e8dca53c1afc17820fa9e2d8c099ec99b15c967603c6e"
+SHEET_SHA256 = "0a5465d75a5d79951e7fda7041de189522c8008dfebe63347ead64be93099474"
 ROUTES = ("research", "prd", "issue", "ask", "none")
 SAY_MAX = 2000
 RESEARCH_TEXT = (20, 2000)

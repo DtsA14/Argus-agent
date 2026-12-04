@@ -1061,6 +1061,23 @@ def test_the_system_prompt_states_the_total_limit_and_keeps_an_own_web_app_off_t
         assert "side `ledger` with via_proxy false" in text and "Every refused submit stays in the conversation" in text
 
 
-def test_the_turn_input_limit_leaves_room_for_several_refused_submits():
-    turn = load_config()["prd_writer"]["turn"]
-    assert turn["max_input_tokens"] >= 60000 and pw.VERSIONS["SubmitPRD"] == "3"
+def test_the_real_prd_writer_settings_pass_the_long_context_guard_on_the_real_model():
+    """The fake model of cfg_for has no long_context_above, so the guard never ran in the other tests: run it on the real config and the real role."""
+    cfg = rj.stage_config(load_config(), 0.30)
+    assert cfg["roles"]["issue_writer"]["model"].startswith("openrouter:anthropic/claude-haiku")
+    got = iw.settings(cfg, "prd_writer")
+    assert got["max_input_tokens"] == 40000 and pw.VERSIONS["SubmitPRD"] == "3"
+
+
+def test_the_limits_agree_with_each_other_and_the_total_is_pinned():
+    from router import cards
+    assert int(load_config()["prd_writer"]["max_items"]) <= rq.QUEUE_MAX_ITEMS == cards.ITEMS_MAX == 15
+    assert pw.TOTAL_MAX == 28000
+
+
+def test_an_item_that_serves_its_own_endpoints_without_api_passes_the_path_check(tmp_path):
+    it = item("Login", creates=["login"], text=issue_text("Login", extra=" POST /auth/login returns a token."))
+    it["paths"] = [{"side": "ledger", "path": "/auth/login", "via_proxy": False}]
+    env = Env(tmp_path, [submit(prd_args([it]))])
+    env.new()
+    assert not env.rejections()

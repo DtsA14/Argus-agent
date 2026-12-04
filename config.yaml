@@ -320,7 +320,7 @@ chat:
 
 # SPEC_PRD_WRITER 5: the PRD writer (job kind prd, `argus prd new|reply`). It reads the same repos (issue_writer.repos, K2) and
 # the same role as the issue writer (D6). The numbers are guesses to be measured on the first three PRDs (D8): max_usd is one
-# PRD job, turn one writer turn (a PRD turn writes up to max_items issues); max_items 5 (D7) because one submit must fit
+# PRD job, turn one writer turn (a PRD turn writes up to max_items issues); max_items 5 (D7), 15 since 2026-12-04 (queue and cards allow 15) because one submit must fit
 # the role's max_output_tokens. Changing this block is a strict-lane PR.
 prd_writer:
   role: issue_writer
@@ -328,7 +328,7 @@ prd_writer:
   message_max: 4000
   reply_max: 2000
   max_items: 15   # was 5 (D7); Atha 2026-12-04 for the POS prompt, which hit the output limit at 5. Needs issue_writer.max_output_tokens >= ~24000 for a full 15-item submit.
-  turn: {cap_usd: 0.30, attempt_tokens: 1200000, max_input_tokens: 60000, max_steps: 24, max_submits: 6}
+  turn: {cap_usd: 0.30, attempt_tokens: 1200000, max_input_tokens: 40000, max_steps: 24, max_submits: 6}
   # SPEC_K2_STEP1 Rev 1 (Atha 2026-12-02): repositories the PRD writer may write TEXT about and nothing else: no queue, no code job, no install (every step after the
   # writer refuses such a PRD; `prd approve` keys the refusal on the folder's own repo name). Never also in issue_writer.repos (router/k2.py checks it at load).
   text_only_repos:
