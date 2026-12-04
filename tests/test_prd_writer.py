@@ -175,10 +175,11 @@ def test_an_unknown_key_in_an_item_or_a_path_is_refused(tmp_path):
 
 
 def test_more_items_than_the_configured_maximum_are_refused(tmp_path):
-    items = [item(f"Item {n}", creates=[f"name_{n}"]) for n in range(1, 7)]
+    limit = int(load_config()["prd_writer"]["max_items"])
+    items = [item(f"Item {n}", creates=[f"name_{n}"]) for n in range(1, limit + 2)]
     env = Env(tmp_path, [submit(prd_args(items)), submit()])
     env.new()
-    assert "at most 5 issues" in env.rejections()[0]
+    assert f"at most {limit} issues" in env.rejections()[0]
 
 
 def test_a_reply_only_writes_no_folder_and_keeps_the_last_one(tmp_path):
@@ -482,7 +483,7 @@ def test_the_second_turn_carries_the_previous_folder_and_the_notes(tmp_path):
     env.new()
     env.reply("Ubah urutannya")
     p = env.prompts()[-1]
-    assert "where things live" in p and "Show the time next to the date" in p and "PRD.md:" in p and "At most 5 issues" in p
+    assert "where things live" in p and "Show the time next to the date" in p and "PRD.md:" in p and "At most 15 issues" in p
 
 
 # ---- the CLI ----------------------------------------------------------------------------------------------------
