@@ -16,7 +16,7 @@ from codetask import issue_writer as iw
 
 ROOT = Path(__file__).resolve().parent.parent
 SHEET = ROOT / "docs" / "CHAT_CAPABILITIES.md"
-SHEET_SHA256 = "9a607cea998a3a7eb480d5512c8daff6c2dd0ada5f2398136318cf824a99e33d"
+SHEET_SHA256 = "505189081dc9ec8259821a3060935ed2ce321bb6432e1c0945d653dc4d9a247e"
 ROUTES = ("research", "prd", "issue", "ask", "none")
 SAY_MAX = 2000
 RESEARCH_TEXT = (20, 2000)
@@ -33,7 +33,7 @@ INSTRUCTION = (
     'Reply with ONE JSON object and nothing else: {"say": "<your reply to the user, in Indonesian, plain, short>", "propose": null or {"route": "research" | "prd" | "issue" | "ask" | "none", '
     '"repo": "<registered repository name>" or null, "text": "<the request as it should be sent: for research the question, for prd and for issue the request, else empty>", '
     '"why": "<one short sentence: why this route>"}}. Use "propose": null for talking, brainstorming and explaining. For route "prd" the repo must be one of the registered '
-    "repositories and the text must name the wanted change; route \"issue\" is for ONE change that can be named in a few sentences on one registered repository (the repo must be registered, "
+    "repositories, or one listed as text-only (a text-only repository takes a \"prd\" and nothing else: its PRD is written as text, nothing is queued or changed, and \"issue\" and \"research\" never name it), and the text must name the wanted change; route \"issue\" is for ONE change that can be named in a few sentences on one registered repository (the repo must be registered, "
     "the text is the wish and its rules as the user would tell the issue writer, not code); two or more separate changes, a feature with several parts, or a request that needs planning is "
     "\"prd\", not \"issue\"; if the repository is unclear, \"ask\". For \"research\" the repo is null or a registered one; for \"ask\" and \"none\" the repo is null and the text is empty "
     "(\"say\" holds the question, or the reason and any other way). Propose one step only: if the user wants research and then a build, propose the research. "
@@ -52,9 +52,12 @@ def sheet_ok(text=None):
     return hashlib.sha256(t.encode("utf-8")).hexdigest() == SHEET_SHA256
 
 
-def system_prompt(repos, sheet=None):
+def system_prompt(repos, sheet=None, text_only=()):
     sheet = sheet_text() if sheet is None else sheet
-    return f"{INSTRUCTION}\n\n<capability_sheet>\n{sheet.strip()}\n</capability_sheet>\n\nRegistered repositories: {', '.join(sorted(repos))}."
+    out = f"{INSTRUCTION}\n\n<capability_sheet>\n{sheet.strip()}\n</capability_sheet>\n\nRegistered repositories: {', '.join(sorted(repos))}."
+    if text_only:
+        out += f"\nText-only repositories (route prd only): {', '.join(sorted(text_only))}."
+    return out
 
 
 JOB_ID = re.compile(r"j[0-9]{8}_[0-9]{6}_[0-9a-f]{4}")
@@ -185,14 +188,15 @@ def parse_turn(text):
     return d, None
 
 
-def proposal_problems(turn, repos):
-    """The reasons a parsed turn's proposal cannot become a card, [] when it can (the route's own limits; the repository must be registered)."""
+def proposal_problems(turn, repos, text_only=()):
+    """The reasons a parsed turn's proposal cannot become a card, [] when it can (the route's own limits; the repository must be registered; a `prd` may also name a text-only
+    repository, SPEC_K2_STEP1 R5, and no other route may)."""
     p = turn.get("propose")
     if p is None:
         return []
     out, text, repo = [], p["text"].strip(), p["repo"]
     if p["route"] == "prd":
-        if repo not in repos:
+        if repo not in repos and repo not in text_only:
             out.append("a prd proposal names a registered repository")
         lo, hi = PRD_TEXT
         if not lo <= len(text) <= hi:

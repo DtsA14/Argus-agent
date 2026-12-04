@@ -23,6 +23,7 @@ from harness.events import EventLog
 from harness.llm import LLMCaller, Reservation, is_truncated, reconcile_ledger
 from models.registry import ModelRef, price_for
 from router import job as rj
+from router import k2
 from router import manager_route as mr
 from router import t3b_run as tr
 
@@ -50,7 +51,7 @@ def _bounds_problem(out, cfg, role):
     if out["keep_recent_turns"] * (2 * mr.SAY_MAX + 40) + out["summary_chars"] > out["context_chars"] / 2:
         return "config chat.manager: keep_recent_turns turns of at most 4,040 characters plus summary_chars must stay within half of context_chars"
     try:
-        sysmax = len(mr.system_prompt(_repos(cfg)))
+        sysmax = len(mr.system_prompt(_repos(cfg), text_only=_text_only(cfg)))
     except OSError as e:
         return f"the capability sheet cannot be read: {e}"
     if sysmax > SYSTEM_MAX:
@@ -115,6 +116,11 @@ def message_problem(m, text):
 
 def _repos(cfg):
     return sorted(((cfg.get("issue_writer") or {}).get("repos") or {}))
+
+
+def _text_only(cfg):
+    """The repositories a `prd` proposal may also name (the writer writes text about them and nothing else): K2 step 1."""
+    return sorted(k2.text_only_repos(cfg))
 
 
 def _ui_id_shape(job_id):
@@ -417,7 +423,8 @@ def turn(job_id, message, *, cfg, deps, jobs_dir=rj.JOBS, steps=None):
         repos = _repos(cfg)
         ref = ModelRef.parse(d["inputs"]["model"])
         scfg = rj.stage_config(cfg, max(0.0, (rj.to_nano(d["max_usd"]) - rj.spent_nano(job)) / 1e9))         # the run's own budget is what the session has left
-        system = mr.system_prompt(repos)
+        text_only = _text_only(cfg)
+        system = mr.system_prompt(repos, text_only=text_only)
         ledger = job.runs / d["stages"][SID]["run_id"] / "events.jsonl"
         ledger.parent.mkdir(parents=True, exist_ok=True)
         log = EventLog(ledger)
@@ -515,7 +522,7 @@ def turn(job_id, message, *, cfg, deps, jobs_dir=rj.JOBS, steps=None):
                 else:
                     got, problem = mr.parse_turn(raw)
                 if got is not None:
-                    bad = mr.proposal_problems(got, repos)
+                    bad = mr.proposal_problems(got, repos, text_only)
                     if bad:
                         got, problem = None, "; ".join(bad)
                 if got is not None:

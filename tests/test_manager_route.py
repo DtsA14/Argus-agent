@@ -131,3 +131,36 @@ def test_the_instruction_and_the_sheet_tell_issue_from_prd():
 def test_a_format_character_in_an_issue_text_is_not_even_a_turn():
     got, why = mr.parse_turn(turn(issue(text=ISSUE_TXT + "\u200b")))
     assert got is None and "clean" in why
+
+
+# ---- K2 step 1, PR 4b: a `prd` may name a text-only repository, nothing else may ----------------------------------------------------
+
+TEXT_ONLY = ("argus-agent",)
+
+
+@pytest.mark.parametrize("p,ok", [
+    (prop(repo="argus-agent"), True), (prop(repo="athena"), True), (prop(repo="nope"), False),
+    (prop("issue", "argus-agent", "Tambah satu opsi baru di laporan bulanan, urut terbesar dulu."), False),
+    (prop("research", "argus-agent", "Bandingkan Dexie dan idb untuk PWA."), False),
+    (prop("ask", "argus-agent", ""), False)])
+def test_only_a_prd_may_name_a_text_only_repository(p, ok):
+    got, why = mr.parse_turn(turn(p))
+    assert got is not None, why
+    assert (mr.proposal_problems(got, REPOS, TEXT_ONLY) == []) is ok
+
+
+def test_without_the_text_only_list_argus_stays_refused_as_before():
+    got, _ = mr.parse_turn(turn(prop(repo="argus-agent")))
+    assert mr.proposal_problems(got, REPOS) != [] and mr.proposal_problems(got, REPOS, ()) != []
+
+
+def test_the_prompt_names_the_text_only_repositories_only_when_there_are_some():
+    assert "route prd only" not in mr.system_prompt(REPOS) and "argus-agent" not in mr.system_prompt(REPOS)
+    t = mr.system_prompt(REPOS, text_only=("argus-agent",))
+    assert t.endswith("Text-only repositories (route prd only): argus-agent.") and "Registered repositories: " in t
+    assert "argus-agent" not in t.split("Registered repositories:")[1].split("\n")[0]            # never in the list of repositories a job can change
+
+
+def test_the_sheet_says_a_text_only_repository_takes_a_prd_and_never_an_issue_or_research():
+    s = mr.sheet_text()
+    assert "Repo teks-saja" in s and "`issue` dan `research` TIDAK PERNAH menyebut repo teks-saja" in s and "rev 2" in s
