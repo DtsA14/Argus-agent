@@ -419,19 +419,24 @@ def _turn(job, cfg, deps, queues_dir):
         return
     jobs_dir = job.dir.parent
 
+    advised = set()                     # H10: a signature WARN goes to the writer ONCE per turn; the same finding on a later submit is accepted
+
     def finish(result):
         files = pw.folder_files(result, repo=i["repo_name"], commit=i["commit"],
                                 max_usd=max_usd_for(cfg, len(result["items"]), text_only))
         found, parsed = rp.check(files, cfg=cfg, queues_dir=queues_dir, jobs_dir=jobs_dir, text_only=text_only)
         blocks = [t for level, t in found if level == rp.BLOCK]
+        advice = [t for level, t in found if level == rp.WARN and rp.SIG_TAG in t and t not in advised]
+        advised.update(advice)
+        advice = [t + " (advice, not a block: if the issue means it as written, submit it again unchanged)" for t in advice]
         if not blocks:
-            return [], None
+            return advice, None
         if not text_only and (parsed is None or parsed["valid"] is None):
             try:
                 _repo_state(cfg, i["repo_name"], i["commit"], queues_dir, jobs_dir)
             except rj.Refused as e:
                 return [], str(e)
-        return blocks, None
+        return blocks + advice, None
 
     deps.echo(rj.running(job, f"PRD writer {sid}", run_id))
     scfg = rj.stage_config(cfg, st["cap_usd"])
