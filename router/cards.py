@@ -513,6 +513,34 @@ class Cards:
             return to_nano(spent) if spent is not None else cap
         return cap
 
+    def _used_all_steps(self, job_id):
+        """True when the last agent stage of the job ended its last attempt at `max_steps` (result.json read through descriptors, as the other chat reads); anything wrong is False."""
+        data, status = self._item_job(job_id)
+        if status != "ok":
+            return False
+        d = self._job_dir(job_id)
+        if d is None:
+            return False
+        try:
+            sids = sorted((k for k, v in (data.get("stages") or {}).items() if isinstance(v, dict) and v.get("kind") == "agent" and re.fullmatch(r"a[0-9]{1,3}", k)), key=lambda k: int(k[1:]))
+            run_id = data["stages"][sids[-1]]["run_id"]
+            if not isinstance(run_id, str) or not re.fullmatch(r"j[0-9]{8}_[0-9]{6}_[0-9a-f]{4}-a[0-9]{1,3}", run_id):
+                return False
+            runs = _open_dir("runs", d[1])
+            try:
+                run = _open_dir(run_id, runs)
+                try:
+                    return rq.ended_at_max_steps(json.loads(_read(run, "result.json", JOB_JSON_MAX)))
+                finally:
+                    os.close(run)
+            finally:
+                os.close(runs)
+        except (OSError, ValueError, TypeError, KeyError, IndexError, AttributeError, RecursionError):
+            return False
+        finally:
+            for fd in d:
+                os.close(fd)
+
     def _stopped_hint(self, q, item, job, st):
         """What the human does about a job that stopped the queue: one fixed sentence per cause (ids are scrubbed; commands are for the terminal, the chat runs none)."""
         j = self.s(job.get("job"))
@@ -521,6 +549,8 @@ class Cards:
                 return f"Coba lagi dengan temuan pembaca: argus queue retry {self.s(q.get('id'))} --item {item['n']} (di terminal)"
             return "Retry habis: ulangi issue ini dari PRD"
         if st == "AGENT_FAILED":
+            if self._used_all_steps(job.get("job")):               # PENDING H11: `queue retry` is refused for it
+                return "Agen kehabisan langkah (max_steps): pecah issue ini di PRD, lalu argus queue close (di terminal); retry ditolak"
             if len(item.get("retries") or []) < rq.MAX_RETRIES:
                 return f"Coba lagi dengan job baru (job agen yang gagal ditutup, tanpa temuan): argus queue retry {self.s(q.get('id'))} --item {item['n']} (di terminal)"
             return "Retry habis: ulangi issue ini dari PRD"

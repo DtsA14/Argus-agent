@@ -503,6 +503,52 @@ def test_a_stopped_card_says_what_to_do_per_cause(svc, retries, state, expect):
     assert c["state"] == "STOPPED" and expect in c["next"] and "/secret/path" not in c["next"]
 
 
+def _failed_job(svc, text):
+    return write_job(svc.jobs, CJOB1, kind="code", state="AGENT_FAILED", inputs={"repo": "/secret/path", "repo_name": "athena", "commit": "c" * 40, "issue": text, "environment": "athena_py312"},
+                     intake={"snapshot_sha256": "5" * 64}, stages={"a1": {"kind": "agent", "run_id": CJOB1 + "-a1", "review": {"patch_sha256": "7" * 64}}})
+
+
+def _max_steps_card(svc, result, *, retries=()):
+    t1 = issue_text(SAME, title="1")
+    write_queue(svc, [(t1, CJOB1)], approved={"sha": "x"}, max_usd=3.0, job_cap_usd=1.0)
+    _failed_job(svc, t1)
+    if result is not None:
+        run = svc.jobs / CJOB1 / "runs" / (CJOB1 + "-a1")
+        run.mkdir(parents=True)
+        (run / "result.json").write_text(result)
+    base = json.loads((svc.queues / QID / "queue.json").read_text())
+    base["items"][0]["retries"] = list(retries)
+    (svc.queues / QID / "queue.json").write_text(json.dumps(base))
+    return card(svc, "queue", QID)[1]
+
+
+def test_a_card_of_an_agent_that_used_all_its_steps_says_split_the_issue_and_offers_no_retry(svc):
+    c = _max_steps_card(svc, json.dumps({"status": "FAILED_ACCEPTANCE", "attempt": {"iteration": 1, "end": "max_steps", "steps": 30}, "attempts": 2}))
+    assert c["state"] == "STOPPED" and "kehabisan langkah" in c["next"] and "pecah issue" in c["next"] and "argus queue retry" not in c["next"]
+
+
+def test_a_card_keeps_the_retry_hint_for_other_ends_and_for_a_result_it_cannot_read(svc):
+    for res in (json.dumps({"status": "FAILED_ACCEPTANCE", "attempt": {"end": "finished"}}), json.dumps({"status": "FAILED_BUDGET", "attempt": {"end": "max_steps"}}),
+                "not json {", json.dumps(["attempt"]), None):
+        svc2 = svc
+        c = _max_steps_card(svc2, res)
+        assert "argus queue retry" in c["next"], res
+        import shutil
+        shutil.rmtree(svc.jobs / CJOB1)
+
+
+def test_a_card_does_not_follow_a_result_that_is_a_link(svc):
+    t1 = issue_text(SAME, title="1")
+    write_queue(svc, [(t1, CJOB1)], approved={"sha": "x"}, max_usd=3.0, job_cap_usd=1.0)
+    _failed_job(svc, t1)
+    run = svc.jobs / CJOB1 / "runs" / (CJOB1 + "-a1")
+    run.mkdir(parents=True)
+    real = svc.jobs / "elsewhere.json"
+    real.write_text(json.dumps({"attempt": {"end": "max_steps"}}))
+    (run / "result.json").symlink_to(real)
+    assert "argus queue retry" in card(svc, "queue", QID)[1]["next"]
+
+
 def test_an_item_job_that_is_there_but_not_a_code_job_stops_the_queue_and_a_missing_one_waits(svc):
     t1 = issue_text(SAME)
     write_queue(svc, [(t1, CJOB1)], approved={"sha": "x"})
