@@ -638,7 +638,7 @@ def test_both_calls_are_in_the_ledger_with_their_own_step_and_each_is_billed(wor
 def cut_big():
     """A reply cut after it used almost the whole token reservation of the call (a reasoning model that thinks until the limit)."""
     return AIMessage(content='{"verdict": "ok", "no', response_metadata={"finish_reason": "length"},
-                     usage_metadata={"input_tokens": 2000, "output_tokens": 99000, "total_tokens": 101000})
+                     usage_metadata={"input_tokens": 2000, "output_tokens": 100000, "total_tokens": 102000})
 
 
 def test_the_retry_has_its_own_reservation_so_a_reply_that_used_the_whole_first_one_does_not_starve_it(world):
