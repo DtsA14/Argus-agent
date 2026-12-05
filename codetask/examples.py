@@ -217,6 +217,16 @@ payload = json.loads(sys.argv[1])
 del sys.argv[1:]
 root, mark = payload["root"], payload["mark"]
 sys.path.insert(0, root)
+try:                                    # SPEC_EXAMPLE_PYTHONPATH: the repository's own pytest `pythonpath` (a `src` layout), as pytest would use it; anything odd is ignored
+    import os, tomllib
+    with open(os.path.join(root, "pyproject.toml"), "rb") as f:
+        extra = tomllib.load(f)["tool"]["pytest"]["ini_options"]["pythonpath"]
+    for rel in (extra if isinstance(extra, list) else [])[:8]:
+        full = os.path.normpath(os.path.join(root, rel)) if isinstance(rel, str) and rel and not os.path.isabs(rel) else None
+        if full and (full == os.path.normpath(root) or full.startswith(os.path.normpath(root) + os.sep)) and os.path.isdir(full) and full not in sys.path:
+            sys.path.insert(1, full)
+except Exception:
+    pass
 real, sink = sys.stdout, io.StringIO()
 try:
     with contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):
