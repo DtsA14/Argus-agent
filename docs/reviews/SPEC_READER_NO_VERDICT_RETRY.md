@@ -43,3 +43,9 @@ Not a retry of a real no-verdict (cannot be forced reliably). Instead: (a) three
 - A retry costs up to one extra reading per reader (about $0.01-0.02); the cap bounds it.
 - It does not help a reply that is a wrong verdict (a missed defect): that is another problem (PENDING H9).
 - A reader that always reasons past the limit still ends with no verdict after two tries; the run then stops as it does today.
+
+## 7. Result (2026-12-05)
+- Opus spec review: GO WITH CHANGES (3 blockers, all taken in Rev 2). Mutants (`verification/reader_retry_mutants.py`): 15 of 16 killed in the full run; the 16th ("reuse the reservation") survived because the test spent only 99,000 of the 103,000-token reservation; the test now spends it all and the mutant is killed (checked by hand, not a second full run). One of the original mutants ("three attempts") was equivalent and was replaced by a two-edit mutant.
+- `precheck.sh`: 129 passed. `verify_at` b38390f: last RESULT line PASS, 9728 passed, 1 skipped (py_mini_racer, unrelated), sandbox skipped 0.
+- Real models: (a) a stored patch, normal run: 1 call per reader at step 0, ok/ok, $0.0072. (b) `--max-output 600 --first ds1017 --second hy4flash` on j20261204_145407_9bd3: DeepSeek cut at step 0 and step 1 (`stop: length`), first entry `retried: true`, the run stopped after the second cut, Hy4 not asked, final none, $0.0010.
+- Not shown with a real model: a real retry that SUCCEEDS (a real no-verdict cannot be forced reliably; the unit tests with the real LLMCaller and a fresh reservation cover it).
