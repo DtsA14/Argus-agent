@@ -24,3 +24,10 @@ Re-run the phase 1 examples of POS (queue 1 issue examples) against the applied 
 2. Are there tests or pins that hash CHILD or the examples runner text (they would go stale)?
 3. Does `tautology_problem` (`examples.py`, "a module under src counts as the repository's own") already assume `src`, and does any other code reproduce the import path rules?
 4. Mutant list (write only).
+
+## 7. Result (2026-12-05)
+Opus read-only review: GO WITH CHANGES (premise confirmed; no hash pins on CHILD; tomllib needs Python >= 3.11, only the `sympy_py39` image lacks it and then the runner behaves as before; a symlinked `src` adds no power). Taken: the list is walked `reversed` so the first entry stays first (as pytest does), and 5 more tests (no pytest section, `ini_options` a string, sibling directory with the same prefix, entry order, string `pythonpath`, bad entry before a good one).
+Mutants (verification/example_pythonpath_mutants.py): 10 of 11 killed in the full run; M10/M11 survived the first run and were killed after two tests were added (checked by hand); M6 (dropping the `isdir` check) is equivalent in behaviour (a missing directory only adds a harmless path entry).
+Evidence: precheck 229; verify_at 4a5a064 PASS (9748 passed, sandbox skipped 0).
+Real check: the POS repo (~/pos-kafe, host Python, not the container): `from pos_kafe import pages` with the OLD runner: ModuleNotFoundError; with the NEW runner: ok. Not shown: the container run itself and a full re-evaluation of the phase 1 examples (they live in the closed job files); that the PRD writer's RunExample now gives a signal on a new src-layout repo is expected from the shared CHILD, not run.
+Open (logged in PENDING): `tautology_problem` assumes a folder named `src` and does not read pyproject (a repository with `pythonpath = ["lib"]` imports in the runner but is judged a tautology).
