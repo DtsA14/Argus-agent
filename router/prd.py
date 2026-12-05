@@ -15,11 +15,13 @@ from pathlib import Path
 
 from . import job as rj
 from . import k2
+from . import prd_sig as ps
 from . import queue as rq
 from . import stage_data as sd
 from . import stage_viewer as sv
 
 BLOCK, WARN = "BLOCK", "WARN"
+SIG_TAG = "[signature]"           # in the text of a WARN made by router/prd_sig.py: the PRD writer is told once (router/prd_job.py finish)
 DOC_MAX = 200_000
 TABLES = {"JOB_FIELDS": sd.JOB_FIELDS, "STAGE_FIELDS": sd.STAGE_FIELDS, "LOG_FIELDS": sd.LOG_FIELDS}
 # names the snapshot publishes for a job that are not in JOB_FIELDS (router/stage_data.py project_job): the title is derived, stages and log are nested
@@ -191,6 +193,9 @@ def check(files, *, cfg, queues_dir=rq.QUEUES, jobs_dir=rj.JOBS, text_only=False
             elif path not in declared:
                 add(BLOCK, f"{where}: the text names {path} but it is not in this item's paths: declare it (a ledger path with via_proxy true or false)")
         declared_all |= declared
+    if not is_text_only:                                # H10: a call in the text against the code at the commit; advice only, never a BLOCK
+        for n, text in ps.findings(cfg, spec["repo"], spec["commit"], texts):
+            add(WARN, text.replace(f"item {n}:", f"item {n} {SIG_TAG}:", 1))
     if not files["PRD.md"].strip():
         add(WARN, "PRD.md is empty")
     elif b"kontrak" not in files["PRD.md"].lower() and b"contract" not in files["PRD.md"].lower():
@@ -216,6 +221,7 @@ def report(dir_, *, cfg, queues_dir=rq.QUEUES, jobs_dir=rj.JOBS):
         pass
     lines.append(f"prd sha {folder_sha(files)}")
     lines.append("checked: the declared paths and fields, and every /api/... and `GET|HEAD|POST|PUT|PATCH|DELETE /path` (upper case) in the issue texts; a path built from pieces, written /API/, %2F or `get /x` is not seen. "
+                 "A call `name(args)` in an issue text is also compared with the Python function `name` of the repository at the commit (WARN [signature]: too many positional arguments, an unknown keyword; a name defined twice, decorated or a class is not judged). "
                  "Nothing here judges whether the PRD is good.")
     lines.append("BLOCKED: nothing can be approved" if blocked else f"no BLOCK: argus prd approve {dir_} --sha {folder_sha(files)[:12]}")
     return "\n".join(lines), not blocked
