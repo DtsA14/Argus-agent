@@ -48,6 +48,8 @@ Rules of this reading:
 5. You know only what is written here. Reply with ONLY one JSON object on one line: {"verdict": "ok" or "concerns", "note": "at most 500 characters: the
    line or hunk you rely on, and why", "severity": "blocker" or "nit" (only with concerns)}."""
 HEADER_CONTEXT = "context (read-only: these files as they were BEFORE the patch; the patch above changes some of them)"
+HEADER_EARLIER = ("earlier findings (statements of the patch readers on an EARLIER, rejected patch for this same issue, possibly on an older commit; "
+                  "they may or may not still hold for the patch above)")
 TEMPLATE_SHA256 = hashlib.sha256(TEMPLATE.encode("utf-8")).hexdigest()
 # The system message of every model reading: part of what was tested, so it has its own hash in the record of a pass.
 INSTRUCTION = ("You are the patch reader in a test. Follow the rules at the top of the bundle (before its first DATA header). Do not run any command. "
@@ -55,7 +57,7 @@ INSTRUCTION = ("You are the patch reader in a test. Follow the rules at the top 
 INSTRUCTION_SHA256 = hashlib.sha256(INSTRUCTION.encode("utf-8")).hexdigest()
 
 
-def render(issue, touches, fact, patch, context=""):
+def render(issue, touches, fact, patch, context="", earlier=""):
     """The bundle a model reader is given: the template, then the issue, the files the patch touches, one machine fact and the patch, each as indented data; then, only when
     there is one, the context (SPEC_READER_CONTEXT: the files the patch leans on, as they were before it). Without a context the bundle is byte-identical to what it was."""
     ind = lambda t: "\n".join("  " + l for l in t.splitlines())          # noqa: E731
@@ -63,6 +65,8 @@ def render(issue, touches, fact, patch, context=""):
              "=== DATA patch ===", ind(patch)]
     if context:
         parts += ["", "=== DATA " + HEADER_CONTEXT + " ===", ind(context)]
+    if earlier:                      # SPEC_READER_EARLIER_FINDINGS: only for a retried issue; the template is not touched, the section only describes its data
+        parts += ["", "=== DATA " + HEADER_EARLIER + " ===", ind(earlier)]
     return "\n".join(parts)
 
 

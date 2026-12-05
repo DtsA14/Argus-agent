@@ -65,6 +65,19 @@ def package(job_id, jobs_dir):
     return job, sid, sha, text, issue
 
 
+def earlier_findings(job):
+    """The findings of the patch readers on the rejected job a `queue retry` replaced (SPEC_READER_EARLIER_FINDINGS): the note of the FIRST drafter stage `d1`, only when it
+    came from the readers (`note_by == "reader"` and `reader_steered`); "" for every other job, and for anything damaged. A later stage (a redraft's conflict or human note) is never read."""
+    try:
+        d1 = (job.data.get("stages") or {}).get("d1")
+        note = d1.get("note") if isinstance(d1, dict) else None
+        if job.data.get("reader_steered") is True and isinstance(d1, dict) and d1.get("note_by") == "reader" and isinstance(note, str) and note.strip():
+            return note.strip()
+    except Exception:           # advisory: a damaged job reads as a job with no earlier findings
+        pass
+    return ""
+
+
 def bundle(job_id, jobs_dir, info=None):
     """(bundle text, sid, sha). `info`, when a dict, is filled with what the context holds (SPEC_READER_CONTEXT: the files the patch leans on, read at the job's base commit)."""
     job, sid, sha, text, issue = package(job_id, jobs_dir)
@@ -74,9 +87,12 @@ def bundle(job_id, jobs_dir, info=None):
     context, cinfo = pc.build(repo, commit, text, globs) if isinstance(repo, str) and isinstance(commit, str) and repo and commit else ("", {"shown": [], "not_shown": [], "not_shown_total": 0, "skipped": 0, "sha256": None, "absent": "no repo or commit in the job inputs"})
     if info is not None:
         info.update(cinfo)
+    earlier = earlier_findings(job)
+    if info is not None:
+        info["earlier"] = {"count": earlier.count("\n- ") + 1 if earlier else 0, "sha256": hashlib.sha256(earlier.encode("utf-8")).hexdigest() if earlier else None}
     files = sorted(dict.fromkeys(DIFF_FILE.findall(text)))
     touches = ", ".join(files[:FILES_MAX]) + (f" (and {len(files) - FILES_MAX} more)" if len(files) > FILES_MAX else "") if files else "(none found in the patch)"
-    return pr.render(issue, touches, "the job is REVIEW_READY: a review package exists; passing examples do not prove the patch is clean", text, context), sid, sha
+    return pr.render(issue, touches, "the job is REVIEW_READY: a review package exists; passing examples do not prove the patch is clean", text, context, earlier), sid, sha
 
 
 @contextmanager
@@ -135,7 +151,9 @@ def _run(job_id, *, cfg, deps, jobs_dir, cap_usd, max_output, first, second, mod
                 raise rj.Refused(f"job {job_id} is {job.data['state']}: only a REVIEW_READY job's patch is read; nothing was read")
             job.note(deps, "patch_read_run", sha12=sha[:12], cap_usd=cap_usd, actor=rj.actor(via), **({"via": via} if via else {}), **({"auto": True} if auto else {}))
         log = EventLog(job.dir / LEDGER)
-        log.emit("patch_context", sha12=sha[:12], **cinfo)            # SPEC_READER_CONTEXT: what the readers were shown beside the diff (a failure shows as `failed`)
+        log.emit("patch_context", sha12=sha[:12], **{k: v for k, v in cinfo.items() if k != "earlier"})            # SPEC_READER_CONTEXT: what the readers were shown beside the diff (a failure shows as `failed`)
+        if (cinfo.get("earlier") or {}).get("count"):
+            log.emit("patch_findings", sha12=sha[:12], **cinfo["earlier"])      # what the readers were shown of the earlier attempt (count and hash, not the text)
         verdicts = []
         for name, cfg_n, ref, worst in plan:
             n = 1 if name == second else 0
