@@ -221,7 +221,7 @@ try:                                    # SPEC_EXAMPLE_PYTHONPATH: the repositor
     import os, tomllib
     with open(os.path.join(root, "pyproject.toml"), "rb") as f:
         extra = tomllib.load(f)["tool"]["pytest"]["ini_options"]["pythonpath"]
-    for rel in (extra if isinstance(extra, list) else [])[:8]:
+    for rel in reversed((extra if isinstance(extra, list) else [])[:8]):          # pytest keeps the order of the list: the first entry ends up first
         full = os.path.normpath(os.path.join(root, rel)) if isinstance(rel, str) and rel and not os.path.isabs(rel) else None
         if full and (full == os.path.normpath(root) or full.startswith(os.path.normpath(root) + os.sep)) and os.path.isdir(full) and full not in sys.path:
             sys.path.insert(1, full)
