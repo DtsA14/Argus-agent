@@ -722,16 +722,16 @@ def test_a_retry_hands_the_drafter_only_the_blocker_findings_never_the_nits(qe):
 
 # ---- queue retry after a failed agent (2026-11-24, SPEC_RETRY_AGENT_FAILED_AND_PRD_PROVIDER) -------------------------------------------------------
 
-def agent_failed(qe, q, i, usd=0.02, blocked=None):
+def agent_failed(qe, q, i, usd=0.02, blocked=None, end=None):
     """The item's job with an agent stage that failed (AGENT_FAILED); `blocked` writes the run's result.json with that blocked_reason."""
     job = qe.job(q, i)
     with job.lock():
         job.data["stages"]["a1"] = {"kind": "agent", "status": "FAILED", "usd": usd, "run_id": f"{job.id}-a1"}
         job.save()
-    if blocked:
+    if blocked or end:
         run = job.runs / f"{job.id}-a1"
         run.mkdir(parents=True, exist_ok=True)
-        (run / "result.json").write_text(json.dumps({"blocked_reason": blocked}))
+        (run / "result.json").write_text(json.dumps({**({"blocked_reason": blocked} if blocked else {}), **({"attempt": {"iteration": 1, "end": end, "steps": 30}} if end else {})}))
     qe.set_state(job, rj.AGENT_FAILED)
     return job
 
@@ -868,3 +868,46 @@ def test_a_queue_may_hold_the_most_items_and_one_more_is_refused(qe):
 def test_the_cards_show_every_item_a_queue_may_hold():
     from router import cards
     assert cards.ITEMS_MAX == rq.QUEUE_MAX_ITEMS and cards.QUEUE_ITEMS_MAX >= rq.QUEUE_MAX_ITEMS
+
+
+# ---- H11 (2026-12-05): no retry of an agent that used all its steps ----------------------------------------------------------------------------------------
+
+def test_a_retry_after_max_steps_is_refused_with_a_hint_to_split_the_issue_and_changes_nothing(qe):
+    q = qe.ready()
+    qe.step(q)
+    old = agent_failed(qe, q, 0, end="max_steps")
+    before = json.dumps(qe.q(q), sort_keys=True)
+    with pytest.raises(rq.Refused, match="used all its steps.*split the issue"):
+        retry(qe, q)
+    assert json.dumps(qe.q(q), sort_keys=True) == before and rj.open_job(old.id, qe.jobs).data["state"] == rj.AGENT_FAILED
+    lines = rq.status_lines(qe.q(q), jobs_dir=qe.jobs)
+    assert "argus queue retry" not in lines and "split the issue" in lines and "queue close" in lines
+
+
+@pytest.mark.parametrize("end", ["finished", "context_limit", "output_truncated", "budget", None])
+def test_a_failed_agent_that_ended_another_way_is_still_retried(qe, end):
+    q = qe.ready()
+    qe.step(q)
+    agent_failed(qe, q, 0, end=end)
+    got = retry(qe, q)
+    assert got["items"][0]["job"] is None and len(got["items"][0]["retries"]) == 1
+
+
+def test_an_unreadable_result_does_not_refuse_the_retry(qe):
+    q = qe.ready()
+    qe.step(q)
+    job = agent_failed(qe, q, 0)
+    run = job.runs / f"{job.id}-a1"
+    run.mkdir(parents=True, exist_ok=True)
+    (run / "result.json").write_text("not json {{{")
+    assert len(retry(qe, q)["items"][0]["retries"]) == 1
+
+
+def test_only_the_last_attempt_counts(qe):
+    q = qe.ready()
+    qe.step(q)
+    job = agent_failed(qe, q, 0)
+    run = job.runs / f"{job.id}-a1"
+    run.mkdir(parents=True, exist_ok=True)
+    (run / "result.json").write_text(json.dumps({"attempt": {"iteration": 2, "end": "finished"}, "attempts": 2}))
+    assert len(retry(qe, q)["items"][0]["retries"]) == 1

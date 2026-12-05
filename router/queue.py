@@ -278,6 +278,17 @@ def close(qid, note, *, deps, queues_dir=QUEUES):
         return q
 
 
+def _used_all_steps(job):
+    """True when the last agent stage of a failed job ended its last attempt at `max_steps` (SPEC_QUEUE_REFUSE_MAX_STEPS_RETRY, PENDING H11): read from that stage's result.json;
+    anything unreadable is False (the retry then goes on as before)."""
+    try:
+        _, st = rj.last_agent(job)
+        r = json.loads((job.runs / st["run_id"] / "result.json").read_text(encoding="utf-8"))
+        return (r.get("attempt") or {}).get("end") == "max_steps"
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        return False
+
+
 def retry(qid, n, *, deps, queues_dir=QUEUES, jobs_dir=rj.JOBS):
     """The human asks for a new job of an item whose job was REJECTED on the patch readers' findings (2026-11-19). The findings of the readers (what the
     note of the rejected patch holds, both readers') are kept in the item and handed to the next drafter as data, labelled as models' statements; the rejected
@@ -311,6 +322,9 @@ def retry(qid, n, *, deps, queues_dir=QUEUES, jobs_dir=rj.JOBS):
             if blocked in ("test_conflict", "sandbox_unavailable"):
                 raise Refused(f"queue {qid}: job {job.id} ended BLOCKED/{blocked}: a new job of the same issue would fail the same way "
                               f"({'name the file(s) in a revised PRD' if blocked == 'test_conflict' else 'wait until the sandbox is back'}); nothing was changed")
+            if _used_all_steps(job):
+                raise Refused(f"queue {qid}: job {job.id}'s last attempt used all its steps (max_steps) and a retry carries no new finding: the same issue would use them again "
+                              f"(2026-12-05, POS: $0.22 spent twice on one issue); split the issue in the PRD (close the queue, write the smaller issues); nothing was changed")
             text = ""
         else:
             sid, stage = rj.last_agent(job)
@@ -387,6 +401,8 @@ def derive(q, *, jobs_dir=None):
             why = ("the patch readers' findings go to its drafter" if state == rj.REJECTED else "the failed agent's job is abandoned; its drafter gets the issue alone")
             hint = ([f"argus queue retry {q['id']} --item {item['n']}   (a new job of this issue; {why})"]
                     if state in (rj.REJECTED, rj.AGENT_FAILED) and len(item.get("retries") or []) < MAX_RETRIES else [])
+            if state == rj.AGENT_FAILED and _used_all_steps(job):          # PENDING H11: a retry is refused; the issue is too big for one agent run
+                hint = [f"the agent used all its steps (max_steps) on this issue: a retry is refused; split the issue in the PRD, then argus queue close {q['id']} --note \"...\""]
             return STOPPED, f"item {item['n']}: job {job.id} is {state}", [f"argus status {job.id}", *hint], forget, None
         if state == rj.AWAITING_APPROVAL:
             sha = rj.draft_sha(rj._last_draft(job)[1])[:12]
