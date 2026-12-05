@@ -924,3 +924,18 @@ def test_the_last_agent_stage_decides(qe):
     run.mkdir(parents=True, exist_ok=True)
     (run / "result.json").write_text(json.dumps({"status": "FAILED_ACCEPTANCE", "attempt": {"iteration": 0, "end": "finished"}}))
     assert len(retry(qe, q)["items"][0]["retries"]) == 1
+
+
+def test_a_rejected_job_keeps_the_retry_hint_even_when_a_result_says_max_steps(qe):
+    q = qe.ready()
+    qe.step(q)
+    job = qe.job(q, 0)
+    with job.lock():
+        job.data["stages"]["a1"] = {"kind": "agent", "status": "DONE", "usd": 0.01, "run_id": f"{job.id}-a1"}
+        job.save()
+    run = job.runs / f"{job.id}-a1"
+    run.mkdir(parents=True, exist_ok=True)
+    (run / "result.json").write_text(json.dumps({"status": "FAILED_ACCEPTANCE", "attempt": {"iteration": 0, "end": "max_steps"}}))
+    qe.set_state(job, rj.REJECTED)
+    lines = rq.status_lines(qe.q(q), jobs_dir=qe.jobs)
+    assert "argus queue retry" in lines and "split the issue" not in lines
