@@ -606,7 +606,7 @@ def test_the_second_reader_is_asked_once_more_after_a_cut_and_the_first_reading_
 
 def test_the_retry_does_not_start_when_the_cap_does_not_fit_it_and_the_bill_of_the_cut_one_stays(world, monkeypatch):
     env, sha = world
-    monkeypatch.setattr(prr.tr, "worst_usd", lambda cfg, ref, chars, out: 0.03)
+    monkeypatch.setattr(prr.tr, "worst_usd", lambda cfg, ref, chars, out: 0.03 if "hy4" in ref.model else 0.0001)      # the SECOND reader would fit: only the stop flag keeps it from being asked
     ms = models(cut(), reply())
     s = go(env, ms, cap_usd=0.03)
     assert len(ms[prr.FIRST].calls) == 1 and ms[prr.SECOND].calls == [] and "cost cap" in s["stopped"]
@@ -633,3 +633,17 @@ def test_both_calls_are_in_the_ledger_with_their_own_step_and_each_is_billed(wor
     ev = [json.loads(l) for l in (env.job().dir / "patch_read_ledger.jsonl").read_text().splitlines()]
     calls = [(e["model"], e["step"]) for e in ev if e.get("event") == "llm_call"]
     assert calls == [("openrouter:tencent/hy4-flash", 0), ("openrouter:tencent/hy4-flash", 1), ("openrouter:deepseek/deepseek-v4.1-flash-1017", 0)]
+
+
+def cut_big():
+    """A reply cut after it used almost the whole token reservation of the call (a reasoning model that thinks until the limit)."""
+    return AIMessage(content='{"verdict": "ok", "no', response_metadata={"finish_reason": "length"},
+                     usage_metadata={"input_tokens": 2000, "output_tokens": 99000, "total_tokens": 101000})
+
+
+def test_the_retry_has_its_own_reservation_so_a_reply_that_used_the_whole_first_one_does_not_starve_it(world):
+    """One reservation is spent by one call: reusing it for the retry leaves too few tokens and the retry is refused or cut."""
+    env, sha = world
+    ms = models(seq(cut_big(), reply()), reply())
+    s = go(env, ms)
+    assert len(ms[prr.FIRST].calls) == 2 and s["readings"][1]["usable"] is True and s["final"] == "ok", s

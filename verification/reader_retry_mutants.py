@@ -5,7 +5,8 @@ TESTS = ["tests/test_patch_read_run.py", "tests/test_chat_progress.py"]
 R, C = "router/patch_read_run.py", "router/chat_progress.py"
 M = [
  ("no retry", R, "for step in (0, 1):", "for step in (0,):"),
- ("three attempts", R, "for step in (0, 1):", "for step in (0, 1, 2):"),
+ ("three attempts", R, ["for step in (0, 1):", "                    if step == 0:\n                        continue"], ["for step in (0, 1, 2):", "                    if step < 2:\n                        continue"]),
+ ("an unusable retry does not stop the run", R, "                    if step == 0:\n                        continue\n                    stop = True\n                    break", "                    if step == 0:\n                        continue\n                    break"),
  ("retry also after a verdict", R, "both readers' findings are wanted in one note\n                break\n", "both readers' findings are wanted in one note\n                continue\n"),
  ("retry a failed call", R, "\"why\": f\"call failed: {type(e).__name__}\"})\n                    stop = True\n                    break", "\"why\": f\"call failed: {type(e).__name__}\"})\n                    continue"),
  ("reuse the reservation", R, "                res = tr.reservation(len(text), max_output, worst)\n", "                res = res if step else tr.reservation(len(text), max_output, worst)\n"),
@@ -23,9 +24,12 @@ M = [
 killed, surv = 0, []
 for i, (name, f, old, new) in enumerate(M):
     s = open(f).read()
-    if s.count(old) != 1:
-        print(i, name, "BAD count", s.count(old), flush=True); surv.append(name + " BAD"); continue
-    open(f, "w").write(s.replace(old, new))
+    olds, news = (old, new) if isinstance(old, list) else ([old], [new])
+    if any(s.count(o) != 1 for o in olds):
+        print(i, name, "BAD count", [s.count(o) for o in olds], flush=True); surv.append(name + " BAD"); continue
+    for o, n_ in zip(olds, news):
+        s = s.replace(o, n_)
+    open(f, "w").write(s)
     r = subprocess.run([PY, "-m", "pytest", *TESTS, "-q", "-x", "-p", "no:cacheprovider"], capture_output=True, text=True)
     subprocess.run(["git", "checkout", "--", f])
     ok = r.returncode != 0
