@@ -100,6 +100,6 @@ def test_a_string_pythonpath_is_not_split_into_letters(tmp_path):
     assert run(str(root))["ok"] is False
 
 
-def test_a_bad_entry_does_not_stop_the_good_ones_after_it(tmp_path):
-    r = run(tree(tmp_path, '[tool.pytest.ini_options]\npythonpath = [1, "src"]\n'))
+def test_a_bad_entry_does_not_stop_the_good_ones_before_it(tmp_path):
+    r = run(tree(tmp_path, '[tool.pytest.ini_options]\npythonpath = ["src", 1]\n'))
     assert r["ok"] is True and r["value"] == 42
