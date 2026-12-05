@@ -1504,7 +1504,6 @@
     } else if (t4b.action === "draft_redraft") {      // SPEC_CHAT_REDRAFT: the note is typed here, empty at the start, never filled in for the person
       var ta = el("textarea", "reply");
       ta.rows = 4;
-      ta.value = "";
       ta.placeholder = "What did the draft get wrong? Your own words.";
       ta.setAttribute("aria-label", "Your note for the drafter");
       var rb = el("button", "go", "Redraft issue " + t4b.item + " with this note");

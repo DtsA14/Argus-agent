@@ -259,8 +259,8 @@ def test_the_decisions_chip_is_on_and_the_only_approve_in_the_page_is_the_plan_b
     step = "function stepActions" + js.split("function stepActions")[1].split("function showCard")[0]
     assert step.count('prepare({ action: t4b.action, queue: id })') == 1 and step.count("prepare(") == 2 and "sha" not in step and "job" not in step
     # SPEC_CHAT_REDRAFT: the one other prepare of the queue card is the redraft: the queue id and the note typed in its own textarea (empty at the start, never filled in), nothing else
-    assert step.count('prepare({ action: "draft_redraft", queue: id, note: ta.value })') == 1 and step.count('ta.value = "";') == 1
-    assert step.count("ta.value =") == 1 and "placeholder" in step and "t4b.why" in step           # the only assignment to the box is the empty start
+    assert step.count('prepare({ action: "draft_redraft", queue: id, note: ta.value })') == 1 and step.count("ta.value") == 2
+    assert not re.search(r"\bta\.value\s*=[^=]", step) and "placeholder" in step and "t4b.why" in step           # nothing assigns to the box: a new textarea is empty, and only the person fills it (ta.value is read twice: the enable test and the prepare)
     assert step.count("Accept draft of issue") == 1 and step.count("Start issue") == 1
     js = js.replace(step, "")
     # SPEC_CHAT_T4A: exactly one live approval, the plan's, prepared with the job id and nothing else (the server reads the rest); never a draft approval

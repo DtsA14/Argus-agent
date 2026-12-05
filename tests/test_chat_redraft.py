@@ -422,3 +422,68 @@ def test_after_a_draft_test_conflict_the_chat_limit_is_781_and_the_card_says_so(
     assert status == 200 and out["card"]["note_max"] == 781
     status, out = card_of(svc, note="x" * 782)
     assert status == 400 and "token" not in out
+
+
+def test_no_other_action_takes_a_note(svc):
+    stopped(svc)
+    from router import chat_actions as ca
+    for action in ca.ACTIONS:
+        if action == "draft_redraft":
+            continue
+        status, out = svc.prepare(action=action, queue=QID, job=J1, repo="athena", message="x", note="a note")
+        assert status in (400, 404) and "token" not in out, action
+    status, out = svc.prepare(action="manager_new", note="a note")
+    assert status in (400, 404) and "token" not in out
+
+
+def test_money_is_judged_by_what_the_last_draft_cost_not_by_the_drafters_worst_case(svc, monkeypatch):
+    spent(monkeypatch)
+    from codetask import run as ctrun
+    real = ctrun.settings
+    monkeypatch.setattr(ctrun, "settings", lambda cfg: {**real(cfg), "attempt_usd": 0.5})       # 0.86 - 0.04 (observed) = 0.82 fits; 0.86 - 0.70 (worst case) = 0.16 would not
+    stopped(svc)
+    status, out = card_of(svc)
+    assert status == 200 and out["card"]["agent_attempt_usd"] == 0.5
+
+
+def test_the_card_binds_the_redraft_to_the_last_agent_stage_of_the_job(svc):
+    jd = stopped(svc)
+    p = jd / "job.json"
+    d = json.loads(p.read_text())
+    d["stages"]["a2"] = {"kind": "agent", "status": "FAILED_ACCEPTANCE", "run_id": "a2-run", "usd": 0.01}
+    p.write_text(json.dumps(d))
+    (jd / "runs" / "a2-run").mkdir()
+    (jd / "runs" / "a2-run" / "result.json").write_text(json.dumps({"status": "FAILED_ACCEPTANCE", "attempts": 1, "verdict": {"failing": ["validation:target"]}}))
+    status, out = card_of(svc)
+    assert status == 200 and out["card"]["after"] == "a2"
+    svc.confirm(out["token"])
+    argv = svc.spawner.calls[0]["argv"]
+    assert argv[argv.index("--after") + 1] == "a2"
+
+
+def test_the_real_cli_refuses_a_stale_stage_before_any_model_call(tmp_path, monkeypatch):
+    """The command as the chat spawns it (argparse, the note file, --via, --after), against a job directory on disk: a job that moved on is refused with exit 2 and nothing started."""
+    import subprocess
+    env = Env(tmp_path)
+    failed_a1(env, monkeypatch)
+    nf = tmp_path / "note.txt"
+    nf.write_text("-the draft counts the tests wrong")
+    base = [sys.executable, str(ROOT / "scripts" / "argus.py"), "--jobs-dir", str(env.jobs), "redraft", "jtest"]
+    r = subprocess.run([*base, "--note-file", str(nf), "--via", "ui", "--after", "a0"], capture_output=True, text=True, cwd=ROOT, env={**__import__("os").environ, "CLAUDECODE": ""})
+    assert r.returncode == 2 and "moved on" in r.stderr and "nothing was started" in r.stderr, r.stderr
+    r = subprocess.run([*base, "--note", "x", "--note-file", str(nf)], capture_output=True, text=True, cwd=ROOT)
+    assert r.returncode == 2 and "use one" in r.stderr, r.stderr
+    r = subprocess.run([*base, "--note-file", str(nf), "--via", "ui"], capture_output=True, text=True, cwd=ROOT)
+    assert r.returncode == 2 and "--via ui and --after go together" in r.stderr, r.stderr
+    assert env.job().data["state"] == rj.AGENT_FAILED and "d2" not in env.job().data["stages"]
+
+
+def test_the_queue_card_names_the_chat_redraft_only_for_a_queue_the_chat_approved(svc):
+    failed(svc)
+    queue(svc, jobs=(J1, None))
+    status, body = svc.request("GET", f"/api/cards/queue/{QID}")
+    assert status == 200 and "redraft (dari chat)" in json.loads(body)["next"] if isinstance(body, (str, bytes)) else "redraft (dari chat)" in body["next"]
+    queue(svc, jobs=(J1, None), via=None)
+    status, body = svc.request("GET", f"/api/cards/queue/{QID}")
+    nxt = json.loads(body)["next"] if isinstance(body, (str, bytes)) else body["next"]
+    assert status == 200 and "redraft" not in nxt and "argus queue retry" in nxt
