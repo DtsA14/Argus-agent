@@ -90,3 +90,16 @@ def test_the_entries_keep_the_order_of_the_list(tmp_path):
     assert run(str(root))["value"] == 1
     (root / "pyproject.toml").write_text('[tool.pytest.ini_options]\npythonpath = ["b", "a"]\n')
     assert run(str(root))["value"] == 2
+
+
+def test_a_string_pythonpath_is_not_split_into_letters(tmp_path):
+    root = tmp_path / "t"
+    (root / "a" / "demo_pkg").mkdir(parents=True)
+    (root / "a" / "demo_pkg" / "__init__.py").write_text("def answer():\n    return 42\n")
+    (root / "pyproject.toml").write_text('[tool.pytest.ini_options]\npythonpath = "a"\n')
+    assert run(str(root))["ok"] is False
+
+
+def test_a_bad_entry_does_not_stop_the_good_ones_after_it(tmp_path):
+    r = run(tree(tmp_path, '[tool.pytest.ini_options]\npythonpath = [1, "src"]\n'))
+    assert r["ok"] is True and r["value"] == 42
