@@ -9,7 +9,8 @@ directory (`patch_read_ledger.jsonl`) and a call starts only if the money alread
 
 The card says what this is: statements of two models, not a proof that the patch was read, and not a human. The pair counts as TESTED only for these two models and
 this template (`verification/reader_tests.json`, written by `python -m router.patch_trial write-tests` after a passing trial).
-A reply that is not usable (not the asked JSON, cut at the output limit, an error) is not a reading: nothing is written and the run says so."""
+A reply that is not usable (not the asked JSON, cut at the output limit, an error) is not a reading: nothing is written and the run says so.
+SPEC_READER_NO_VERDICT_RETRY: a reader whose reply is cut or is not the asked JSON is asked ONCE more (never after a verdict, never after a failed call); a reader is asked at most twice, each call under the same total cap."""
 import fcntl
 import hashlib
 import json
@@ -138,36 +139,50 @@ def _run(job_id, *, cfg, deps, jobs_dir, cap_usd, max_output, first, second, mod
         verdicts = []
         for name, cfg_n, ref, worst in plan:
             n = 1 if name == second else 0
-            totals = reconcile_ledger(log.read())[1]
-            if not totals["usd_complete"]:
-                summary["stopped"] = "the ledger is not complete (a call without a price): stopped"
-                break
-            if totals["usd"] + worst > cap_usd:
-                summary["stopped"] = f"cost cap: billed ${totals['usd']:.6f} + worst case ${worst:.6f} > ${cap_usd:.2f}"
-                break
             caller = LLMCaller(cfg_n, pt.ROLE, log, model=(models or {}).get(name))
-            res = tr.reservation(len(text), max_output, worst)
-            try:
-                reply = caller.call([SystemMessage(pr.INSTRUCTION), HumanMessage(text)], res,
-                                    meta={"node": "patch_reader", "task": f"{job_id}-{sid}", "iteration": n + 1, "step": 0})
-            except (LLMCallFailed, ReservationExhausted) as e:
-                summary["readings"].append({"reader": reader_id(name), "usable": False, "why": f"call failed: {type(e).__name__}"})
+            stop = False
+            for step in (0, 1):                                    # SPEC_READER_NO_VERDICT_RETRY: a reader whose reply is cut or is not the asked JSON is asked ONCE more (step 1); every call has its own cap check and its own reservation
+                totals = reconcile_ledger(log.read())[1]
+                if not totals["usd_complete"]:
+                    summary["stopped"] = "the ledger is not complete (a call without a price): stopped"
+                    stop = True
+                    break
+                if totals["usd"] + worst > cap_usd:
+                    summary["stopped"] = f"cost cap: billed ${totals['usd']:.6f} + worst case ${worst:.6f} > ${cap_usd:.2f}"
+                    stop = True
+                    break
+                res = tr.reservation(len(text), max_output, worst)
+                try:
+                    reply = caller.call([SystemMessage(pr.INSTRUCTION), HumanMessage(text)], res,
+                                        meta={"node": "patch_reader", "task": f"{job_id}-{sid}", "iteration": n + 1, "step": step})
+                except (LLMCallFailed, ReservationExhausted) as e:        # a provider refusal, a timeout, a limit: not "no verdict", so not asked again
+                    summary["readings"].append({"reader": reader_id(name), "usable": False, "why": f"call failed: {type(e).__name__}"})
+                    stop = True
+                    break
+                got = None
+                if is_truncated(reply):
+                    why = "the reply was cut at the output limit"
+                else:
+                    why = "the reply is not the asked JSON"
+                    got = pt.parse(tr.text_of(reply))
+                if got is None:
+                    summary["readings"].append({"reader": reader_id(name), "usable": False, "why": why, **({"retried": True} if step == 0 else {})})
+                    if step == 0:
+                        continue
+                    stop = True
+                    break
+                verdict, note, severity = got
+                try:
+                    pr.record(job_id, sha, verdict, note, "argus", reader_id(name), deps=deps, jobs_dir=jobs_dir, second=(n == 1), severity=severity)
+                except rj.Refused as e:                           # the job changed while the model read (a manual note, a new patch): the reading is not written
+                    summary["readings"].append({"reader": reader_id(name), "usable": False, "why": f"not written: {str(e).split(': ', 1)[-1].split('; nothing')[0]}"})
+                    stop = True
+                    break
+                summary["readings"].append({"reader": reader_id(name), "usable": True, "verdict": verdict, **({"severity": severity} if severity else {})})
+                verdicts.append(verdict)                           # a `concerns` of the first reader does not stop the second: both readers' findings are wanted in one note
                 break
-            if is_truncated(reply):
-                summary["readings"].append({"reader": reader_id(name), "usable": False, "why": "the reply was cut at the output limit"})
+            if stop:
                 break
-            got = pt.parse(tr.text_of(reply))
-            if got is None:
-                summary["readings"].append({"reader": reader_id(name), "usable": False, "why": "the reply is not the asked JSON"})
-                break
-            verdict, note, severity = got
-            try:
-                pr.record(job_id, sha, verdict, note, "argus", reader_id(name), deps=deps, jobs_dir=jobs_dir, second=(n == 1), severity=severity)
-            except rj.Refused as e:                           # the job changed while the model read (a manual note, a new patch): the reading is not written
-                summary["readings"].append({"reader": reader_id(name), "usable": False, "why": f"not written: {str(e).split(': ', 1)[-1].split('; nothing')[0]}"})
-                break
-            summary["readings"].append({"reader": reader_id(name), "usable": True, "verdict": verdict, **({"severity": severity} if severity else {})})
-            verdicts.append(verdict)                           # a `concerns` of the first reader does not stop the second: both readers' findings are wanted in one note
         summary["billed_usd"] = reconcile_ledger(log.read())[1]["usd"]
     kind, _ = pr.load(job.dir, sid, sha)
     summary["final"] = kind

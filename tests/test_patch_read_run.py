@@ -538,3 +538,112 @@ def test_the_cli_passes_via_to_the_reader(world, monkeypatch):
     seen.clear()
     argus.main(["--jobs-dir", str(env.jobs), "patch-read-run", "jtest"], deps=env.deps)
     assert seen["via"] is None
+
+
+# ---- SPEC_READER_NO_VERDICT_RETRY: a reader with no verdict is asked once more ------------------------------------------------
+
+def seq(*replies):
+    """A scripted reader: the replies in order, the last one repeated."""
+    it = iter(replies)
+    last = []
+
+    def nxt():
+        try:
+            last[:] = [next(it)]
+        except StopIteration:
+            pass
+        return last[0]
+    return nxt
+
+
+NOT_JSON = AIMessage(content="I think this is fine", usage_metadata={"input_tokens": 2000, "output_tokens": 20, "total_tokens": 2020})
+
+
+def test_a_first_reply_cut_at_the_limit_is_asked_once_more_and_the_second_reply_is_the_reading(world):
+    env, sha = world
+    ms = models(seq(cut(), reply()), reply())
+    s = go(env, ms)
+    assert s["readings"][0] == {"reader": prr.reader_id(prr.FIRST), "usable": False, "why": "the reply was cut at the output limit", "retried": True}
+    assert s["readings"][1]["usable"] is True and s["readings"][1]["reader"] == prr.reader_id(prr.FIRST) and "retried" not in s["readings"][1]
+    assert len(ms[prr.FIRST].calls) == 2 and len(ms[prr.SECOND].calls) == 1 and s["final"] == "ok" and s["stopped"] is None
+    assert pr.load(env.job().dir, "a1", sha)[0] == "ok"
+
+
+def test_a_first_reply_that_is_not_json_is_asked_once_more(world):
+    env, sha = world
+    ms = models(seq(NOT_JSON, reply()), reply())
+    s = go(env, ms)
+    assert s["readings"][0]["why"] == "the reply is not the asked JSON" and s["readings"][0]["retried"] is True and s["final"] == "ok"
+    assert len(ms[prr.FIRST].calls) == 2
+
+
+def test_a_reader_that_is_always_cut_is_asked_exactly_twice_and_the_second_reader_is_not_asked(world):
+    env, sha = world
+    ms = models(cut(), reply())
+    s = go(env, ms)
+    assert len(ms[prr.FIRST].calls) == 2 and ms[prr.SECOND].calls == [] and s["final"] == "none"
+    assert [(r["usable"], r.get("retried")) for r in s["readings"]] == [(False, True), (False, None)]
+    assert not (env.job().dir / "patch_read_a1.json").exists()
+
+
+@pytest.mark.parametrize("verdict", ["ok", "concerns"])
+def test_a_reader_with_a_verdict_is_never_asked_again(world, verdict):
+    env, sha = world
+    ms = models(reply(verdict, "x", severity="blocker" if verdict == "concerns" else None), reply())
+    go(env, ms)
+    assert len(ms[prr.FIRST].calls) == 1 and len(ms[prr.SECOND].calls) == 1
+
+
+def test_the_second_reader_is_asked_once_more_after_a_cut_and_the_first_reading_stands(world):
+    env, sha = world
+    ms = models(reply(), seq(cut(), reply()))
+    s = go(env, ms)
+    assert len(ms[prr.FIRST].calls) == 1 and len(ms[prr.SECOND].calls) == 2 and s["final"] == "ok"
+    assert [(r["reader"], r["usable"]) for r in s["readings"]] == [(prr.reader_id(prr.FIRST), True), (prr.reader_id(prr.SECOND), False), (prr.reader_id(prr.SECOND), True)]
+    kind, rec = pr.load(env.job().dir, "a1", sha)
+    assert kind == "ok" and rec["second"]["reader"]["id"] == prr.reader_id(prr.SECOND)          # the retry is written as the SECOND reading
+
+
+def test_the_retry_does_not_start_when_the_cap_does_not_fit_it_and_the_bill_of_the_cut_one_stays(world, monkeypatch):
+    env, sha = world
+    monkeypatch.setattr(prr.tr, "worst_usd", lambda cfg, ref, chars, out: 0.03 if "hy4" in ref.model else 0.0001)      # the SECOND reader would fit: only the stop flag keeps it from being asked
+    ms = models(cut(), reply())
+    s = go(env, ms, cap_usd=0.03)
+    assert len(ms[prr.FIRST].calls) == 1 and ms[prr.SECOND].calls == [] and "cost cap" in s["stopped"]
+    assert s["readings"] == [{"reader": prr.reader_id(prr.FIRST), "usable": False, "why": "the reply was cut at the output limit", "retried": True}]
+    assert s["billed_usd"] > 0 and s["final"] == "none"
+
+
+def test_a_failed_call_is_not_asked_again(world, monkeypatch):
+    from harness.errors import LLMCallFailed
+    env, sha = world
+    n = []
+
+    def boom(self, *a, **k):
+        n.append(1)
+        raise LLMCallFailed("provider said no")
+    monkeypatch.setattr(prr.LLMCaller, "call", boom)
+    s = go(env, models(reply(), reply()))
+    assert len(n) == 1 and s["readings"] == [{"reader": prr.reader_id(prr.FIRST), "usable": False, "why": "call failed: LLMCallFailed"}] and s["final"] == "none"
+
+
+def test_both_calls_are_in_the_ledger_with_their_own_step_and_each_is_billed(world):
+    env, sha = world
+    go(env, models(seq(cut(), reply()), reply()))
+    ev = [json.loads(l) for l in (env.job().dir / "patch_read_ledger.jsonl").read_text().splitlines()]
+    calls = [(e["model"], e["step"]) for e in ev if e.get("event") == "llm_call"]
+    assert calls == [("openrouter:tencent/hy4-flash", 0), ("openrouter:tencent/hy4-flash", 1), ("openrouter:deepseek/deepseek-v4.1-flash-1017", 0)]
+
+
+def cut_big():
+    """A reply cut after it used almost the whole token reservation of the call (a reasoning model that thinks until the limit)."""
+    return AIMessage(content='{"verdict": "ok", "no', response_metadata={"finish_reason": "length"},
+                     usage_metadata={"input_tokens": 2000, "output_tokens": 100000, "total_tokens": 102000})
+
+
+def test_the_retry_has_its_own_reservation_so_a_reply_that_used_the_whole_first_one_does_not_starve_it(world):
+    """One reservation is spent by one call: reusing it for the retry leaves too few tokens and the retry is refused or cut."""
+    env, sha = world
+    ms = models(seq(cut_big(), reply()), reply())
+    s = go(env, ms)
+    assert len(ms[prr.FIRST].calls) == 2 and s["readings"][1]["usable"] is True and s["final"] == "ok", s
