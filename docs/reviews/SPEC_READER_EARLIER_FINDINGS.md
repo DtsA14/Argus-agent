@@ -25,3 +25,10 @@ Consequence seen in the POS pilot: a finding (category update/delete missing, is
 
 ## 5. Not decided
 Tests, mutants and the real-model check follow the choice. Nothing is built until the review is back.
+
+
+## 6. Decision and result (2026-12-05)
+Opus read-only review: GO WITH CHANGES. Neither A nor B: the findings are one more `=== DATA earlier findings ... ===` section in `patch_read.render` (after the patch and the context), TEMPLATE and INSTRUCTION unchanged (so nothing goes stale and the trial bundles stay byte-identical). Source: `stages["d1"]["note"]` only when `note_by == "reader"` and `reader_steered` (a later stage is never read). The ledger gets `patch_findings` (count, sha256, no text). Built: router/patch_read.py, router/patch_read_run.py; 9 new tests; 10 mutants (verification/earlier_findings_mutants.py): 9 killed in the full run, the 10th (one letter of the header) killed after a header-text test was added.
+Evidence: precheck 180 passed; verify_at a0262c2 PASS (9737 passed, sandbox skipped 0).
+Real model: the retried POS issue-9 patch (j20261204_155121_b1ed, a COPY in a scratch jobs dir, state set to REVIEW_READY) was read again: BOTH readers now say concerns/blocker, both naming "category Ubah/Hapus missing". In the real run the same two readers had said ok without the findings. One sample, readers are not deterministic, and the issue text also says "category CRUD": this shows the section reaches them and they act on it, not a measured catch rate. Cost $0.021 (record: verification/h9_real_replay_b1ed_patch_read.json).
+NOT built: the card/`apply` text that shows the earlier findings to the human (advisory, light lane); the AGENT_FAILED retry still drops earlier REJECTED findings (queue.py:314), logged in PENDING.
