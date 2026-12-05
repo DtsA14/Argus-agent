@@ -1669,10 +1669,66 @@ def _agent_room_warning(job, cfg):
             f"attempt (${need:.2f}): the next approve may end BLOCKED (budget)")
 
 
-def redraft(job_id, *, cfg, deps, jobs_dir=JOBS, note=None):
+UI_REDRAFTS_MAX = 2             # SPEC_CHAT_REDRAFT: redrafts of one job started from the chat (counted from the log); the terminal has no such limit
+
+
+def _last_draft_sid(job):
+    sids = [k for k, s in job.data["stages"].items() if s["kind"] == "draft"]
+    return max(sids, key=lambda k: int(k[1:])) if sids else None
+
+
+def ui_redraft_anchor(job):
+    """SPEC_CHAT_REDRAFT: the stage a redraft from the chat is bound to, or None when the chat may not redraft this job: the last agent stage of an AGENT_FAILED job, or the last
+    drafter stage of a DRAFT_FAILED job whose last drafter stage was itself a redraft started from the chat (otherwise a failed chat redraft would strand its human). Nothing else:
+    AGENT_RUNNING (it closes stages and removes containers) and an unapproved draft stay in the terminal."""
+    st = job.data.get("state")
+    if job.data.get("kind") != "code":
+        return None
+    if st == AGENT_FAILED:
+        return last_agent(job)[0]
+    if st == DRAFT_FAILED:
+        sid = _last_draft_sid(job)
+        mine = [e for e in job.data.get("log") or [] if e.get("what") == "redraft" and e.get("via") == "ui" and e.get("stage") == sid]
+        return sid if sid and mine else None
+    return None
+
+
+def ui_redraft_refusal(job, after=None):
+    """Why the chat may not redraft this job now, or None. `after`: the stage the card was made for (the command passes it; the card computes the anchor itself): a job that moved on
+    since the card is refused here, under the lock, whatever the card said."""
+    anchor = ui_redraft_anchor(job)
+    if anchor is None:
+        return f"job {job.id} is {job.data.get('state')}: from the chat only a code job whose agent failed (or whose last chat redraft failed) is redrafted"
+    if after is not None and after != anchor:
+        return f"job {job.id} moved on since the card was made (its last stage is {anchor}, the card was for {after})"
+    done = [e for e in job.data.get("log") or [] if e.get("what") == "redraft" and e.get("via") == "ui"]
+    if len(done) >= UI_REDRAFTS_MAX:
+        return f"job {job.id} was already redrafted {len(done)} times from the chat (the most it allows is {UI_REDRAFTS_MAX}): `argus redraft` in the terminal, or abandon it"
+    if job.data["state"] == AGENT_FAILED and _draft_test_conflict_note(job) is None:
+        why = _redraft_refusal(job)
+        if why is not None:
+            return f"job {job.id} is AGENT_FAILED and cannot be redrafted: {why}"
+    return None
+
+
+def redraft_note_limit(job):
+    """The most characters a human's note may have for this job: NOTE_MAX, less what a `draft_test_conflict` carries (the facts of the agent's report need NOTE_FACTS_MIN of NOTE_MAX)."""
+    if job.data.get("approval") and _draft_test_conflict_note(job) is not None:
+        return NOTE_MAX - len(" Reviewer (human): ") - NOTE_FACTS_MIN
+    return NOTE_MAX
+
+
+def redraft(job_id, *, cfg, deps, jobs_dir=JOBS, note=None, via=None, after=None):
     """A new drafter stage; note: the reviewer's note it is told (SPEC_DRAFT_CALL_PATH 2.4), which marks the job
     human-steered. Also after an agent that failed (with a note of the human's own, SPEC_REDRAFT_AFTER_AGENT) and after an agent whose process is gone
-    (AGENT_RUNNING with nothing holding the job: the human stopped it; the stage is closed as INTERRUPTED first)."""
+    (AGENT_RUNNING with nothing holding the job: the human stopped it; the stage is closed as INTERRUPTED first).
+    via "ui" (SPEC_CHAT_REDRAFT): started from the chat; needs a note and `after` (the stage the card was made for) and refuses under the lock whatever ui_redraft_refusal says."""
+    if via is not None and via not in VIA:
+        raise Refused(f"via must be one of {', '.join(VIA)}; nothing was started")
+    if (via is None) != (after is None):
+        raise Refused("--via ui and --after go together (the chat binds the redraft to the stage its card showed); nothing was started")
+    if via is not None and note is None:
+        raise Refused("a redraft from the chat needs a note of the human's own; nothing was started")
     if note is not None:
         note = clean(note).strip()
         if not note:
@@ -1685,6 +1741,12 @@ def redraft(job_id, *, cfg, deps, jobs_dir=JOBS, note=None):
         facts, note_by, interrupted = None, None, False
         if job.data["state"] not in (DRAFT_FAILED, AWAITING_APPROVAL, AGENT_FAILED, AGENT_RUNNING):
             raise Refused(f"job {job.id} is {job.data['state']}: only a failed or unapproved draft is redrafted, or a job whose agent failed or was stopped")
+        if via is not None:
+            why = ui_redraft_refusal(job, after)
+            if why is not None:
+                raise Refused(why + "; nothing was started")
+            if len(note) > redraft_note_limit(job):
+                raise Refused(f"the note has {len(note)} characters, more than {redraft_note_limit(job)} for this job; nothing was started")
         if job.data["state"] == AGENT_RUNNING:       # the lock is ours, so no process runs the agent: someone stopped it
             if note is None:
                 raise Refused(f"job {job.id} is AGENT_RUNNING and nothing runs it (the agent was stopped): say why the draft must change with --note "
@@ -1724,7 +1786,7 @@ def redraft(job_id, *, cfg, deps, jobs_dir=JOBS, note=None):
                     except sb.SandboxUnavailable:
                         pass
                 job.move(AGENT_FAILED, deps, stage=sid, reason="interrupted: the agent's process stopped before it finished; the draft is redone by a human")
-        job.note(deps, "redraft", stage=f"d{n}", by=os.environ.get("USER"), actor=actor(), **({"note": True} if note else {}),
+        job.note(deps, "redraft", stage=f"d{n}", by=os.environ.get("USER"), actor=actor(via), **({"via": via} if via else {}), **({"note": True} if note else {}),
                  **({"after": "draft_test_conflict"} if facts else {}), **({"after": "interrupted_agent"} if interrupted else {}))
         return job, _draft(job, cfg, deps, n, note=note, note_by=note_by, before_move=before_move, warn=warn)
 

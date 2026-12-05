@@ -1,7 +1,8 @@
 """The two step buttons of the chat (docs/reviews/SPEC_CHAT_T4B.md, rev 1): `queue_step` (= `argus queue step Q --item N --via ui`: one drafter run for the next item
 of a queue the chat itself approved) and `draft_approve` (= `argus approve JOB --sha DRAFTSHA --via ui`: the human approves the draft, the agent starts). The client sends
 only the queue id; the item, the job, the sha, the money and every argument are read from the harness here, through directory descriptors, and the card shows them. The CLI
-keeps its own gates (sha, check, lock, HEAD, `dr.check`). Apply, reject, abandon and retry are not here.
+keeps its own gates (sha, check, lock, HEAD, `dr.check`). Apply, reject, abandon and retry are not here. `draft_redraft` (SPEC_CHAT_REDRAFT, = `argus redraft JOB --note-file F --via ui --after STAGE`):
+the human redrafts the item of a queue the chat approved whose agent failed, with a note of their own; it approves nothing, `draft_approve` takes over.
 """
 import hashlib
 import json
@@ -20,7 +21,7 @@ from router.cards import ISSUE_MAX, UI_ID, _read
 
 DAY = 24 * 3600
 AUDIT_NET_BYTES = 1 << 20
-ACTIONS = ("queue_step", "draft_approve", "job_approve")
+ACTIONS = ("queue_step", "draft_approve", "job_approve", "draft_redraft")
 
 
 from router.chat_apply import READS_PER_DAY  # noqa: E402
@@ -37,10 +38,11 @@ class Steps:
 
     # ---- reading the queue and its next item ------------------------------------------------------------------------
 
-    def facts(self, params):
-        """The queue the chat approved, its next item and what waits at it, or a Refusal. kind: "start" (no job yet: `queue_step`) or "approve" (the draft waits: `draft_approve`)."""
-        if set(params) - {"queue"}:
-            raise self._no(400, "form", "this step takes the queue and nothing else")
+    def facts(self, params, redraft=False):
+        """The queue the chat approved, its next item and what waits at it, or a Refusal. kind: "start" (no job yet: `queue_step`) or "approve" (the draft waits: `draft_approve`);
+        redraft=True (SPEC_CHAT_REDRAFT): the only kind it returns is "redraft", for the item the STOPPED queue stopped at when that item's job failed (the rest refuses as before)."""
+        if set(params) - ({"queue", "note"} if redraft else {"queue"}):
+            raise self._no(400, "form", "this step takes the queue and nothing else" if not redraft else "a redraft takes the queue and the note and nothing else")
         qid = params.get("queue")
         c = self.a.cards
         if not isinstance(qid, str) or not rq.QUEUE_ID.fullmatch(qid):
@@ -85,6 +87,8 @@ class Steps:
         if not 0 < float(q["job_cap_usd"]) <= ri.CODE_MAX_USD:
             raise self._no(409, "queue", "the queue's job cap is more than the code cap allows")
         state, _nxt, _facts = c._derive(q)
+        if redraft:
+            return self._redraft_item(q, texts, at, state, _facts)
         if state != "WAITING":
             raise self._no(409, "state", f"the queue is {state}: nothing here can be started or approved")
         for item in q["items"]:                                     # the first item that is not applied is the one `derive` stopped at
@@ -96,6 +100,22 @@ class Steps:
             if status == "ok" and job.get("state") == "AWAITING_APPROVAL":
                 return {"q": q, "item": item, "kind": "approve", "job": item["job"], "text": texts[item["n"]], "at": at}
             raise self._no(409, "state", f"item {item['n']} is not waiting for a start or a draft approval")
+        raise self._no(409, "state", "every item is done")
+
+    def _redraft_item(self, q, texts, at, state, derived):
+        """The item a STOPPED queue stopped at, for a redraft: every earlier item has a recorded commit (`applied`, not only the state APPLIED: an APPLIED job without a commit also stops
+        the queue), this one has a bound job (the queue's issue, commit and repository) in AGENT_FAILED or DRAFT_FAILED. Anything else refuses."""
+        c = self.a.cards
+        if state != "STOPPED":
+            raise self._no(409, "state", f"the queue is {state}: only a stopped queue has an item to redraft")
+        for idx, item in enumerate(q["items"]):
+            info = derived[idx]
+            if info is not None and info.get("applied"):
+                continue
+            job, status = c._item_job(item.get("job")) if item.get("job") else (None, "missing")
+            if status != "ok" or not info or not info.get("bound") or job.get("state") not in ("AGENT_FAILED", "DRAFT_FAILED"):
+                raise self._no(409, "state", f"item {item['n']} is not an item whose job failed: there is nothing to redraft from here")
+            return {"q": q, "item": item, "kind": "redraft", "job": item["job"], "text": texts[item["n"]], "at": at}
         raise self._no(409, "state", "every item is done")
 
     def a_parse(self, s):
@@ -215,6 +235,8 @@ class Steps:
         except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError, rj.Refused) as e:
             raise self._no(409, "folder", f"the draft cannot be read for this card ({type(e).__name__})") from None
         flags = list(advisories)
+        if job.data.get("human_steered"):                                        # SPEC_CHAT_REDRAFT: a note of a human steered this draft; it may widen what the issue asked
+            flags.append("this draft was written after a note of yours (a redraft): check that it still does what the issue asked and no more")
         if profile in (None, "default"):
             flags.append("budget profile: default")
         extra = self._summary(draft, path, seen)
@@ -474,6 +496,109 @@ class Steps:
                 item["diff"], item["note"] = None, "unavailable"
         return out
 
+    # ---- draft_redraft (SPEC_CHAT_REDRAFT) ----------------------------------------------------------------------------------
+
+    def redraft_facts(self, f):
+        """Every gate of a redraft except the note (the queue card's state() and build_redraft both call it, so the page never offers what prepare refuses): the job through a safe path,
+        the shared rules of router.job (ui_redraft_refusal: the state, the stage it is bound to, the chat's two redrafts, a stop that says the draft is not the problem), the environment,
+        the sandbox, the job cap against the queue's, and the money for a new draft AND an agent attempt after it. Returns the facts the card shows."""
+        from codetask import run as ctrun
+        from codetask.drafter import drafter_settings
+        from router.chat_actions import scrub
+        a, q, job_id = self.a, f["q"], f["job"]
+        if not isinstance(job_id, str) or not UI_ID.fullmatch(job_id):
+            raise self._no(409, "state", "the item's job is not one this button can read")
+        root = os.path.realpath(a.jobs_dir)
+        if os.path.realpath(os.path.join(root, job_id)) != os.path.join(root, job_id):
+            raise self._no(409, "state", "the job directory is reached through a link")
+        self._busy(f)
+        try:
+            job = rj.open_job(job_id, a.jobs_dir)
+        except rj.Refused as e:
+            raise self._no(409, "state", str(e)[:200]) from None
+        why = rj.ui_redraft_refusal(job)
+        if why:
+            raise self._no(409, "gate", why[:300])
+        anchor = rj.ui_redraft_anchor(job)
+        cfg = a.cfg
+        try:
+            why = rj.environment_changed(job, cfg)
+            if why:
+                raise self._no(409, "environment", why[:300])
+            if job.data["state"] == rj.AGENT_FAILED and rj._last_conflict(job)[0] == "sandbox_unavailable":
+                raise self._no(409, "gate", "the agent's run ended BLOCKED/sandbox_unavailable: wait until the sandbox is back (a new draft would fail the same way)")
+            if float(job.data["max_usd"]) > float(q["job_cap_usd"]) + 1e-9:
+                raise self._no(409, "money", "the job's cap is more than the queue's job cap")
+            left = rj.left_usd(job)
+            cap = round(min(float((cfg.get("router") or {}).get("draft_max_usd", 0.75)), left), 6)
+            need = float(drafter_settings(rj.stage_config(cfg, 1e9))["attempt_usd"])
+            if cap < need:
+                raise self._no(409, "money", f"${left:.4f} of the job cap is left: one drafter attempt needs ${need:.2f}, a redraft would end BLOCKED")
+            profile = None
+            try:
+                st, path = rj._last_draft(job)
+                if os.path.realpath(path) != os.path.join(root, job_id, "runs", st["run_id"], "draft.json"):
+                    raise self._no(409, "folder", "the draft is reached through a link")
+                profile = json.loads(_read_file(path))["contract"].get("budget_profile")
+            except rj.Refused:
+                pass                                              # no accepted draft yet (a drafter that failed first): the default profile
+            agent_need = float(ctrun.settings(rj.stage_config(ctrun.apply_profile(cfg, profile) if profile else cfg, max(left, 0.0)))["attempt_usd"])
+            seen = max([float(x.get("usd") or 0.0) for x in job.data["stages"].values() if x.get("kind") == "draft"] or [0.0])     # what a drafter stage of this job really cost: its cap ($0.70 an attempt) is the worst case, the command only warns about that
+            if left - seen < agent_need:
+                raise self._no(409, "money", f"${left:.4f} of the job cap is left: even at what the last draft cost (${seen:.4f}) one agent attempt (${agent_need:.2f}) would not fit after it; the chat's redraft would strand the job")
+            failure = scrub(rj._agent_result(job))[:300] if job.data["state"] == rj.AGENT_FAILED else scrub(str((rj._why(job) or {}).get("reason") or ""))[:300]
+            done = len([e for e in job.data.get("log") or [] if e.get("what") == "redraft" and e.get("via") == "ui"])
+            warn = rj._agent_room_warning(job, cfg)
+            limit = rj.redraft_note_limit(job)
+        except self.Refusal:
+            raise
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError, rj.Refused) as e:
+            raise self._no(409, "folder", f"the job cannot be read for this card ({type(e).__name__})") from None
+        return {"job": job, "anchor": anchor, "left": left, "cap": cap, "need": need, "agent_need": agent_need, "failure": failure, "done": done, "limit": limit, "warn": warn}
+
+    def _redraft_card(self, f):
+        from router.chat_actions import scrub
+        r = self.redraft_facts(f)
+        q, item, a = f["q"], f["item"], self.a
+        in_window = f["at"] >= a.clock() - DAY
+        flags = []
+        if r["warn"]:
+            flags.append(scrub(r["warn"])[:300])
+        if r["job"].data.get("human_steered"):
+            flags.append("this job was already steered by a note")
+        if not in_window:
+            flags.append("the queue was approved more than 24 hours ago: this step counts what is left of the job cap in the daily cap")
+        return {"action": "draft_redraft", "title": "Redraft the issue with your note (a drafter run)", "queue": q["id"], "item": item["n"], "job": f["job"], "repo": scrub(str(q["name"])),
+                "item_text": scrub(f["text"]), "job_state": r["job"].data["state"], "failure": r["failure"], "after": r["anchor"], "drafter_cap_usd": r["cap"], "drafter_attempt_usd": r["need"],
+                "agent_attempt_usd": r["agent_need"], "left_usd": round(r["left"], 6), "redrafts_done": r["done"], "redrafts_max": rj.UI_REDRAFTS_MAX, "note_max": r["limit"], "flags": flags,
+                "list_sha": rq.list_sha(q), "approved_sha": q["approved"]["sha"], "outside_window": not in_window,
+                "money": "a drafter writes the tests and the contract again, told your note as yours; it comes out of the job cap the queue already holds. Nothing is approved or applied: you approve the new draft yourself"}
+
+    def build_redraft(self, params):
+        from codetask import issue_writer as iw
+        from router.chat_actions import EXTRA_INVISIBLE, hidden, normalize
+        from router import stage_data as sd
+        f = self.facts(params, redraft=True)
+        a = self.a
+        a._need_key(False)
+        card = self._redraft_card(f)
+        note = normalize(params.get("note") or "")
+        if not note:
+            raise self._no(400, "form", "a redraft needs a note of your own: what the draft got wrong")
+        why = iw.text_problem(note, "the note", card["note_max"])
+        if why:
+            raise self._no(400, "form", why)
+        if EXTRA_INVISIBLE.search(note) or any(hidden(c) for c in note):
+            raise self._no(400, "form", "the note has an invisible character")
+        try:
+            sd.clean_text(note.encode("utf-8"))
+        except sd.Excluded:
+            raise self._no(400, "form", "the note looks like a key or a secret: it was not sent") from None
+        shown = rj.clean(note).strip()                  # exactly what the drafter is told (the command cleans it the same way)
+        if not shown or len(shown) > card["note_max"]:
+            raise self._no(400, "form", f"the note has {len(shown)} characters after cleaning, the most is {card['note_max']}")
+        return {**card, "human_note": shown}, {"queue": f["q"]["id"], "job": f["job"], "after": card["after"], "item": f["item"]["n"], "note": shown}
+
     # ---- the state of the button, for the queue card ----------------------------------------------------------------------
 
     def state(self, qid, with_job=False):
@@ -486,6 +611,16 @@ class Steps:
             self.a.check_cap(card)
             return {"action": name, "item": card["item"], "why": None, **({"job": card.get("job")} if with_job else {})}
         except self.Refusal as e:
+            if e.gate == "state":                               # a STOPPED queue whose item's job failed: the redraft button (SPEC_CHAT_REDRAFT)
+                try:
+                    f = self.facts({"queue": qid}, redraft=True)
+                    card = self._redraft_card(f)
+                    self.a.check_cap(card)
+                    return {"action": "draft_redraft", "item": card["item"], "why": None, **({"job": card.get("job")} if with_job else {})}
+                except self.Refusal as e2:
+                    return {"action": None, "item": None, "why": None if e2.gate in ("queue", "path", "form") else (e.why if e2.gate == "state" else e2.why)}
+                except Exception:
+                    return {"action": None, "item": None, "why": None}
             return {"action": None, "item": None, "why": None if e.gate in ("queue", "path", "form") else e.why}
         except Exception:                                       # a file that does not have the shape: nothing is offered, the card is still shown
             return {"action": None, "item": None, "why": None}
@@ -498,6 +633,11 @@ class Steps:
         a = self.a
         key = a.key_file(False)
         base = [sys.executable, str(ARGUS), "--jobs-dir", str(a.jobs_dir), "--queues-dir", str(a.cards.queues_dir)]
+        if action == "draft_redraft":                            # the note goes by a 0600 file (the spawner removes it when the run ends): no argv text, nothing a leading dash can break
+            note_file = a.spawner.message_file(rp["note"])
+            tail = ["redraft", rp["job"], "--note-file", str(note_file), "--via", "ui", "--after", rp["after"], "--key-file", str(key), "--yes"]
+            a.spawner.spawn(rp["queue"], a.with_config(base + tail), note_file, action=action)
+            return {"queue": rp["queue"], "job": rp["job"], "started": True}
         if action == "queue_step":
             tail = ["queue", "step", rp["queue"], "--item", str(rp["item"]), "--via", "ui", "--key-file", str(key), "--yes"]
         else:
@@ -512,6 +652,8 @@ class Steps:
     def exposure_of(self, card):
         if card["action"] == "queue_step" and card.get("outside_window"):
             return float(card["job_cap_usd"])
+        if card["action"] == "draft_redraft":                   # inside the queue's 24 hours the job cap is already counted; outside, the redraft revives what is left of it, and the next draft_approve adds 0
+            return float(card["left_usd"]) if card.get("outside_window") else 0.0
         if card["action"] == "draft_approve":                   # F59: the queue's approval holds the job cap; the readers' money is not in it
             r = card.get("readers") if isinstance(card.get("readers"), dict) else {}
             return float(r.get("remaining_usd") or 0.0) if r.get("auto") is True else 0.0
@@ -538,7 +680,7 @@ class Steps:
         for line in raw.decode("utf-8", "replace").splitlines():
             try:
                 r = json.loads(line)
-                if r.get("action") in ("queue_step", "job_approve", "draft_approve") and r.get("attempt") == "confirm" and parse_time(r["at"]) >= now - DAY:
+                if r.get("action") in ("queue_step", "job_approve", "draft_approve", "draft_redraft") and r.get("attempt") == "confirm" and parse_time(r["at"]) >= now - DAY:
                     try:
                         total += finite_usd(r.get("usd") or 0)
                     except ValueError:                             # a confirmed step whose money cannot be read must not be skipped: that undercounts (F25)

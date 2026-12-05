@@ -62,8 +62,8 @@ ROOT_REAL = os.path.realpath(rj.ROOT)                 # the checkout of Argus: a
 RESEARCH_KEY_ENV = "ARGUS_CHAT_RESEARCH_KEY_FILE"   # research uses DeepSeek's own search and fetch API: its own key, when the code key is another provider's
 UI_ID = re.compile(r"j[0-9]{8}_[0-9]{6}_[0-9a-f]{4}")
 SHA12 = re.compile(r"[0-9a-f]{12}")
-ACTIONS = ("issue_new", "issue_reply", "issue_start", "issue_abandon", "research_new", "project_research_new", "prd_new", "manager_new", "prd_approve", "queue_go", "plan_accept", "queue_step", "draft_approve", "job_approve", "job_reject", "job_abandon",
-           "prd_reply", "patch_read_run", "code_apply")   # no retry/redraft of a code job from here (job_reject and job_abandon are the control UI's); approvals: prd_approve and queue_go (SPEC_CHAT_T4A), plan_accept (SPEC_ACCEPT_PLAN: those two and the first queue_step in one card), queue_step and draft_approve for a queue the chat itself approved (SPEC_CHAT_T4B), and prd_reply, patch_read_run and code_apply (SPEC_CHAT_APPLY_REPLY: no push, no PR, no merge, no deploy)
+ACTIONS = ("issue_new", "issue_reply", "issue_start", "issue_abandon", "research_new", "project_research_new", "prd_new", "manager_new", "prd_approve", "queue_go", "plan_accept", "queue_step", "draft_approve", "job_approve", "draft_redraft", "job_reject", "job_abandon",
+           "prd_reply", "patch_read_run", "code_apply")   # no retry of a code job from here, and a redraft only as draft_redraft (SPEC_CHAT_REDRAFT: a queue the chat approved, an AGENT_FAILED job, the human's own note); (job_reject and job_abandon are the control UI's); approvals: prd_approve and queue_go (SPEC_CHAT_T4A), plan_accept (SPEC_ACCEPT_PLAN: those two and the first queue_step in one card), queue_step and draft_approve for a queue the chat itself approved (SPEC_CHAT_T4B), and prd_reply, patch_read_run and code_apply (SPEC_CHAT_APPLY_REPLY: no push, no PR, no merge, no deploy)
 SOURCE_KEYS = {"source_job", "source_turn"}   # SPEC_CHAT_MANAGER_P2B: the foreman's proposal a form was filled from, as two text fields
 SOURCE_NOTE = "the text was first written by the foreman (a model): read it before you confirm"
 ROUTE_ACTION = {"research": "research_new", "prd": "prd_new", "issue": "issue_new"}
@@ -73,7 +73,7 @@ MIN_DELAY = 1.0                    # 11.3/11.6: a confirm this soon after its pr
 DAY = 24 * 3600
 TOPIC_TTL_S, TOPIC_WALK, TOPICS_MAX, TOPIC_SESSIONS_MAX = 5.0, 20, 50, 400
 WAIT_SCAN_MAX, WAIT_BUDGET_S, WAIT_TTL_S = 12, 2.0, 20.0     # SPEC_CHAT_UI3B: candidates looked at, seconds spent, seconds an answer is kept
-WAITING_ACTIONS = ("prd_approve", "queue_go", "queue_step", "draft_approve")
+WAITING_ACTIONS = ("prd_approve", "queue_go", "queue_step", "draft_approve", "draft_redraft")
 AWAITING_HUMAN = pj.AWAITING_HUMAN
 PENDING_S = 600                    # a confirmed start the job directory does not show yet still counts this long
 MAX_PREPARED = 50
@@ -607,6 +607,8 @@ class Actions:
             raise Refusal(404, "path", "no such action")
         if {"title", "topic"} & set(params) and action != "manager_new":
             raise Refusal(400, "form", "only a foreman session takes a title or a topic")
+        if "note" in params and action != "draft_redraft":
+            raise Refusal(400, "form", "only a redraft takes a note")
         if SOURCE_KEYS & set(params) and action not in ("research_new", "prd_new", "issue_new"):
             raise Refusal(400, "form", "only a research, PRD or issue form can start from the foreman's proposal")
         if action in ("job_reject", "job_abandon"):
@@ -630,6 +632,8 @@ class Actions:
             return self.steps.build_step(params)
         if action == "draft_approve":
             return self.steps.build_approve(params)
+        if action == "draft_redraft":
+            return self.steps.build_redraft(params)
         if action == "job_approve":                           # SPEC_CHAT_JOB_APPROVE: a standalone code job's draft; not through build_job (that path skips the config on purpose)
             return self.steps.build_job_approve(params)
         if action == "prd_reply":
@@ -1711,7 +1715,7 @@ class Actions:
             return float(card["job_cap_usd"])
         if card["action"] in ("prd_reply", "patch_read_run", "code_apply"):
             return self.apply_reply.exposure_of(card)         # counted from the audit net (a paid reply or reading), 0 for an apply
-        if card["action"] in ("queue_step", "draft_approve", "job_approve"):
+        if card["action"] in ("queue_step", "draft_approve", "job_approve", "draft_redraft"):
             return self.steps.exposure_of(card)              # 0 inside the 24 hours of its queue's approval (that money is counted), else one job cap
         if card["action"] in ("queue_go", "plan_accept"):
             return float(card["queue_usd"])                  # the money the queue is approved to spend; prd_approve spends none (plan_accept: the same money, once; its first step is inside it)
@@ -1793,7 +1797,7 @@ class Actions:
             return self.plans.execute(a, card, rp)
         if a == "plan_accept":
             return self.accept.execute(card, rp)
-        if a in ("queue_step", "draft_approve"):
+        if a in ("queue_step", "draft_approve", "draft_redraft"):
             return self.steps.execute(a, card, rp)
         if a == "job_approve":
             return self.steps.execute_job(card, rp)

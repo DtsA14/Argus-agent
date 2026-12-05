@@ -307,7 +307,7 @@
     ["turn", "Turn"], ["turn_cap_usd", "Turn limit"], ["job_cap_usd", "Job limit"], ["reason", "Reason"],
     ["profile", "Profile"], ["model", "Model"], ["stage_models", "Model"], ["stage_caps", "Stage limits"], ["web", "Web"], ["data_sent", "Data sent"],
     ["free_models", "Free models"], ["runs_code", "Example code"], ["kind", "Kind"], ["job_title", "Title"], ["sha12", "Draft"], ["spent_usd", "Cost"], ["cap_usd", "Limit"], ["queue_usd", "Queue money"], ["queue", "Queue"], ["item", "Issue no."], ["drafter_cap_usd", "Drafter limit"], ["agent_cap_usd", "Agent limit"], ["attempt_usd", "One agent attempt"], ["money", "Money note"], ["ttl_hours", "Session lasts (hours)"], ["max_turns", "Turns at most"], ["turn_note", "One turn"], ["confirms", "This confirmation covers"], ["source_note", "Where the text comes from"], ["topic_title", "Topic"], ["continues", "Continues session"], ["carried_note", "What is carried over"],
-    ["billed_usd", "Already spent on readings"], ["remaining_usd", "Left for readings"], ["left_usd", "Job money left"], ["readers", "Readers"], ["patch_read_kind", "Readings said"], ["ref", "Ref"], ["branch", "Branch now"], ["head", "HEAD now"], ["target_branch", "The commit goes to branch"]];
+    ["billed_usd", "Already spent on readings"], ["remaining_usd", "Left for readings"], ["left_usd", "Job money left"], ["failure", "How it failed"], ["after", "Bound to stage"], ["redrafts_done", "Redrafts from the chat so far"], ["redrafts_max", "At most"], ["note_max", "Note at most (characters)"], ["agent_attempt_usd", "One agent attempt after it"], ["drafter_attempt_usd", "One drafter attempt"], ["readers", "Readers"], ["patch_read_kind", "Readings said"], ["ref", "Ref"], ["branch", "Branch now"], ["head", "HEAD now"], ["target_branch", "The commit goes to branch"]];
   var USD_KEYS = { turn_cap_usd: 1, job_cap_usd: 1, spent_usd: 1, cap_usd: 1, queue_usd: 1, drafter_cap_usd: 1, agent_cap_usd: 1, attempt_usd: 1, billed_usd: 1, remaining_usd: 1, left_usd: 1 };
   function fact(parent, label, value) {
     var p = el("p", "fact");
@@ -334,11 +334,12 @@
                 issue_start: "Start the code job: the drafter writes the tests and a plan. Nothing is changed in the repository yet.",
                 job_approve: "Let the agent write the code from this draft. It only prepares a patch; nothing is installed.",
                 queue_step: "Start the next issue of the queue: the drafter writes the tests and a plan. Nothing is changed in the repository yet.",
+                draft_redraft: "A drafter writes the tests and the contract of this issue again, told your note as yours. Nothing is approved or applied; you decide on the new draft yourself.",
                 draft_approve: "Let the agent write the code from this draft of the queue. It only prepares a patch; nothing is installed.", patch_read_run: "Have two models read the patch. They only read.",
                 code_apply: "Install the patch into the repository as one commit on this machine. Nothing is pushed.",
                 plan_accept: "Three things in a row: accept this plan, release the queue's money, start the drafter of issue 1. You still decide on every draft and every install yourself.",
                 project_research_new: "A model reads a read-only copy of the project and answers your question with quotes from the files. It changes nothing and writes no code." };
-  var CAP_KEY = { issue_new: "turn_cap_usd", issue_start: "job_cap_usd", job_approve: "agent_cap_usd", patch_read_run: "remaining_usd", project_research_new: "job_cap_usd" };
+  var CAP_KEY = { draft_redraft: "drafter_cap_usd", issue_new: "turn_cap_usd", issue_start: "job_cap_usd", job_approve: "agent_cap_usd", patch_read_run: "remaining_usd", project_research_new: "job_cap_usd" };
   function renderCard(prep, done) {
     var card = prep.card;
     var applies = card.action === "prd_reply" || card.action === "patch_read_run" || card.action === "code_apply";      // SPEC_CHAT_APPLY_REPLY: the plan page's reply and the install card's two buttons
@@ -399,6 +400,7 @@
       if (card.declaration) { c.appendChild(el("p", "note", card.declaration + ".")); }
     }
     if (card.message) { c.appendChild(el("p", "msg human", card.message)); }
+    if (card.action === "draft_redraft" && card.human_note) { say(c, "atha", "your note (the drafter is told exactly this, as yours)", card.human_note, "say"); }
     if (card.issue_text) { var ix = el("details", "more"); ix.appendChild(el("summary", null, "The full issue text (written by a model)")); ix.appendChild(el("p", "msg", card.issue_text)); c.appendChild(ix); }
     if (tech.children.length) { var td = el("details", "more"); td.appendChild(el("summary", null, "Technical details")); td.appendChild(tech); c.appendChild(td); }
     c.appendChild(el("p", "note", "Cost exposure counted: " + usd(prep.exposure_usd) + ". Nothing runs before Confirm."));
@@ -1499,6 +1501,20 @@
       b.addEventListener("click", function () { prepare({ action: t4b.action, queue: id }); });
       box.appendChild(b);
       box.appendChild(el("p", "small", t4b.action === "queue_step" ? "The drafter writes tests and the contract. Nothing is applied yet; you still confirm the draft yourself." : "The next card shows the draft; its tests and contract are model text. The install card offers the readers and the install."));
+    } else if (t4b.action === "draft_redraft") {      // SPEC_CHAT_REDRAFT: the note is typed here, empty at the start, never filled in for the person
+      var ta = el("textarea", "reply");
+      ta.rows = 4;
+      ta.value = "";
+      ta.placeholder = "What did the draft get wrong? Your own words.";
+      ta.setAttribute("aria-label", "Your note for the drafter");
+      var rb = el("button", "go", "Redraft issue " + t4b.item + " with this note");
+      rb.type = "button";
+      rb.disabled = true;
+      ta.addEventListener("input", function () { rb.disabled = ta.value.trim().length === 0; });
+      rb.addEventListener("click", function () { if (!rb.disabled) { prepare({ action: "draft_redraft", queue: id, note: ta.value }); } });
+      box.appendChild(el("p", "note", "The agent failed and the draft may be the problem. Write what it got wrong: a drafter writes the draft again, told your note. You still approve the new draft yourself."));
+      box.appendChild(ta);
+      box.appendChild(rb);
     } else if (t4b.why) {
       box.appendChild(el("p", "note", t4b.why));
     }

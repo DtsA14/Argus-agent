@@ -87,6 +87,17 @@ def _ids(text):
     return tuple(ids)
 
 
+def _read_note_file(path):
+    """The note file of `redraft --note-file` (at most 8 KB, UTF-8); anything else is refused, never half read."""
+    try:
+        raw = Path(path).read_bytes()[:8193]
+        if len(raw) > 8192:
+            raise ValueError("too long")
+        return raw.decode("utf-8")
+    except (OSError, ValueError) as e:
+        raise rj.Refused(f"--note-file: cannot be read as UTF-8 text of at most 8 KB ({type(e).__name__}); nothing was started") from None
+
+
 def _read_reason_file(path):
     """The reason file of `queue go` (at most 4 KB, UTF-8); anything else is refused, never half read."""
     try:
@@ -127,6 +138,9 @@ def main(argv=None, deps=None):
     d.add_argument("job")
     d.add_argument("--note", help="a note for the drafter from the reviewer of the previous draft (at most 1000 "
                    "characters; the job is then marked human-steered)")
+    d.add_argument("--note-file", help="the same note, read from a file (the chat's way: no argv text, nothing starting with a dash)")
+    d.add_argument("--via", choices=rj.VIA, help="where the redraft was decided (SPEC_CHAT_REDRAFT: recorded as the actor; needs --note-file and --after)")
+    d.add_argument("--after", help="with --via ui: the stage id the chat's card was made for (the last agent stage, or the last drafter stage); a job that moved on is refused")
     a = sub.add_parser("approve")
     a.add_argument("job")
     a.add_argument("--sha", required=True)
@@ -813,7 +827,10 @@ def main(argv=None, deps=None):
             job, _ = rj.retry(o.job, cfg=cfg, deps=deps, sandbox_cfg=cfg["sandbox"], max_usd=o.max_usd,
                               jobs_dir=o.jobs_dir, not_a_conflict=o.not_a_conflict)
         elif o.cmd == "redraft":
-            job, _ = rj.redraft(o.job, cfg=cfg, deps=deps, jobs_dir=o.jobs_dir, note=o.note)
+            if o.note is not None and o.note_file is not None:
+                raise rj.Refused("--note and --note-file are two ways to give the same note: use one; nothing was started")
+            job, _ = rj.redraft(o.job, cfg=cfg, deps=deps, jobs_dir=o.jobs_dir, note=_read_note_file(o.note_file) if o.note_file is not None else o.note,
+                                via=o.via, after=o.after)
         else:
             job, r = rj.resume(o.job, cfg=cfg, deps=deps, sandbox_cfg=cfg["sandbox"], jobs_dir=o.jobs_dir)
             if isinstance(r, dict) and r.get("kind") == "judge":        # a judge stage continued (SPEC_JUDGE J5)

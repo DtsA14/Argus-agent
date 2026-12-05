@@ -10,7 +10,7 @@ Status: **rev 1** (rev 0 + tinjauan Opus 2026-11-24, GO dengan perbaikan; K4 dip
 1. `queue_step`: setara `argus queue step Q`. Memulai drafter untuk item berikutnya dari antrean yang **Atha setujui lewat chat** (`approved.via == "ui"`). Memakai uang yang sudah disetujui di `queue_go`: eksposur tambahan 0.
 2. `draft_approve`: setara `argus approve JOB --sha DRAFTSHA`. Menyetujui draf (kontrak tes dan batas) dan memulai agen kode. Memakai uang dalam batas job yang sudah dihitung di `queue_go`: eksposur tambahan 0.
 
-**Di luar cakupan (tetap terminal atau operator; apply dibuka kemudian oleh SPEC_CHAT_APPLY_REPLY, 2026-11-27):** apply, `applied`, reject, abandon, `queue retry/close`, redraft, retry agen, `prd reply`, buka PR, merge. **Apply tidak dibuka di spek ini**: ia butuh catatan pembaca angka untuk item antrean PRD, dan pembaca angka belum teruji (T3b gagal tiga putaran); itu keputusan C6/C9 dan spek sendiri.
+**Di luar cakupan (tetap terminal atau operator; apply dibuka kemudian oleh SPEC_CHAT_APPLY_REPLY, 2026-11-27):** apply, `applied`, reject, abandon, `queue retry/close`, redraft (dibuka kemudian oleh SPEC_CHAT_REDRAFT, 2026-12-05, hanya `draft_redraft`), retry agen, `prd reply`, buka PR, merge. **Apply tidak dibuka di spek ini**: ia butuh catatan pembaca angka untuk item antrean PRD, dan pembaca angka belum teruji (T3b gagal tiga putaran); itu keputusan C6/C9 dan spek sendiri.
 
 ## 2. Aturan chat yang diamandemen (butuh kata Atha tertulis)
 
