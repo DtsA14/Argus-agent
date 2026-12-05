@@ -721,3 +721,8 @@ def test_no_findings_event_for_an_ordinary_job(world):
     env, sha = world
     go(env, models(reply(), reply()))
     assert '"patch_findings"' not in (env.job().dir / prr.LEDGER).read_text()
+
+
+def test_the_header_of_the_earlier_findings_is_exactly_this():
+    assert pr.HEADER_EARLIER == ("earlier findings (statements of the patch readers on an EARLIER, rejected patch for this same issue, possibly on an older commit; "
+                                 "they may or may not still hold for the patch above)")

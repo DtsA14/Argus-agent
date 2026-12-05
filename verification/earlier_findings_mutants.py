@@ -24,7 +24,7 @@ for name, f, old, new in M:
         print(name, "SKIP: pattern count", src.count(old)); bad += 1; continue
     p.write_text(src.replace(old, new))
     try:
-        r = subprocess.run([sys.executable, "-m", "pytest", "tests/test_patch_read_run.py", "-q", "-x", "-k", "earlier or steer or findings or bundle or render"], cwd=ROOT, capture_output=True, text=True, timeout=600)
+        r = subprocess.run([sys.executable, "-m", "pytest", "tests/test_patch_read_run.py", "-q", "-x", "-k", "earlier or note or findings or bundle or render or header"], cwd=ROOT, capture_output=True, text=True, timeout=600)
         killed = r.returncode != 0
     finally:
         p.write_text(src)
