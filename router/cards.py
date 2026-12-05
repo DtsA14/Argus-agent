@@ -549,11 +549,12 @@ class Cards:
                 return f"Coba lagi dengan temuan pembaca: argus queue retry {self.s(q.get('id'))} --item {item['n']} (di terminal)"
             return "Retry habis: ulangi issue ini dari PRD"
         if st == "AGENT_FAILED":
+            chat = " Atau, kalau drafnya yang salah: tulis catatan lo di kolom bawah dan redraft (dari chat)." if (q.get("approved") or {}).get("via") == "ui" else ""     # SPEC_CHAT_REDRAFT: the button is offered only for such a queue
             if self._used_all_steps(job.get("job")):               # PENDING H11: `queue retry` is refused for it
-                return "Agen kehabisan langkah (max_steps): pecah issue ini di PRD, lalu argus queue close (di terminal); retry ditolak"
+                return "Agen kehabisan langkah (max_steps): pecah issue ini di PRD, lalu argus queue close (di terminal); retry ditolak." + chat
             if len(item.get("retries") or []) < rq.MAX_RETRIES:
-                return f"Coba lagi dengan job baru (job agen yang gagal ditutup, tanpa temuan): argus queue retry {self.s(q.get('id'))} --item {item['n']} (di terminal)"
-            return "Retry habis: ulangi issue ini dari PRD"
+                return f"Coba lagi dengan job baru (job agen yang gagal ditutup, tanpa temuan): argus queue retry {self.s(q.get('id'))} --item {item['n']} (di terminal)." + chat
+            return "Retry habis: ulangi issue ini dari PRD." + chat
         return f"Lihat: argus status {j} (di terminal)"
 
     def _derive(self, q):
