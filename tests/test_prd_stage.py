@@ -22,7 +22,9 @@ JID = "j20261112_053107_1929"
 
 @pytest.fixture
 def qe(tmp_path, monkeypatch):
-    return tq.Q(tmp_path, monkeypatch)
+    q = tq.Q(tmp_path, monkeypatch)
+    q.cfg.setdefault("prd_writer", {})["viewer_repos"] = ["demo"]      # PENDING H8: the test repository is a viewer repository, so these tests keep checking paths
+    return q
 
 
 class Folder:

@@ -22,6 +22,16 @@ def text_only_repos(cfg):
     return {k: v for k, v in r.items() if isinstance(k, str) and isinstance(v, dict) and isinstance(v.get("path"), str)} if isinstance(r, dict) else {}
 
 
+def viewer_repos(cfg):
+    """The names in `prd_writer.viewer_repos` (SPEC_PRD_CHECKS_H8_H10): the repositories whose code goes through the Argus viewer's proxy, the only ones whose PRDs get the path and /api checks
+    of router/prd.py. None when the key is absent or malformed: then EVERY repository is checked, as before the key existed (fails closed; load_config refuses a malformed key)."""
+    try:
+        v = (cfg.get("prd_writer") or {}).get("viewer_repos")
+    except AttributeError:
+        return None
+    return list(v) if isinstance(v, list) and all(isinstance(x, str) for x in v) else None
+
+
 def job_text_only(data, cfg=None):
     """True when a PRD job's own job.json says it is text only (any truthy value in `inputs` or at the top: what `prd approve` also reads). The chat's six plan places and
     each builder ask this one question (the builders also pass the config: the repository name counts too); a job the file cannot answer for is not text only here, and the builders' other gates still stand."""
@@ -100,6 +110,15 @@ def problems(cfg):
         c = _common_dir(p)
         if c is not None and c in commons:
             out.append(f"issue_writer.repos.{name} shares its git directory with Argus ({c}): K2, no writer changes Argus")
+    pw = cfg.get("prd_writer") if isinstance(cfg.get("prd_writer"), dict) else {}
+    if "viewer_repos" in pw:
+        vr = pw["viewer_repos"]
+        if not isinstance(vr, list) or not all(isinstance(x, str) for x in vr):
+            out.append("prd_writer.viewer_repos must be a list of repository names")
+        else:
+            for name in vr:
+                if name not in iw:
+                    out.append(f"prd_writer.viewer_repos names {name!r}, which is not a key of issue_writer.repos")
     envs = (cfg.get("sandbox") or {}).get("environments") if isinstance(cfg.get("sandbox"), dict) else None
     if isinstance(envs, dict) and SENTINEL_ENV in envs:
         out.append(f"sandbox.environments names {SENTINEL_ENV!r}: that name is the text-only sentinel and must not be a real environment")

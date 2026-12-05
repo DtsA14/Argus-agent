@@ -145,6 +145,8 @@ def check(files, *, cfg, queues_dir=rq.QUEUES, jobs_dir=rj.JOBS, text_only=False
             v = rq.validate_new(repo=spec["repo"], commit=spec["commit"], max_usd=spec["max_usd"], issues=texts, cfg=cfg, queues_dir=queues_dir, jobs_dir=jobs_dir)
         except (rj.Refused, ValueError, TypeError) as e:
             add(BLOCK, str(e))
+    vr = k2.viewer_repos(cfg)
+    viewer = vr is None or spec["repo"] in vr         # PENDING H8: the path and /api checks are the Argus viewer's layout; a repository that is not on prd_writer.viewer_repos serves its own pages
     declared_all = set()
     for i, item in enumerate(spec["items"], 1):
         where = f"item {i}"
@@ -152,7 +154,7 @@ def check(files, *, cfg, queues_dir=rq.QUEUES, jobs_dir=rj.JOBS, text_only=False
             add(BLOCK, f"{where}: must be an object with n = {i} and only the keys {sorted(ITEM_KEYS)}")
             continue
         declared = set()
-        for p in item.get("paths", []):
+        for p in (item.get("paths", []) if viewer else []):
             if not isinstance(p, dict) or not set(p) <= PATH_KEYS or p.get("side") not in SIDES or not isinstance(p.get("path"), str):
                 add(BLOCK, f"{where}: a path needs side ({' or '.join(SIDES)}) and path, and only the keys {sorted(PATH_KEYS)}")
                 continue
@@ -182,7 +184,7 @@ def check(files, *, cfg, queues_dir=rq.QUEUES, jobs_dir=rj.JOBS, text_only=False
             if why:
                 add(BLOCK, f"{where}: field {ref} {why}: a strict-lane Argus change first" if "published" in why else f"{where}: field {ref} {why}")
         text = texts[i - 1] if i - 1 < len(texts) else ""
-        for path, template in _hits(text):
+        for path, template in (_hits(text) if viewer else []):
             if template:
                 if not any(d.startswith(path) for d in declared):
                     add(WARN, f"{where}: the text names a templated path starting {path}; declare the full path")
@@ -205,6 +207,13 @@ def report(dir_, *, cfg, queues_dir=rq.QUEUES, jobs_dir=rj.JOBS):
     f, _ = check(files, cfg=cfg, queues_dir=queues_dir, jobs_dir=jobs_dir)
     blocked = any(level == BLOCK for level, _ in f)
     lines = [f"{level:5} {text}" for level, text in f]
+    try:
+        spec_repo = json.loads(files["issues.json"].decode("utf-8")).get("repo")
+        vr = k2.viewer_repos(cfg)
+        if vr is not None and spec_repo not in vr:
+            lines.append(f"note: {spec_repo} is not on prd_writer.viewer_repos: the declared paths and the /api and GET /path names in the issue texts were NOT checked (its pages are its own)")
+    except (ValueError, AttributeError, KeyError, TypeError, RecursionError):
+        pass
     lines.append(f"prd sha {folder_sha(files)}")
     lines.append("checked: the declared paths and fields, and every /api/... and `GET|HEAD|POST|PUT|PATCH|DELETE /path` (upper case) in the issue texts; a path built from pieces, written /API/, %2F or `get /x` is not seen. "
                  "Nothing here judges whether the PRD is good.")
