@@ -25,3 +25,9 @@ max_steps refused (queue and old job byte-identical, hint split+close, no retry 
 2. A human may want a retry anyway (bigger step limit in config): is there a reason to keep a documented way (an `--allow-max-steps` flag), or is "redo from the PRD" enough? (Proposed: enough; no flag.)
 3. Other callers of `queue retry`'s AGENT_FAILED path (chat button, `chat_queue*`, Accept plan) that would show the old hint or break?
 4. Mutant list (write only).
+
+## 7. Result (2026-12-05)
+Opus read-only review: GO WITH CHANGES. Real check passed (result.json of j20261205_024650_9847: `attempt.end == "max_steps"`, steps 30, `attempts: 2`; `attempt` is the LAST attempt, `attempts` a count). Findings taken: (1) BLOCKER: the chat card (`router/cards.py` `_stopped_hint`) still offered `argus queue retry` for such an item, which is what Atha sees on the phone: it now says "Agen kehabisan langkah (max_steps): pecah issue ini di PRD, lalu argus queue close (di terminal); retry ditolak", the result is read through descriptors (no symlink followed); (2) a budget stop changes `status` but not `attempt`, so `FAILED_BUDGET` is not taken for max_steps (`queue.ended_at_max_steps`); (3) more tests (last agent stage decides, budget stop, REJECTED keeps its hint, card cases). `--allow-max-steps` not added: redoing from the PRD is enough.
+Mutants (verification/refuse_max_steps_mutants.py): 9 of 10 killed in the full run; M9 (hint override for any failed state) survived and was killed after a REJECTED-hint test was added (checked by hand).
+Evidence: precheck 223; verify_at b8f72bc PASS (9761 passed, sandbox skipped 0).
+Not covered / logged: `argus status <job>` (job.py:2161) still suggests `argus retry <job>` (the job-level retry, same step limit) for such a job; the card text is fixed Indonesian copy.
