@@ -211,3 +211,20 @@ def test_a_run_directory_whose_name_is_not_a_run_name_is_not_read_even_when_it_e
     write_events(svc, st.CODE, "bad name", [ev(event="llm_call")])
     d["stages"]["d1"]["run_id"] = "bad name"
     assert prog(svc, st.CODE, "DRAFTING", d) is None
+
+
+def test_a_reader_asked_again_is_still_reader_1_and_both_have_not_read_until_no_call_is_in_flight(svc):
+    """SPEC_READER_NO_VERDICT_RETRY: the status counts readers by model, not calls."""
+    st.handoff(svc, st.ISS, st.CODE)
+
+    def put(*pairs):
+        (svc.jobs / st.CODE / "patch_read_ledger.jsonl").write_text("\n".join(json.dumps({"event": e, "model": m}) for e, m in pairs) + "\n")
+    a, b = "openrouter:tencent/hy4-flash", "openrouter:deepseek/deepseek-v4.1-flash-1017"
+    put(("llm_call_started", a), ("llm_call", a), ("llm_call_started", a))                       # reader 1 cut, asked again, in flight
+    assert cp.Progress(svc.actions).readers(st.CODE) == {"line": "Reader 1 of 2 is reading the patch."}
+    put(("llm_call_started", a), ("llm_call", a), ("llm_call_started", a), ("llm_call", a), ("llm_call_started", b))
+    assert cp.Progress(svc.actions).readers(st.CODE) == {"line": "Reader 2 of 2 is reading the patch."}
+    put(("llm_call_started", a), ("llm_call", a), ("llm_call_started", b), ("llm_call", b), ("llm_call_started", b))   # reader 2 asked again: in flight
+    assert cp.Progress(svc.actions).readers(st.CODE) == {"line": "Reader 2 of 2 is reading the patch."}
+    put(("llm_call_started", a), ("llm_call", a), ("llm_call_started", b), ("llm_call", b))
+    assert cp.Progress(svc.actions).readers(st.CODE) == {"line": "Both readers have read the patch."}

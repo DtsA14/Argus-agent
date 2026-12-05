@@ -1,4 +1,4 @@
-# SPEC: one automatic retry when a patch reader gives no verdict (Rev 1, 2026-12-05)
+# SPEC: one automatic retry when a patch reader gives no verdict (Rev 2, 2026-12-05, after the Opus read-only review: GO WITH CHANGES, blockers 1-3 taken)
 
 ## 1. Problem (measured, POS pilot)
 `argus patch-read-run` (router/patch_read_run.py `_run`) asks Hy4 Flash, then DeepSeek V4.1 Flash 1017. When one reply is cut at the output limit (`is_truncated`) or is not the asked JSON (`pt.parse` returns None), the loop writes an "unusable" entry and `break`s: the run ends with "final: one" (or "none"), and a person (Claude) has to start the whole run again by hand.
@@ -9,10 +9,11 @@ Decision (Atha, 2026-12-05): do not change the reasoning effort (SPEC_READER_EFF
 In `_run`, per reader, replace the single call with at most TWO attempts:
 1. Attempt 1 as today (cap check, reservation, `caller.call`).
 2. If the outcome is exactly one of: reply truncated (`is_truncated`), or reply not the asked JSON (`pt.parse` is None): append `{"reader", "usable": False, "why": <as today>, "retried": True}` to `summary["readings"]`, and make attempt 2 with the same messages and the same reader.
-3. Before attempt 2 the same two checks as before attempt 1 run again (`usd_complete`; `billed + worst <= cap_usd`); if the cap does not fit: `summary["stopped"] = "cost cap: ..."` as today and the run ends (the failed attempt stays in `readings`).
+3. EACH call has its own ledger read, `usd_complete` check, cap check (`billed + worst <= cap_usd`; `worst` is per call, so nothing is counted twice) and its OWN `tr.reservation(...)` (blocker 1: one reservation is spent by one call; reusing it would shrink the output cap and cut the retry). If the cap does not fit: `summary["stopped"] = "cost cap: ..."` as today and the run ends; the stop ends the OUTER reader loop too (the second reader is not asked), and the failed attempt stays in `readings`. Implemented as an inner `for step in (0, 1)` loop with a `stop` flag.
 4. Attempt 2's outcome is final for that reader: truncated or not JSON again -> the same unusable entry WITHOUT `retried`, then `break` (as today); a verdict -> recorded exactly as today (`pr.record`, `second=(n==1)`), `usable: True`.
 5. NOT retried: `LLMCallFailed` / `ReservationExhausted` (a provider refusal, 402, timeout: a repeat may cost money for nothing and the cause is not "no verdict"); `rj.Refused` from `pr.record` (the job changed); a valid verdict of any kind (ok, concerns, nit are never asked again).
-6. The ledger gets both calls as usual (the caller writes them); the second call's meta has `"step": 1` (the first `"step": 0`) so the two are distinguishable.
+6. The ledger gets both calls as usual (the caller writes them); the second call's meta has `"step": 1` (the first `"step": 0`) so the two are distinguishable (`step` is an allowed meta key; call ids are random and `reconcile_ledger` groups by call id, so the second call cannot be taken for a copy of the first; the word `attempt` already means the transient retries inside ONE call).
+One more file changes (blocker 2): `router/chat_progress.py` `readers()` counted `llm_call_started`/`llm_call` events, so after a retry of reader 1 the chat said "Reader 2 of 2" and then "Both readers have read the patch" while reader 2 was still reading. It now counts readers by `model` (falling back to counting events when an event has no model) and says "Both readers have read the patch" only when two models have a finished call AND no call is in flight (started > finished). Test in `tests/test_chat_progress.py`.
 Nothing else changes: the template, instruction, models, caps (`cap_usd` stays the TOTAL for the job's readings, retries included), the output limit, the "first concerns does not stop the second" rule, `resume`, `patch_trial.py` (the trial must keep measuring single attempts), and the card/status text.
 
 ## 3. What it must NOT do
@@ -22,7 +23,8 @@ Nothing else changes: the template, instruction, models, caps (`cap_usd` stays t
 - It must not retry `LLMCallFailed`.
 
 ## 4. Tests (scripted models; `CallableChatModel` already counts calls)
-- `test_patch_read_run.py`: update `test_an_unusable_first_reading_ends_the_run_and_the_second_is_not_asked` (a model that is ALWAYS cut: two calls to the first reader, the second reader still not asked, final none) and the parametrized not-JSON test (two calls, nothing written).
+- Existing tests: none breaks (checked by the review: no test counts calls on a reader that is retried), which also means only the NEW tests catch "no retry".
+- `test_patch_read_run.py`: new tests below; an ALWAYS-cut model gets exactly two calls and the second reader is not asked.
 - New: first reply cut, second reply ok -> `readings[0]` is `{usable False, retried True}`, `readings[1]` usable, the patch gets the reading, exactly 2 calls to that reader and the other reader asked once.
 - New: first reply not JSON, retry ok -> same.
 - New: first usable verdict -> exactly 1 call (never re-asked); a `concerns` is not re-asked either.
@@ -36,6 +38,8 @@ Nothing else changes: the template, instruction, models, caps (`cap_usd` stays t
 Not a retry of a real no-verdict (cannot be forced reliably). Instead: (a) three real readings through the changed `patch-read-run` on stored patches (copies in a scratch jobs dir) must behave exactly as before when every reply is a verdict: 2 calls each, same verdicts class; (b) one real run with `--max-output 600` on a stored patch (so reasoning cuts every reply) must show 2 attempts per reader in the ledger, `retried: True` on the first entry of the first reader, stop after the second cut, cost within the cap. Cost about $0.03.
 
 ## 6. Known limits
+- A retry can double the time of a reader (code_judge `timeout_s` 480 per call): the chat's "a few minutes" may become ten.
+- If the job changes during the retry, `pr.record` refuses and nothing is written, but the money is spent (as today for the first call).
 - A retry costs up to one extra reading per reader (about $0.01-0.02); the cap bounds it.
 - It does not help a reply that is a wrong verdict (a missed defect): that is another problem (PENDING H9).
 - A reader that always reasons past the limit still ends with no verdict after two tries; the run then stops as it does today.

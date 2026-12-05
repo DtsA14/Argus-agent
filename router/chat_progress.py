@@ -136,12 +136,17 @@ class Progress:
                 ev = _tail_lines(fds[-1], "patch_read_ledger.jsonl")
             finally:
                 self._close(fds)
-            started = sum(1 for e in ev if e.get("event") == "llm_call_started")
-            done = sum(1 for e in ev if e.get("event") == "llm_call")
+            started = [e for e in ev if e.get("event") == "llm_call_started"]
+            done = [e for e in ev if e.get("event") == "llm_call"]
             if not started:
                 return {"line": "The two patch readers are getting ready."}
-            which = min(2, max(started, 1))
-            return {"line": f"Reader {which} of 2 is reading the patch." if done < 2 else "Both readers have read the patch."}
+            # SPEC_READER_NO_VERDICT_RETRY: a reader asked again makes a second call of the same model: count readers by model, and "both have read" only when no call is in flight
+            named = all(e.get("model") for e in started + done)
+            n_started = len({e["model"] for e in started}) if named else len(started)
+            n_done = len({e["model"] for e in done}) if named else len(done)
+            in_flight = len(started) > len(done)
+            which = min(2, max(n_started, 1))
+            return {"line": f"Reader {which} of 2 is reading the patch." if (n_done < 2 or in_flight) else "Both readers have read the patch."}
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             return None
 
