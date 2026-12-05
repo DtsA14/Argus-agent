@@ -333,6 +333,9 @@ prd_writer:
   # writer refuses such a PRD; `prd approve` keys the refusal on the folder's own repo name). Never also in issue_writer.repos (router/k2.py checks it at load).
   text_only_repos:
     argus-agent: {path: "~/Argus-agent", ref: main}
+  # SPEC_PRD_CHECKS_H8_H10 (PENDING H8): the repositories whose code goes through the Argus viewer's proxy. Only their PRDs get the path and /api checks of router/prd.py; every other
+  # repository serves its own pages (POS, pomodoro, ...). A key that is absent checks every repository, as before. Names must be keys of issue_writer.repos (router/k2.py).
+  viewer_repos: [argus-viewer, argus-ledger]
 
 # SPEC_PROJECT_RESEARCH (F67, Atha 2026-12-02): `argus pread`, a research job whose source is a project: one question, one read-only reader, a
 # report with quotes the harness checked. repos: the projects it may read (never a path from the caller); `ref` (default HEAD) is the branch or

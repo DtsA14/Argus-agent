@@ -62,6 +62,7 @@ def cfg_for(repo, **turn):
     c["roles"]["issue_writer"]["model"] = "fake:scripted"
     c["issue_writer"]["repos"] = {"demo": {"path": str(repo), "environment": ENV}}
     c["prd_writer"]["turn"].update(turn)
+    c["prd_writer"]["viewer_repos"] = ["demo"]        # PENDING H8: the test repository is a viewer repository, so the path checks stay on
     return c
 
 
