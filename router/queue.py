@@ -278,13 +278,18 @@ def close(qid, note, *, deps, queues_dir=QUEUES):
         return q
 
 
+def ended_at_max_steps(result):
+    """True for the parsed result.json of an agent run whose LAST attempt ended at `max_steps` (SPEC_QUEUE_REFUSE_MAX_STEPS_RETRY). A budget stop changes `status` but not `attempt`
+    (codetask/run.py), so a FAILED_BUDGET run is not taken for one that used all its steps."""
+    return isinstance(result, dict) and result.get("status") != "FAILED_BUDGET" and isinstance(result.get("attempt"), dict) and result["attempt"].get("end") == "max_steps"
+
+
 def _used_all_steps(job):
-    """True when the last agent stage of a failed job ended its last attempt at `max_steps` (SPEC_QUEUE_REFUSE_MAX_STEPS_RETRY, PENDING H11): read from that stage's result.json;
-    anything unreadable is False (the retry then goes on as before)."""
+    """True when the last agent stage of a failed job ended its last attempt at `max_steps` (PENDING H11), read from that stage's result.json; anything unreadable is False
+    (the retry then goes on as before)."""
     try:
         _, st = rj.last_agent(job)
-        r = json.loads((job.runs / st["run_id"] / "result.json").read_text(encoding="utf-8"))
-        return (r.get("attempt") or {}).get("end") == "max_steps"
+        return ended_at_max_steps(json.loads((job.runs / st["run_id"] / "result.json").read_text(encoding="utf-8")))
     except (OSError, ValueError, TypeError, KeyError, AttributeError):
         return False
 

@@ -903,11 +903,24 @@ def test_an_unreadable_result_does_not_refuse_the_retry(qe):
     assert len(retry(qe, q)["items"][0]["retries"]) == 1
 
 
-def test_only_the_last_attempt_counts(qe):
+def test_a_budget_stop_that_shows_an_old_max_steps_attempt_is_still_retried(qe):
     q = qe.ready()
     qe.step(q)
     job = agent_failed(qe, q, 0)
     run = job.runs / f"{job.id}-a1"
     run.mkdir(parents=True, exist_ok=True)
-    (run / "result.json").write_text(json.dumps({"attempt": {"iteration": 2, "end": "finished"}, "attempts": 2}))
+    (run / "result.json").write_text(json.dumps({"status": "FAILED_BUDGET", "attempt": {"iteration": 0, "end": "max_steps"}}))
+    assert len(retry(qe, q)["items"][0]["retries"]) == 1
+
+
+def test_the_last_agent_stage_decides(qe):
+    q = qe.ready()
+    qe.step(q)
+    job = agent_failed(qe, q, 0, end="max_steps")
+    with job.lock():                                         # a second agent stage whose run finished: the first one's max_steps no longer counts
+        job.data["stages"]["a2"] = {"kind": "agent", "status": "FAILED", "usd": 0.01, "run_id": f"{job.id}-a2"}
+        job.save()
+    run = job.runs / f"{job.id}-a2"
+    run.mkdir(parents=True, exist_ok=True)
+    (run / "result.json").write_text(json.dumps({"status": "FAILED_ACCEPTANCE", "attempt": {"iteration": 0, "end": "finished"}}))
     assert len(retry(qe, q)["items"][0]["retries"]) == 1
