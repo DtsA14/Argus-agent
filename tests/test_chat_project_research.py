@@ -75,8 +75,8 @@ def test_prepare_shows_the_project_the_commit_the_copy_the_model_the_cap_and_the
     c = d["card"]
     sha = tpr.sha_of(svc.repo)
     assert c["title"] == "Ask about a project" and c["repo"] == "demo" and c["commit"] == sha and c["sha12"] == sha[:12] and c["message"] == Q
-    assert c["counts"]["kept"] == 2 and c["model"] == "openrouter:anthropic/claude-haiku-5.5" and c["job_cap_usd"] == 0.30 and d["exposure_usd"] == 0.30
-    assert "OpenRouter -> Anthropic" in c["data_sent"] and "nothing else leaves the machine" in c["data_sent"]
+    assert c["counts"]["kept"] == 2 and c["model"] == "openrouter:deepseek/deepseek-v4.1-flash-1017" and c["job_cap_usd"] == 0.30 and d["exposure_usd"] == 0.30
+    assert "OpenRouter -> Morph/fp8, Deepinfra/fp8" in c["data_sent"] and "Anthropic" not in c["data_sent"] and "nothing else leaves the machine" in c["data_sent"]
     assert c["snapshot_sha256"] and c["rules_sha"]
 
 

@@ -53,10 +53,13 @@ M = [  # (name, file, old, new)
  ("cli report without clean", A, "                    print(rj.clean(line))                       # text from project files", "                    print(line)                       # text from project files"),
  ("cli utf8 not caught", A, "            except UnicodeDecodeError:\n                raise rj.Refused(\"the question file is not UTF-8", "            except KeyError:\n                raise rj.Refused(\"the question file is not UTF-8"),
  ("config tool run_example", C, "  project_reader: [list_files, search_files, read_file]", "  project_reader: [list_files, search_files, read_file, run_example]"),
- ("config fallback", C, "  project_reader:\n    model: \"openrouter:anthropic/claude-haiku-5.5\"\n    max_output_tokens: 16384", "  project_reader:\n    model: \"openrouter:anthropic/claude-haiku-5.5\"\n    fallback_models: [\"openrouter:nvidia/nemotron-3.5-lightning:free\"]\n    max_output_tokens: 16384"),
- ("config turn cap 0.25", C, "  turn: {cap_usd: 0.30, attempt_tokens: 1200000, max_input_tokens: 40000, max_steps: 20, max_submits: 4}\n\n# SPEC_ISSUE_WRITER 6", "  turn: {cap_usd: 0.25, attempt_tokens: 1200000, max_input_tokens: 40000, max_steps: 20, max_submits: 4}\n\n# SPEC_ISSUE_WRITER 6"),
+ ("config fallback", C, "preflight).\n    max_output_tokens: 16384", "preflight).\n    fallback_models: [\"openrouter:nvidia/nemotron-3.5-lightning:free\"]\n    max_output_tokens: 16384"),
+ ("config turn cap 0.25", C, "  turn: {cap_usd: 0.30, attempt_tokens: 2000000, max_input_tokens: 90000, max_steps: 20, max_submits: 4}", "  turn: {cap_usd: 0.25, attempt_tokens: 2000000, max_input_tokens: 90000, max_steps: 20, max_submits: 4}"),
+ ("config input limit back to 40000", C, "  turn: {cap_usd: 0.30, attempt_tokens: 2000000, max_input_tokens: 90000, max_steps: 20, max_submits: 4}", "  turn: {cap_usd: 0.30, attempt_tokens: 2000000, max_input_tokens: 40000, max_steps: 20, max_submits: 4}"),
+ ("config tokens ceiling back to 1200000", C, "  turn: {cap_usd: 0.30, attempt_tokens: 2000000, max_input_tokens: 90000, max_steps: 20, max_submits: 4}", "  turn: {cap_usd: 0.30, attempt_tokens: 1200000, max_input_tokens: 90000, max_steps: 20, max_submits: 4}"),
+ ("config reader is Haiku again with the wide limit", C, "  project_reader:\n    model: \"openrouter:deepseek/deepseek-v4.1-flash-1017\"", "  project_reader:\n    model: \"openrouter:anthropic/claude-haiku-5.5\""),
  ("config argus in issue writer", C, "    bulking-app: {path: \"~/bulking-app\", environment: bulking_node22}", "    argus-agent: {path: \"~/Argus-agent\", environment: pwa_node22}\n    bulking-app: {path: \"~/bulking-app\", environment: bulking_node22}"),
- ("config output room 8192", C, "  project_reader:\n    model: \"openrouter:anthropic/claude-haiku-5.5\"\n    max_output_tokens: 16384", "  project_reader:\n    model: \"openrouter:anthropic/claude-haiku-5.5\"\n    max_output_tokens: 8192"),
+ ("config output room 8192", C, "preflight).\n    max_output_tokens: 16384", "preflight).\n    max_output_tokens: 8192"),
 ]
 only = sys.argv[1:]
 res = []

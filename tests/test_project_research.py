@@ -84,7 +84,7 @@ def test_the_config_block_the_role_and_the_tools_entry():
     assert s["role"] == "project_reader" and s["max_usd"] == 0.30 and s["turn"]["cap_usd"] <= s["max_usd"]
     assert set(s["repos"]) == {"bulking-app", "ledger-cli", "argus-agent", "pos-kafe"} and s["repos"]["argus-agent"]["ref"] == "main" and s["repos"]["pos-kafe"]["ref"] == "main"
     role = c["roles"]["project_reader"]
-    assert role["model"] == c["roles"]["issue_writer"]["model"] and "fallback_models" not in role
+    assert role["model"] == "openrouter:deepseek/deepseek-v4.1-flash-1017" and role["model"] != c["roles"]["issue_writer"]["model"] and "fallback_models" not in role          # SPEC_READER_DEFAULT_FLASH
     assert c["tools"]["project_reader"] == ["list_files", "search_files", "read_file"]
     assert role["model"] in c["prices"] and role["model"] in (c.get("gateway_models") or {})
 
@@ -129,6 +129,7 @@ def test_pins_the_output_room_the_equal_caps_and_the_provider_line():
     assert c["roles"]["project_reader"]["max_output_tokens"] == 16384
     assert c["project_research"]["turn"]["cap_usd"] == c["project_research"]["max_usd"] == 0.30
     assert ppr._provider(c, "openrouter:anthropic/claude-haiku-5.5") == "OpenRouter -> Anthropic"
+    assert ppr._provider(c, "openrouter:deepseek/deepseek-v4.1-flash-1017") == "OpenRouter -> Morph/fp8, Deepinfra/fp8"
     assert ppr._provider(c, "fake:scripted") == "fake"
 
 
@@ -691,3 +692,33 @@ def test_a_name_in_both_lists_keeps_the_readers_own_entry_and_a_repository_only_
     assert ppr.repo_of(cfg, "same") == ("/a", "main")
     cfg["project_research"]["repos"] = {}
     assert ppr.repo_of(cfg, "same") == ("/a", "HEAD")
+
+
+# ---- SPEC_READER_DEFAULT_FLASH: DeepSeek V4.1 Flash is the default reader, with room to read -----------------------------------------------------------
+
+def test_the_real_config_gives_the_reader_room_and_a_budget_that_binds_in_dollars_not_tokens():
+    c = load_config()
+    t = c["project_research"]["turn"]
+    assert t["max_input_tokens"] == 90000 and t["attempt_tokens"] == 2000000 and t["max_steps"] == 20 and t["cap_usd"] == 0.30
+    assert ppr._preflight(c) == 0.30                                              # the real config passes the same checks the chat and the CLI run before a reading
+
+
+def test_the_reader_is_priced_gateway_pinned_and_denied_to_data_collection():
+    from models import gateway as gw
+    from models.registry import ModelRef
+    c = load_config()
+    ref = ModelRef.parse(c["roles"]["project_reader"]["model"])
+    assert c["roles"]["project_reader"]["model"] in c["prices"]
+    e = gw.entry(c, ref)
+    assert e["upstream"] == ["morph/fp8", "deepinfra/fp8"] and e["free"] is False
+    prm = gw.request_params(c, ref, {})
+    assert prm["extra_body"]["provider"]["data_collection"] == "deny"
+
+
+def test_haiku_at_the_wide_limit_is_refused_in_preflight_so_a_half_rollback_stops_every_reading():
+    c = load_config()
+    c["roles"]["project_reader"]["model"] = "openrouter:anthropic/claude-haiku-5.5"
+    with pytest.raises(rj.Refused, match="100,000"):
+        ppr._preflight(c)
+    c["project_research"]["turn"]["max_input_tokens"] = 40000                     # the two lines of a rollback together
+    assert ppr._preflight(c) == 0.30
