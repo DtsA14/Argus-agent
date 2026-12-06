@@ -76,7 +76,7 @@
     b.appendChild(el("span", "jt", t.title || t.id));
     var sub = el("span", "js");
     sub.appendChild(el("span", "kt", t.kind || "job"));
-    sub.appendChild(el("span", "state " + stateClass(t.state), t.state));
+    sub.appendChild(t.queued === true ? el("span", "state ok", "QUEUED") : el("span", "state " + stateClass(t.state), t.state));      // a plan a queue was made from: not waiting any more
     b.appendChild(sub);
     if (current === t.id) { b.setAttribute("aria-current", "true"); }
     b.addEventListener("click", function () { if (mode !== "status") { setMode("status"); } open(t.id); closePanel(); });

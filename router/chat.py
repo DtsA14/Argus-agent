@@ -44,7 +44,7 @@ STATIC_TYPES = {"index.html": "text/html; charset=utf-8", "app.js": "text/javasc
 # The shipped files are pinned (like the viewer's sw.js): changing one means changing this line in the same change.
 STATIC_SHA256 = {
     "index.html": "364fc691b3f8a905b46ec428d74efddc4bc4c38270397dcf3fca6dd07a3337e1",
-    "app.js": "7c9bf866e34e8e4aa5e991e60dbf8166b5de30855216a54816b5d891a74df9b4",
+    "app.js": "fa0e9b8ef165bd97e41a28015930bbd13b1101ccfb659eaa5293c4b6078bf884",
     "app.css": "2e4a15c310f007fb4fcfae44f524ba124edd2889ca0d67925ea2a1329fbfa5f6",
 }
 
@@ -143,9 +143,19 @@ class Chat:
         except Exception:
             return set()
 
+    def _made_into_queues(self):
+        """The ids of the PRD jobs a queue was made from (`argus prd approve`): the job itself stays AWAITING_HUMAN (there is no "approved" state), so the list
+        says so on its own. Display only, no state is read or written; never raises (a queue directory that cannot be read means no label)."""
+        try:
+            rows = self.actions.cards._queue_rows(derive=False)[0] if self.actions is not None else []
+            return {r["prd_job"] for r in rows if r.get("prd_job")}
+        except Exception:
+            return set()
+
     def threads(self):
         out, skipped = [], 0
         names = self._repo_names()
+        made = self._made_into_queues()
         try:
             sfd = self._source()
         except OSError:
@@ -158,7 +168,10 @@ class Chat:
                         raw = json.loads(sd._read_at(jfd, "job.json", limit=sd.READ_MAX))
                     finally:
                         os.close(jfd)
-                    out.append(card(sd.project_job(raw, name), name, repo_of(raw, names)))
+                    c = card(sd.project_job(raw, name), name, repo_of(raw, names))
+                    if c.get("kind") == "prd" and c.get("state") == "AWAITING_HUMAN" and name in made:
+                        c["queued"] = True        # a queue exists for this plan: it no longer waits for a plan decision (the same rule as the waiting list)
+                    out.append(c)
                 except (OSError, ValueError, sd.Excluded):
                     skipped += 1                   # never with a value: a job that cannot be shown is counted
         finally:
