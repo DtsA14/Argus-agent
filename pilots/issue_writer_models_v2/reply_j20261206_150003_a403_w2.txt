@@ -1,0 +1,4 @@
+Saya cek dulu: data stage yang diterima halaman job hanya berisi nama, jenis, status, dan biaya. Tidak ada waktu mulai atau selesai (started_at dan ended_at) di sana, jadi durasi belum bisa dihitung dari tampilan sekarang. Apakah data waktu itu sudah ada di server, atau perlu ditambahkan dulu dari sisi server? Kalau tidak dijawab, saya akan anggap perlu ditambahkan dulu ke data stage, lalu durasi ditampilkan di tiap baris stage.
+
+QUESTIONS: ["Apakah server sudah mengirim started_at dan ended_at untuk tiap stage, atau itu perlu ditambahkan dulu?"]
+CLASHES: []

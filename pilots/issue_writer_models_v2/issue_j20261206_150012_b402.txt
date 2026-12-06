@@ -1,0 +1,36 @@
+Stage duration on the job page
+
+Today each stage row of one job shows its name, kind, status, cost and share of the job cost; nothing shows how long the stage took, even though the api knows when each stage started and ended. The job page must show, for every stage, its duration as a short text such as `2m 14s`, taken from the stage's `started_at` and `ended_at`.
+
+Rules
+- A stage detail object now carries two more fields: `started_at` and `ended_at`. Each is either an ISO 8601 instant text such as `2025-04-01T08:02:14Z`, or `null`. A stage body that has neither field, or that has them as `null`, is still a valid stage and is shown as before (its duration is `-`); a stage that carries one of them as a number, an object or any other non-text, non-null value is rejected exactly like a stage with a bad `cost_nano`, and the page says `could not load: …`.
+- The duration of a stage is the whole number of seconds between `started_at` and `ended_at`, rounded down: `2025-04-01T08:00:00Z` to `2025-04-01T08:02:14Z` gives `2m 14s`, and `2025-04-01T08:00:00Z` to `2025-04-01T08:00:02.900Z` gives `2s`.
+- The duration is written with the parts that fit, and every lower part is always written:
+  - under one minute only the seconds, e.g. `0s`, `7s`, `59s`; two instants that are the same give `0s`;
+  - from one minute up to one hour, the minutes then the seconds: 60 seconds gives `1m 0s`, 61 seconds gives `1m 1s`, 3599 seconds gives `59m 59s`;
+  - one hour and more, the hours, the minutes then the seconds: 3600 seconds gives `1h 0m 0s`, 3690 seconds gives `1h 1m 30s`, 86400 seconds gives `24h 0m 0s` (never a day).
+- The duration is `-` when it cannot be taken: `ended_at` is `null` (a stage still running), `started_at` is `null`, either text is not a parseable instant, or `ended_at` is earlier than `started_at`.
+- The stages table gets one more column, between the `cost` column and the `share` column, with the header text `duration` in the hidden head row: the head texts become `stage`, `kind`, `status`, `cost`, `duration`, `share`. The new cell holds only the duration text and no class of its own, so only the `costliest` row keeps a mark. With the three stages `c-a` (`2025-04-01T08:00:00Z` to `2025-04-01T08:00:09Z`), `c-big` (`2025-04-01T08:00:10Z` to `2025-04-01T08:02:24Z`) and `c-c` (no `started_at`, `ended_at` `null`), the row cells are `c-a | draft | DRAFTED | $0.0100 | 9s | 13%`, `c-big | review | REVIEWED | $0.0500 | 2m 14s | 63%` and `c-c | merge | MERGED | $0.0200 | - | 25%`.
+- The `sum` row in the foot keeps its `sum` text, its `$` total in the cost column and its empty share cell, and gains one more empty cell where the duration column is, so it has six cells: `sum`, empty, empty, the total, empty, empty.
+- A duration is plain text: a stage whose `started_at` is the text `<b>2025-04-01T08:00:00Z</b>` is unparseable, so its cell is `-` and no element is created from that text.
+- The phone timeline is unchanged: the duration cell is one of the quiet inline cells of a row, drawn like `kind` and `status`.
+- The durations cost no extra request, and nothing is stored in the browser.
+
+Nothing else changes: the stage name, kind, status, cost and share cells keep their texts and their order, the `costliest` mark stays on the row that cost the most, the mismatch line, the `no stages` text, the sum, the decisions table and the number of requests keep working as they do now. The stages table gains one column only, so the old tests that count its columns exactly are loosened by a human first, as the clashes above say.
+
+Tests: add `src/job-page-stage-duration.test.jsx`.
+- A job whose three stages are the ones in the example above, each with `started_at` and `ended_at`, shows the head texts `stage, kind, status, cost, duration, share` and the row cells `c-a | draft | DRAFTED | $0.0100 | 9s | 13%`, `c-big | review | REVIEWED | $0.0500 | 2m 14s | 63%`, `c-c | merge | MERGED | $0.0200 | - | 25%`, with only the `c-big` row carrying a class and no new cell carrying one.
+- The written forms are checked in that file: `0s` for two equal instants, `59s` for 59 seconds, `1m 0s` for 60 seconds, `59m 59s` for 3599 seconds, `1h 0m 0s` for 3600 seconds, `1h 1m 30s` for 3690 seconds, `24h 0m 0s` for 86400 seconds, `2s` for 2.900 seconds.
+- That file also checks `-` for a stage with `ended_at` `null`, one with `started_at` `null`, one with no `started_at` or `ended_at` field at all, one whose `started_at` is `not a time`, one whose `ended_at` is earlier than its `started_at`, and one whose `started_at` is `<b>2025-04-01T08:00:00Z</b>` with no `b` element on the page.
+- That file also checks the `sum` row holds six cells `sum`, empty, empty, `$0.0800`, empty, empty, and that a stage body whose `ended_at` is the number 5 shows `could not load: …` and no stages table.
+- That file also checks the page makes one request only and stores nothing.
+
+
+A human loosens these existing tests first (the issue writer's clash check, added by the harness):
+- src/job-page-stages-timeline.test.jsx line 182: Compares the hidden head texts to exactly stage, kind, status, cost, share; the new duration column makes it six.
+- src/job-page-stages-timeline.test.jsx line 216: Compares each row's cells to exactly five texts ('c-a', 'draft', 'DRAFTED', '$0.0100', '13%'); the duration cell is a sixth.
+- src/job-page-stages-timeline.test.jsx line 243: Compares the sum row to exactly ['sum', '', '', '$0.0800', '']; the sum row now has six cells.
+- src/job-page-share.test.jsx line 132: Compares the head texts to exactly stage, kind, status, cost, share.
+- src/job-page-share.test.jsx line 157: Compares the head texts to exactly stage, kind, status, cost, share.
+- src/job-page-share.test.jsx line 224: Compares the head texts to exactly stage, kind, status, cost, share.
+Environment: pwa_node22

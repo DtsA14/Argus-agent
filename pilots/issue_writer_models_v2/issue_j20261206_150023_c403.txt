@@ -1,0 +1,47 @@
+Show each stage's duration on the job page
+
+Today the job page's stages table shows stage, kind, status, cost, share and a sum row, but never says how long a stage ran. Each stage in the API answer carries `started_at` and `ended_at`; the viewer should show the elapsed time as a new last column named `duration`, for example `2m 14s`, computed from those two timestamps. The change is display-only: same table, same phone timeline, no extra fetching or storage.
+
+Rules:
+
+1. The hidden header of the stages table gains a sixth `th` **after** `share`, with the exact text `duration`. Example header texts: `['stage', 'kind', 'status', 'cost', 'share', 'duration']`.
+
+2. Every stage row gains one last `td` holding the duration text. Example with stages `c-a`, `c-big`, `c-c`: their last cells are `['2m 14s', '1s', '-']` respectively. The cell carries no class of its own; the row keeps its existing `costliest` class when it is the most expensive stage.
+
+3. The duration is the elapsed time between the two instants, rounded **down** to whole seconds. Format: under 60 seconds it is `Ns` with no leading zero except `0` itself; otherwise it is `Mm Ss` where `M` is the total whole minutes (no hours) and `S` is the remaining seconds with no leading zero except `0`. Examples: `2025-04-01T08:00:00Z` → `2025-04-01T08:02:14Z` = 134000 ms → `2m 14s`; → `08:00:00.900Z` gives `0s`; → `08:00:59.999Z` gives `59s`; → `08:01:00Z` gives `1m 0s`; → `09:00:00Z` gives `60m 0s`. Offsets denote instants: `2025-04-01T10:00:00+02:00` → `2025-04-01T10:00:05+02:00` gives `5s`.
+
+4. If `started_at` or `ended_at` is missing, `null`, not a text string, or cannot be read as a date, that stage's duration cell is exactly `-` and the page never shows a load error. Examples: `started_at: null` → `-`; `ended_at: '<b>x</b>'` → `-` with no `<b>` element in the page; `started_at: 123` → `-`. If `ended_at` is earlier than `started_at`, for example `08:05:00Z` → `08:04:00Z`, the cell is also `-`.
+
+5. Older answers that have no `started_at`/`ended_at` fields keep working: every duration cell is `-` and nothing else changes. Example: stages `d1`, `d2` from the current fixtures show `-`, `-` beside their existing money and share.
+
+6. The sum row gains one empty last `td`, so it still has one cell per column. Example: its cells become `['sum', '', '', '$0.0800', '', '']` (the money stays in its current position).
+
+7. The table keeps `stages block`, the head keeps `sr-only`, the body keeps its exact `STAGES_BODY_CLASS` string, the foot keeps its exact `STAGES_FOOT_CLASS` string, and no `td` gains a class. The `costliest` mark still comes from `cost_nano`, never from duration.
+
+8. A job with `stages_detail: []` still shows only `no stages` (and `no decisions` when applicable), with no stages table and no `duration` header anywhere.
+
+9. Refresh recomputes the durations from the new answer. Example: a stage first answered with `08:00:00Z`/`08:00:05Z` shows `5s`; after Refresh answers `08:00:00Z`/`08:01:05Z` it shows `1m 5s`, with exactly one fetch for the initial load and one for the Refresh, and no browser storage.
+
+Nothing else changes: the share calculation (`-` when the job cost is 0), the exact-nano sum and the `stage costs do not match the job cost` line, the most-expensive mark, the decision table, the empty states and the phone timeline classes all stay as they are. The old tests that compare a whole header list or a whole row's cell list must be loosened to allow the extra last cell first; every other existing behaviour stays as it is.
+
+Tests:
+
+- Render a job with stages `s-a` (`08:00:00Z`→`08:02:14Z`), `s-b` (`08:02:14Z`→`08:02:15Z`), `s-c` (`08:02:15Z`→`08:03:15Z`), `s-d` (`08:03:15Z`→`08:03:15.900Z`); assert the new header `duration` after `share` and last cells `['2m 14s', '1s', '1m 0s', '0s']`.
+- Assert `59s`, `60s` → `1m 0s`, `3600s` → `60m 0s`, and the `+02:00` example → `5s`; assert floor by `08:00:00.100Z`→`08:00:04.900Z` giving `4s`.
+- Render stages with missing/null/non-text/unparseable/earlier timestamps (including `<b>x</b>` and `123`) and assert last cells `-`, no load error, and no `<b>` element.
+- Render a job whose stages have no timing fields and assert the existing stage rows are unchanged with `-` durations.
+- Assert the sum row's cells are `['sum', '', '', '$0.0800', '', '']` and its last cell is empty.
+- Assert the table/body/foot classes and the `costliest` row are unchanged, no `td` has a class, and no new stylesheet rule is needed.
+- Assert `stages_detail: []` still shows `no stages` with no `duration` header, and that Refresh updates `5s` → `1m 5s` with exactly two fetches total and no storage.
+
+
+A human loosens these existing tests first (the issue writer's clash check, added by the harness):
+- src/job-page-share.test.jsx line 132: Exact header list ['stage','kind','status','cost','share'] must gain 'duration'.
+- src/job-page-share.test.jsx line 157: Exact header list and shares() (last cell) now see the duration cell when the job cost is 0.
+- src/job-page-share.test.jsx line 224: Exact header list and shares() (last cell) now see the duration cell for large costs.
+- src/job-page-stages-timeline.test.jsx line 184: Exact hidden header list must gain 'duration'.
+- src/job-page-stages-timeline.test.jsx line 216: Exact five-cell row for c-a must gain the duration cell.
+- src/job-page-stages-timeline.test.jsx line 217: Exact five-cell row for c-big must gain the duration cell.
+- src/job-page-stages-timeline.test.jsx line 218: Exact five-cell row for c-c must gain the duration cell.
+- src/job-page-stages-timeline.test.jsx line 243: Exact sum-row cell list must gain the empty duration cell.
+Environment: pwa_node22

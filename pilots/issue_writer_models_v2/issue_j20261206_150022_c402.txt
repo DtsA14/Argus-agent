@@ -1,0 +1,39 @@
+Show each stage's duration on the job page
+
+The job page's stages table currently has the columns stage, kind, status, cost and share. It does not show how long a stage took. The API answer may carry a `started_at` and an `ended_at` on each entry of `stages_detail`, and the viewer should show the elapsed time between them as a new `duration` column on each stage row.
+
+Rules:
+- Add one column to the stages table, headed `duration` (lowercase), immediately after the existing `share` column. The header is an extra `<th scope="col">duration</th>` inside the same `<thead>`; the existing five headers keep their texts and order (`stage`, `kind`, `status`, `cost`, `share`).
+- Each stage row gains one extra `<td>` after its `share` cell, containing the stage's duration as plain text. The existing cells of a stage row keep their texts and order: the stage name, the kind, the status, the money (`$` plus `cost_usd`) and the share. The new cell carries no class.
+- Read the two fields `started_at` and `ended_at` from each `stages_detail` entry. Both are optional: an entry without them, or with `null`, is fine. When both are present they are strings of the exact form `YYYY-MM-DDTHH:MM:SSZ` (UTC, second precision), like `2025-04-01T08:00:03Z` and `2025-04-01T08:02:17Z`.
+- The duration is the whole seconds from `started_at` to `ended_at`, truncated toward zero (never rounded up), written in English: `Xm Ys` when it reaches a minute, with X the whole minutes and Y the remaining seconds; `Ys` when it is under a minute; `0s` when the two instants are equal. Examples:
+  - started `2025-04-01T08:00:00Z`, ended `2025-04-01T08:02:14Z` -> `2m 14s`.
+  - started `2025-04-01T08:00:00Z`, ended `2025-04-01T08:00:59Z` -> `59s`.
+  - started `2025-04-01T08:00:00Z`, ended `2025-04-01T08:01:00Z` -> `1m 0s`.
+  - started `2025-04-01T08:00:00Z`, ended `2025-04-01T08:00:00Z` -> `0s`.
+  - started `2025-04-01T08:00:00Z`, ended `2025-04-01T09:00:00Z` -> `60m 0s` (minutes are not turned into hours).
+  - started `2025-04-01T08:00:00Z`, ended `2025-04-01T08:00:02.9Z` -> not a valid instant, so the duration is `-` (the form must be exact, with no fractional seconds).
+- A stage still running has no `ended_at`, or `ended_at: null`: its duration cell shows `-`. A stage whose `started_at` is missing or `null` also shows `-`, even if `ended_at` is present.
+- A string with the right shape but no real instant (for example `2025-02-31T08:00:00Z`, an hour of `24`, or a month of `13`) is not an instant: the duration cell shows `-`. No load error is raised for an unreadable or missing timestamp, and no request, storage or timer is added; the duration is computed only from the two fields when the job answer is rendered.
+- An `ended_at` earlier than `started_at` is not a duration: show `-`.
+- The phone timeline keeps working: the duration cell is one more plain `<td>` inside the same `<tbody>` timeline rows, with the body's timeline classes unchanged. It follows the same styling as the other quiet cells (no class of its own), so it appears small and muted next to the other details.
+- The `sum` row in the `<tfoot>` stays exactly as it is: its cells are `sum`, two empty cells, the summed money, and an empty cell; it gains no duration cell and its class stays `sum`. A job with no stages still shows only `no stages`, and every existing status line (including `stage costs do not match the job cost`) is unchanged.
+- A stage name or timestamp holding markup is shown as plain text, never as markup: no element is created from its content.
+
+Nothing else changes: the stage order, the costliest-stage mark, the share arithmetic, the sum and mismatch checks, the decisions table, the timeline layout and all other pages stay as they are. Jobs whose stages carry no timing fields render exactly as before apart from the extra `-` cell in each stage row.
+
+Tests:
+- A job with three stages and full timestamps (`08:00:00Z` -> `08:02:14Z`, `08:00:00Z` -> `08:00:59Z`, `08:00:00Z` -> `08:01:00Z`) shows `2m 14s`, `59s` and `1m 0s` in a new `duration` column after `share`; headers are `stage`, `kind`, `status`, `cost`, `share`, `duration`.
+- A stage with equal instants shows `0s`; a one-hour stage shows `60m 0s`; a crossing-midnight stage (`2025-04-01T23:59:30Z` -> `2025-04-02T00:00:00Z`) shows `30s`.
+- A job with stages whose timing fields are absent, `null`, unreadable (`2025-02-31T08:00:00Z`, `2025-04-01T08:00:02.9Z`), or where `ended_at` precedes `started_at` shows `-` for those durations, with no load error.
+- The `sum` row still reads `sum`, ``, ``, `$0.0800`, `` with no duration, a job with no stages still shows only `no stages`, and a stage name of `<img src=x onerror=alert(1)>` still creates no `img` element.
+- Refresh re-renders durations from the new answer (a stage first `2m 14s`, then `-` when its `ended_at` is removed), and the phone timeline's `<tbody>` classes and the costliest row's class are unchanged.
+
+
+A human loosens these existing tests first (the issue writer's clash check, added by the harness):
+- src/job-page-stages-timeline.test.jsx line 172: asserts the exact header list ['stage','kind','status','cost','share'], which gains a sixth 'duration' header
+- src/job-page-stages-timeline.test.jsx line 216: asserts each stage row's five cells exactly; a sixth duration cell breaks the equality
+- src/job-page-share.test.jsx line 132: asserts exact columnheader list of five headers; new duration column breaks it
+- src/job-page-share.test.jsx line 157: asserts exact columnheader list of five headers; new duration column breaks it
+- src/job-page-share.test.jsx line 224: asserts exact columnheader list of five headers; new duration column breaks it
+Environment: pwa_node22

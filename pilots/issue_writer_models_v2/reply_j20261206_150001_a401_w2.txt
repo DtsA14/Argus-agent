@@ -1,0 +1,4 @@
+Ada dua tes lama yang akan gagal: satu mengecek daftar kolom stage yang harus berakhir di "share", satu lagi mengecek daftar kolom di tes tampilan timeline. Tes itu harus dilonggarkan dulu oleh orang yang berwenang sebelum perubahan ini dijalankan. Anggapan saya tetap: data waktu mulai dan selesai ikut dikirim untuk setiap stage.
+
+QUESTIONS: []
+CLASHES: [{"file": "src/job-page-share.test.jsx", "line": 132, "why": "Expects the stage headings to be exactly stage, kind, status, cost, share; a new duration column breaks it."}, {"file": "src/job-page-stages-timeline.test.jsx", "line": 184, "why": "Lists the stage column headings ending in share; the new duration column changes that list."}]

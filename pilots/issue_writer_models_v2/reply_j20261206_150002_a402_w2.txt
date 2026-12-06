@@ -1,0 +1,4 @@
+Di halaman job, setiap stage sekarang hanya tampil nama, jenis, status, biaya, dan persennya. Waktu mulai dan selesai tiap stage belum ada di data yang dikirim ke halaman, jadi durasinya belum bisa dihitung. Apakah server juga bisa mengirim started_at dan ended_at untuk setiap stage? Kalau tidak bisa, saya akan berhenti di sini dan tidak mengubah apa pun.
+
+QUESTIONS: ["Apakah data stage dari server bisa ditambah started_at dan ended_at? Kalau belum, apakah mau saya tetap buat perubahan di halaman dengan menunggu data itu?"]
+CLASHES: []

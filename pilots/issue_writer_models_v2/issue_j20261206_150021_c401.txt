@@ -1,0 +1,36 @@
+Show each stage's duration on the job page
+
+The stages table on the job page currently has five columns (stage, kind, status, cost, share) and a sum row. The stage objects carry no timing fields, and no duration is shown. Add a `duration` column that shows the whole-second elapsed time from the stage's `started_at` to its `ended_at`, for example `2m 14s`, showing `-` when it cannot be computed.
+
+Rules:
+
+1. The stages table gains one more `<th scope="col">duration</th>` in its `sr-only` head, placed after `cost` and before `share`, so `share` stays the last column. The four leading header texts stay `stage`, `kind`, `status`, `cost`. Exact new header list: `['stage', 'kind', 'status', 'cost', 'duration', 'share']`.
+
+2. Each stage `<tr>` in `tbody.stages` gains one `<td>` between its cost cell and its share cell, containing the duration as plain text. The existing five cell texts stay in their current positions. Example: a stage `c-big`, kind `review`, status `REVIEWED`, cost `$0.0500`, share `63%`, started `2025-04-01T08:00:00Z`, ended `2025-04-01T08:02:14Z` has cells `['c-big', 'review', 'REVIEWED', '$0.0500', '2m 14s', '63%']`. A stage whose start is `2025-04-01T08:00:00Z` and end `2025-04-01T08:00:00Z` shows `0s`.
+
+3. The elapsed time is whole seconds truncated toward zero: under 60 seconds it is `Ns` (`0s`, `14s`, `59s`); from 60 to 3599 seconds it is `Nm Ns` with no padding (`1m 0s`, `2m 14s`, `59m 59s`); 3600 seconds and above it is `Nh Nm Ns` (`1h 0m 0s`, `2h 3m 4s`). Examples: `2025-04-01T08:00:00Z` to `2025-04-01T08:01:00Z` gives `1m 0s`; to `2025-04-01T10:03:04Z` gives `2h 3m 4s`.
+
+4. Both fields must be strings exactly of the form `YYYY-MM-DDTHH:MM:SSZ`, parsed as UTC with the same date checks as `created_at` (so `2025-02-31T08:00:00Z` is invalid, and a fractional second or an offset is invalid). Missing keys, `null`, an unparseable string, or an `ended_at` earlier than `started_at` all give `-`. Examples: `started_at: null` with any end gives `-`; start `2025-04-01T08:00:00Z` and end `2025-04-01T07:59:59Z` gives `-`; `started_at: '<img src=x onerror=alert(1)>'` gives `-` in that cell and adds no `img` element.
+
+5. Stage objects that have no `started_at` or `ended_at` keys still load normally and show `-` (existing fixtures are of this kind). A job with no stages still shows `no stages`. The sum row in `tfoot` keeps exactly five cells `['sum', '', '', '$0.0800', '']` in the example job and gains no duration cell; with the sixth header column its last empty cell simply falls under the new column. The new stage cell carries no CSS class, `tbody` and `tfoot` keep their current timeline classes, and the `costliest` row marking stays as it is. No request is added and nothing is stored in the browser; the durations are recomputed from the shown answer on `Refresh`.
+
+Nothing else changes: the first four columns and their texts, the share percentages and `-` for a zero-cost job, the costliest-stage mark, the exact BigInt sum and the `stage costs do not match the job cost` warning, the phone timeline layout, the `no stages` and `no decisions` lines, the decisions table, and all fetch behaviour. The tests that compare the whole header list or the whole list of stage row cells are the ones a human loosens first; the sum-row test stays as it is.
+
+Tests:
+
+- Render the job page with three stages whose start/end pairs are `08:00:00Z`→`08:02:14Z`, `08:05:00Z`→`08:05:00Z`, and `08:10:00Z`→`11:13:04Z`; assert the header list is `['stage', 'kind', 'status', 'cost', 'duration', 'share']` and the duration cells are `['2m 14s', '0s', '3h 3m 4s']` while the first four and last cell texts are unchanged.
+- With stages `08:00:00Z`→`08:01:00Z`, `08:00:00Z`→`08:00:59Z`, and `08:00:00Z`→`08:59:59Z`, assert `['1m 0s', '59s', '59m 59s']`.
+- With `started_at: null`, a missing `ended_at`, an end before the start, `2025-02-31T08:00:00Z`, and a markup string, assert every duration cell is `-` and no `img` element exists.
+- With stage fixtures that have no timing keys at all, assert the page loads, durations are `-`, the sum row still reads `['sum', '', '', '$0.0800', '']` for a `$0.0800` job, and there is no `could not load` text.
+- Press `Refresh` after the answer changes from a `2m 14s` stage to a `30s` stage; assert the duration changes to `30s`, the fetched urls stay `['/api/jobs/j1', '/api/jobs/j1']`, and local/session storage stay empty.
+
+
+A human loosens these existing tests first (the issue writer's clash check, added by the harness):
+- src/job-page-share.test.jsx line 132: asserts all columnheaders are exactly the five current ones; the sixth 'duration' header makes it fail
+- src/job-page-share.test.jsx line 157: asserts all columnheaders are exactly the five current ones; the sixth 'duration' header makes it fail
+- src/job-page-share.test.jsx line 224: asserts all columnheaders are exactly the five current ones; the sixth 'duration' header makes it fail
+- src/job-page-stages-timeline.test.jsx line 183: asserts the five th texts of the stages table exactly; the sixth 'duration' header makes it fail
+- src/job-page-stages-timeline.test.jsx line 216: asserts the first stage row has exactly five cell texts; the added duration cell makes it fail
+- src/job-page-stages-timeline.test.jsx line 217: asserts the second stage row has exactly five cell texts; the added duration cell makes it fail
+- src/job-page-stages-timeline.test.jsx line 218: asserts the third stage row has exactly five cell texts; the added duration cell makes it fail
+Environment: pwa_node22
