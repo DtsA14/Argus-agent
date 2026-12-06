@@ -90,3 +90,8 @@ pengiriman tanpa reservasi); duplikasi override di helper tes.
 Merge #326 (Atha "langsung merge kalo udah lulus verify"): verify.sh PASS 17721f3, 3059 passed, sandbox skipped 0.
 K3: judge `81ed` (cacat tanam XSS) j4 **BLOCK** dengan finding yang tepat, $0,0096, satu panggilan tanpa 429; jadi
 jeda 429 yang baru belum teruji di lapangan (akan terlihat di ledger berikutnya: `http_status` 429 dengan `charged: none`).
+
+
+## Amendment (2026-12-06): the in-flight 402
+
+An OpenRouter 402 "would exceed your available credits given your current in-flight requests" is waited for with its own attempts (`llm.inflight_attempts` 6, the delay settings of the 429): docs/reviews/SPEC_INFLIGHT_402.md. A plain 402 stays final.

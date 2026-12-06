@@ -10,7 +10,8 @@ For every request:
   4. write `llm_call_started` (call_id, worst case) to the ledger, then send with max_tokens = cap;
   5. write the final `llm_call` event (same call_id), then charge the reservation;
   6. charge actual usage, or the worst case when usage is missing or the attempt failed; except a gateway 401, 402 or 429 (refused before any model ran):
-     nothing (SPEC_GATEWAY_REFUSED_FREE, SPEC_RATE_LIMIT_RETRY R3).
+     nothing (SPEC_GATEWAY_REFUSED_FREE, SPEC_RATE_LIMIT_RETRY R3). A gateway 402 that says the credits do not cover the calls IN FLIGHT is waited for like a
+     429, with its own attempts (llm.inflight_attempts; SPEC_INFLIGHT_402).
 
 Ledger lifecycle, per call_id:
   refused                                -> one `llm_call` with status refused, nothing sent. Two shapes:
@@ -240,12 +241,22 @@ def http_status(exc):
     return status if isinstance(status, int) else None
 
 
+INFLIGHT_MARK = "in-flight requests"    # OpenRouter's 402 when the worst case of the calls in flight does not fit the credit left (SPEC_INFLIGHT_402)
+
+
+def is_inflight_402(exc):
+    """True for HTTP 402 whose text says the credits do not cover the calls IN FLIGHT: the credit is not used up, another call holds it and it frees when that call ends.
+    Only the status and this phrase decide (a plain 402 stays final); the text is never shown, only matched."""
+    return http_status(exc) == 402 and INFLIGHT_MARK in str(exc).lower()
+
+
 GATEWAY_REFUSED = (401, 402, 429)       # statuses a gateway answers before any model runs: nothing to bill
 
 # What a human reads when the provider failed: the HTTP status and what it usually means here. Never the provider's own text (it can carry
 # anything), only a fixed sentence per status; no status (a timeout, a dropped connection) keeps the old plain sentence.
 _PROVIDER_WHY = {401: "the API key was refused",
-                 402: "payment required: the credit limit of the API key, or the account balance, is used up (check both)",
+                 402: "payment required: the credit limit of the API key, or the account balance, is used up (check both), or the credits do not cover "
+                      "the calls in flight (add credits, or run fewer calls at once)",
                  403: "the API key may not use this model",
                  404: "the model or the endpoint was not found",
                  408: "the provider timed out",
@@ -274,15 +285,16 @@ def _retry_settings(llm):
     attempts, base = llm.get("attempts", 3), llm.get("base_delay", 1.0)
     delay, top, rl_attempts = (llm.get("rate_limit_delay_s", 30), llm.get("rate_limit_max_delay_s", 120),
                                llm.get("rate_limit_attempts", 4))
+    if_attempts = llm.get("inflight_attempts", 6)
     for name, v in (("base_delay", base), ("rate_limit_delay_s", delay), ("rate_limit_max_delay_s", top)):
         if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or v < 0:
             raise ConfigError(f"llm.{name} must be a finite number of seconds, 0 or more, not {v!r}")
     if top < delay:
         raise ConfigError(f"llm.rate_limit_max_delay_s ({top}) must be at least llm.rate_limit_delay_s ({delay})")
-    for name, v in (("attempts", attempts), ("rate_limit_attempts", rl_attempts)):
+    for name, v in (("attempts", attempts), ("rate_limit_attempts", rl_attempts), ("inflight_attempts", if_attempts)):
         if isinstance(v, bool) or not isinstance(v, int) or v < 1:
             raise ConfigError(f"llm.{name} must be a whole number, 1 or more, not {v!r}")
-    return attempts, float(base), float(delay), float(top), rl_attempts
+    return attempts, float(base), float(delay), float(top), rl_attempts, if_attempts
 
 
 def _text(m):
@@ -411,7 +423,7 @@ class LLMCaller:
         self.max_output = int(rcfg.get("max_output_tokens", 2048))
         self.min_output = int(llm.get("min_output_tokens", 64))
         # SPEC_RATE_LIMIT_RETRY R1-R2: a 429 waits long and has its own number of attempts
-        self.attempts, self.base_delay, self.rl_delay, self.rl_max, self.rl_attempts = _retry_settings(llm)
+        self.attempts, self.base_delay, self.rl_delay, self.rl_max, self.rl_attempts, self.if_attempts = _retry_settings(llm)
         self.failed_charge = llm.get("failed_attempt_charge", "worst_case")
         self.window = window_for(cfg, self.ref.provider)
         self.cache = prompt_cache_for(cfg, role, self.ref)       # D5; raises ConfigError before anything is sent
@@ -485,21 +497,30 @@ class LLMCaller:
         status = http_status(exc)
         return status == 429 or (status is None and "ratelimit" in type(exc).__name__.lower())
 
+    def _inflight(self, exc):
+        """An OpenRouter 402 about the calls in flight (SPEC_INFLIGHT_402): waited for, on a PAID gateway model only. A direct provider's 402 stays final (it is charged worst case on
+        every attempt) and a free gateway model fails at once (its chain falls back on a 429 only)."""
+        return self.gateway is not None and not self.gateway["free"] and is_inflight_402(exc)
+
+    def _transient(self, exc):
+        return is_transient(exc) or self._inflight(exc)
+
     def _next_wait(self, exc, seen):
         """The pause before the next attempt, or None when this kind of error has used its attempts. Rate limits and
         other transient errors are counted apart (R2: a 429 has its own number of attempts), and each kind's backoff
         starts from its own count: Retry-After when sent and sane, else exponential with jitter; a rate limit starts
         at rate_limit_delay_s and waits at most rate_limit_max_delay_s (R1)."""
-        rate = self._rate_limited(exc)
-        kind = "rate" if rate else "other"
+        inflight = self._inflight(exc)
+        rate = not inflight and self._rate_limited(exc)
+        kind = "inflight" if inflight else ("rate" if rate else "other")
         seen[kind] += 1
         n = seen[kind]
-        if n >= (self.rl_attempts if rate else self.attempts):
+        if n >= {"inflight": self.if_attempts, "rate": self.rl_attempts, "other": self.attempts}[kind]:
             return None
         wait = retry_after_seconds(exc)
         if wait is not None and not (math.isfinite(wait) and wait >= 0):
             wait = None
-        delay, top = (self.rl_delay, self.rl_max) if rate else (self.base_delay, math.inf)
+        delay, top = (self.rl_delay, self.rl_max) if (rate or inflight) else (self.base_delay, math.inf)
         if wait is None:
             wait = delay * 2 ** (n - 1) * (0.5 + random.random())
         return min(wait, top)
@@ -521,15 +542,15 @@ class LLMCaller:
         def emit(event, **fields):
             self.log.emit(event, **meta, **system, **fields)  # system fields last; meta cannot collide
 
-        seen = {"rate": 0, "other": 0}
+        seen = {"rate": 0, "other": 0, "inflight": 0}
         # every path out of an attempt returns or raises: the last failure of either kind raises below
-        for attempt in range(1, self.attempts + self.rl_attempts):
+        for attempt in range(1, self.attempts + self.rl_attempts + self.if_attempts - 1):
             # A violated reservation needs no special case: its tokens or USD left are negative, so the
             # output cap below is negative and the call is refused before sending.
             try:
                 est_in = self.count(messages, tools)
             except Exception as exc:  # the provider's counting API failed: nothing was sent, nothing is charged
-                transient = is_transient(exc)
+                transient = self._transient(exc)
                 emit("llm_count_failed", attempt=attempt, transient=transient, http_status=http_status(exc),
                      error=f"{type(exc).__name__}: {scrub(str(exc))[:200]}")
                 if not transient:
@@ -570,7 +591,7 @@ class LLMCaller:
                 msg = model.invoke(with_cache_markers(messages) if self.cache else messages, max_tokens=cap)
             except Exception as exc:  # classify below; every attempt is recorded, then charged
                 latency = round(time.monotonic() - t0, 3)
-                transient = is_transient(exc)
+                transient = self._transient(exc)
                 status_code = http_status(exc)
                 tok, nano = (worst_tokens, worst_nano) if self.failed_charge == "worst_case" else (0, 0)
                 if self.gateway is not None and status_code in GATEWAY_REFUSED:

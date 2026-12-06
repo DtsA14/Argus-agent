@@ -51,6 +51,10 @@ llm:
   rate_limit_delay_s: 30
   rate_limit_max_delay_s: 120
   rate_limit_attempts: 4
+  # SPEC_INFLIGHT_402 (Atha 2026-12-06): an OpenRouter 402 "would exceed your available credits given your current in-flight requests" is not an empty balance (the worst case of every
+  # call in flight is held against the credit): it waits like a 429 (same delay settings) with its own attempts, 6 = five waits of about 15-45, 30-90, 60-120, 120 and 120 s, 345 to 495 s in all:
+  # a 64,000-token PRD call runs 300 to 440 s. Paid gateway models only; a plain 402 stays final.
+  inflight_attempts: 6
   min_output_tokens: 64
   input_margin: 1.2                 # safety factor on heuristic input counts (Anthropic counts exactly)
   # D5: Anthropic prompt caching (markers added only to what is sent; hashes and memo keys unchanged). Off by default,
