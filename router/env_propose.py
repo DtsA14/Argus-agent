@@ -1,6 +1,6 @@
 """`argus env propose "the request in one sentence"`: a model proposes the NAME and the one-line description of a new project; nothing is made.
 
-One call of the issue_writer role (Haiku through OpenRouter), under its own small cap (`--cap-usd`, at most 0.10), through LLMCaller (a reservation, a ledger in the jobs
+One call of the issue_writer_flash role (DeepSeek V4.1 Flash through OpenRouter since 2026-12-06: three real calls took 2 to 3 s, $0.00012 each, 107 to 135 of the 793 output tokens spent reasoning), under its own small cap (`--cap-usd`, at most 0.10), through LLMCaller (a reservation, a ledger in the jobs
 directory, integer nano-dollars). The reply must be one JSON object {name, description}; a name that does not fit router.env_init.NAME, one that a registered repository
 already has, or a reply that is not the asked JSON is not a proposal (nothing is printed as one). The human reads the proposal and runs `env init` with it: the model's words are
 a suggestion, never a decision.
@@ -23,7 +23,7 @@ from router import env_init as ei
 from router import job as rj
 from router import t3b_run as tr
 
-ROLE = "issue_writer"
+ROLE = "issue_writer_flash"
 LEDGER = "env_propose_ledger.jsonl"
 PROMPT_MAX = 1000
 MAX_OUTPUT = 800

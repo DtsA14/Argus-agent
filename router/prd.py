@@ -23,6 +23,7 @@ from . import stage_viewer as sv
 BLOCK, WARN = "BLOCK", "WARN"
 SIG_TAG = "[signature]"           # in the text of a WARN made by router/prd_sig.py: the PRD writer is told once (router/prd_job.py finish)
 DOC_MAX = 200_000
+PRD_ITEM_READ = 8000 * 4 + 64     # bytes read of one issue file: the contract's MAX_ISSUE characters of up to 4 bytes (an issue is at most prd_writer.item_max, itself at most that)
 TABLES = {"JOB_FIELDS": sd.JOB_FIELDS, "STAGE_FIELDS": sd.STAGE_FIELDS, "LOG_FIELDS": sd.LOG_FIELDS}
 # names the snapshot publishes for a job that are not in JOB_FIELDS (router/stage_data.py project_job): the title is derived, stages and log are nested
 PUBLISHED_EXTRA = {"JOB_FIELDS": {"title", "stages", "log"}}
@@ -72,7 +73,7 @@ def read_folder(dir_):
     if extra:
         raise Folder(f"unexpected entries in the folder: {', '.join(ascii(e) for e in extra)} (only PRD.md, issues.json and issue-<n>.md)")
     for k in range(1, n + 1):
-        files[f"issue-{k}.md"] = _read(dir_, f"issue-{k}.md", 4000 * 4 + 64)      # message_max characters; a character is up to 4 bytes
+        files[f"issue-{k}.md"] = _read(dir_, f"issue-{k}.md", PRD_ITEM_READ)      # the largest an issue may be (the contract's MAX_ISSUE characters), whatever the config says; a character is up to 4 bytes
     return files
 
 

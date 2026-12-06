@@ -26,6 +26,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from acceptance import intake
+from acceptance.contract import MAX_ISSUE
+from codetask import issue_writer as iw
 from harness.llm import to_nano
 
 from . import issue as ri
@@ -144,6 +146,18 @@ def _issue_text(d, item):
 
 # ---- new, go, close -------------------------------------------------------------------------------------------------
 
+def item_max(cfg):
+    """The characters one issue of a queue may have: `prd_writer.item_max` when the config has it (1,000 to the contract's MAX_ISSUE; the PRD writer's gate reads the
+    same number, router/prd_job.item_max), else the issue writer's `message_max` as before. One number, so an issue the writer may write is never refused by the queue."""
+    section = cfg.get("prd_writer") if isinstance(cfg.get("prd_writer"), dict) else {}
+    if "item_max" not in section:
+        return int(ri._settings(cfg)["message_max"])
+    v = section["item_max"]
+    if isinstance(v, bool) or not isinstance(v, int) or not 1000 <= v <= MAX_ISSUE:
+        raise Refused(f"prd_writer.item_max must be an integer from 1000 to {MAX_ISSUE}, not {v!r}; nothing was started")
+    return v
+
+
 def validate_new(*, repo, commit, max_usd, issues, cfg, queues_dir=QUEUES, jobs_dir=rj.JOBS):
     """Everything `new` checks before it writes, as one function (SPEC_PRD_STAGE 3 rule 1: `argus prd check` and `approve` use it too, so a
     check never passes what `new` refuses). Returns the facts `new` writes; raises Refused. Reads the repository and the other queues; writes nothing."""
@@ -170,7 +184,7 @@ def validate_new(*, repo, commit, max_usd, issues, cfg, queues_dir=QUEUES, jobs_
     texts = []
     for n, t in enumerate(issues, 1):
         problem = None if isinstance(t, str) and t.strip() else "is empty"
-        problem = problem or ri.message_problem(cfg, t, True)
+        problem = problem or iw.text_problem(t, "the message", item_max(cfg))
         if problem:
             raise Refused(f"issue {n}: {problem}")
         texts.append(t.strip())

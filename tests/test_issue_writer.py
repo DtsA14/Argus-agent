@@ -760,7 +760,7 @@ def test_the_issue_writer_is_deepseek_flash_with_low_effort_and_room_and_haiku_k
     assert lim["max_input_tokens"] == 150000 and lim["max_submits"] == 6 and lim["attempt_usd"] <= 0.10
     assert c["roles"]["issue_writer"]["model"] == "openrouter:anthropic/claude-haiku-5.5"
     assert "thinking" not in c["roles"]["issue_writer"].get("params", {}).get("extra_body", {})      # DeepSeek's thinking switch is not sent to Haiku (reasoning effort is: 2026-12-04)
-    assert c["prd_writer"]["role"] == "issue_writer"                                                      # the PRD writer is NOT moved
+    assert c["prd_writer"]["role"] == "prd_writer_flash"                                                  # the PRD writer has its own role (SPEC_PRD_LIMITS_36K)
     half = copy.deepcopy(c)
     half["issue_writer"]["role"] = "issue_writer"                                                         # the role line back, the input limit not: refused
     with pytest.raises(Exception, match="set max_input_tokens to 40,000 or less"):
@@ -1159,8 +1159,11 @@ def test_the_rules_that_the_harness_checks_are_still_there():
     assert "The issue is in English" in text and "Nothing else changes:" in text and "Environment: <environment>" in text and "EMPTY issue" in text
 
 
-def test_the_prd_writer_and_the_environment_proposer_keep_the_role_issue_writer():
+def test_the_environment_proposer_uses_the_issue_writers_flash_role_and_the_prd_writer_has_its_own():
+    """2026-12-06 (Atha: the environment proposer too): `argus env propose` is one small call (800 output tokens, three real calls used 107 to 135 of them for reasoning) on the
+    issue writer's flash role; the PRD writer keeps its own role with 64,000 output. The role `issue_writer` (Haiku) is then used by no writer."""
     from router import env_propose
     c = load_config()
-    assert c["prd_writer"]["role"] == "issue_writer" and env_propose.ROLE == "issue_writer"
-    assert c["roles"][env_propose.ROLE]["model"] == "openrouter:anthropic/claude-haiku-5.5"
+    assert c["prd_writer"]["role"] == "prd_writer_flash" and env_propose.ROLE == "issue_writer_flash" == c["issue_writer"]["role"]
+    assert c["roles"][env_propose.ROLE]["model"] == "openrouter:deepseek/deepseek-v4.1-flash-1017"
+    assert c["prd_writer"]["role"] != env_propose.ROLE and env_propose.MAX_OUTPUT == 800

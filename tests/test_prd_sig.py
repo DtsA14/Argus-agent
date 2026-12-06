@@ -199,7 +199,7 @@ def test_the_writer_is_told_once_and_a_repeat_is_accepted(tmp_path):
     bad = tpw.prd_args([call_item("show_date(card, 2)"), tpw.item("Show the time next to the date", touches=["show_date"], creates=["show_time"])])
     env = python_env(tmp_path, [])
     env.model = tiw.StrictScriptedChatModel(script=[tpw.submit(bad, "s1"), tpw.submit(bad, "s2")])
-    env.deps.models = {"issue_writer": env.model}
+    env.deps.models = {env.cfg["prd_writer"]["role"]: env.model}
     job = env.new()
     assert job.data["state"] == tpw.pj.AWAITING_HUMAN
     said = env.rejections()
@@ -213,7 +213,7 @@ def test_a_new_finding_in_the_next_submit_is_told_too(tmp_path):
                                                                 text=tpw.issue_text("Show the time next to the date", extra=" It uses `show_date(card, flag=1)`."))])
     env = python_env(tmp_path, [])
     env.model = tiw.StrictScriptedChatModel(script=[tpw.submit(a, "s1"), tpw.submit(b, "s2"), tpw.submit(b, "s3")])
-    env.deps.models = {"issue_writer": env.model}
+    env.deps.models = {env.cfg["prd_writer"]["role"]: env.model}
     job = env.new()
     assert job.data["state"] == tpw.pj.AWAITING_HUMAN and len(env.rejections()) == 2
     assert "item 2" in env.rejections()[1] and "show_date(card, 2)" not in env.rejections()[1]
@@ -223,7 +223,7 @@ def test_a_block_and_the_advice_arrive_together(tmp_path):
     bad = tpw.prd_args([call_item("show_date(card, 2)"), tpw.item("Two", fields=["JOB_FIELDS.repo"])])
     env = python_env(tmp_path, [])
     env.model = tiw.StrictScriptedChatModel(script=[tpw.submit(bad, "s1")])
-    env.deps.models = {"issue_writer": env.model}
+    env.deps.models = {env.cfg["prd_writer"]["role"]: env.model}
     env.new()
     first = env.rejections()[0]
     assert "JOB_FIELDS.repo" in first and rp.SIG_TAG in first
@@ -244,7 +244,7 @@ def test_a_text_only_repository_gets_no_signature_advice(tmp_path):
 def test_another_warn_is_not_sent_to_the_writer(tmp_path):
     env = python_env(tmp_path, [])
     env.model = tiw.StrictScriptedChatModel(script=[tpw.submit(tpw.prd_args(prd_md="Goal: the date. No more words."), "s1")])
-    env.deps.models = {"issue_writer": env.model}
+    env.deps.models = {env.cfg["prd_writer"]["role"]: env.model}
     job = env.new()
     assert job.data["state"] == tpw.pj.AWAITING_HUMAN and env.rejections() == []
     f, _ = rp.check(rp.read_folder(tpw.pj.folder_of(job, "w1")), cfg=env.cfg, queues_dir=env.queues, jobs_dir=env.jobs)

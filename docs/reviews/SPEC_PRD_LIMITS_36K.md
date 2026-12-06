@@ -22,7 +22,7 @@ Four lines together: `prd_writer.role: issue_writer`, `prd_writer.turn.max_input
 
 ## 4. Not in this spec
 
-No test of PRDs against code (Atha: not needed). No new bullet for the PRD prompt. The environment proposer stays on Haiku. No change to `max_items`, `QUEUE_MAX_ITEMS`, the code job limits, or the drafter's `MAX_ISSUE`.
+No test of PRDs against code (Atha: not needed). No new bullet for the PRD prompt. (Changed after the review, Atha: "Pengusul environment kenapa pake job terpisah ... ga bisa digabung?") The environment proposer moves to `issue_writer_flash` in the same PR: one change of `ROLE` in `router/env_propose.py`; it sends only the human's one-sentence request (no repository file); three real calls: 2 to 3 s, $0.00012 each, 107 to 135 of the 793 output tokens reasoning; `MAX_OUTPUT` 800 is kept (a cut reply is only 'no proposal'). No change to `max_items`, `QUEUE_MAX_ITEMS`, the code job limits, or the drafter's `MAX_ISSUE`.
 
 ## 5. Tests and mutants
 
@@ -31,3 +31,14 @@ Pins: `TOTAL_MAX == 36000`, `prd_writer.item_max == 5000` and `<= MAX_ISSUE`, `p
 ## 6. What stays unproven
 
 n = 3 per arm in the pilot; whether the new limits make DeepSeek finish in 2 to 3 submits is measured after the merge on one real PRD (the POS prompt, a scratch config, about $0.1 to $0.2); whether the richer issues make better code is not measured and, by Atha, will not be tested here. The effort setting did not hold on the first long calls (19,481 to 27,431 reasoning tokens in single calls): a PRD may still be refused for `output_truncated`; then the rollback or a cap on reasoning is the next step.
+
+## Rev 1 (2026-12-06, after the Opus review: GO WITH CHANGES, 8 items; all taken except item 2(b), set apart)
+
+1. **The queue's own issue limit** (`router/queue.py` `validate_new`, through `ri.message_problem`, the issue writer's `message_max` 4000) is the one number: `router/queue.item_max(cfg)` reads `prd_writer.item_max` (1,000 to the contract's `MAX_ISSUE` 8000, an integer, else Refused; a config without the key keeps `message_max`); `router/prd_job.item_max` is the same function and feeds the writer's gate. Without it an issue of 4,001 to 5,000 characters would pass the gate and be BLOCKED by the folder check.
+2. **Output room.** One worst-case submit is PRD.md 8,000 + issues 36,000 + reply 1,200 + notes 1,500 + the JSON around them, about 50,000 characters, 24,000 to 25,000 tokens, and the pilot's first drafts spent 18,000 to 27,000 tokens reasoning: two of six were cut silently at 32,000 (steps 6 of two jobs: 32,000 output, `stop_reason tool_calls`, then `invalid_tool_call`). So (a) a NEW role `prd_writer_flash`: the same model and effort, `max_output_tokens` 64,000 (the provider allows 384,000), `timeout_s` 480 (a 64,000-token reply is about 440 s at 145 tokens a second; `timeout_s` is the client's per-read wait, calls of 188 to 214 s finished with 180, but a whole 64,000 reply needs the room), a `tools.prd_writer_flash` entry; the issue writer's role stays at 32,000 (two worst cases at 64,000 would pass its $0.10 turn cap). Worst case per call $0.068, three timed-out attempts $0.205, under the $0.30 turn cap. (b) NOT in this PR: counting `output_tokens >= max_tokens` as truncated in `harness/llm.py` (a shared harness change for every role): PENDING.
+3. `timeout_s` at 32,000 needs no change; 480 for the new role (above).
+4. **The prompt gives the per-item number:** `system_for(runs, run_example, item_max)` formats it into the examples rules ("must fit {ITEM_MAX} characters") and adds a line to the text-only path; "the examples take up to 3000 of them" stays true (`examples.MAX_BYTES` 3000). The pilot RESULT's remark that the prompt states both limits was wrong for the per-item one.
+5. **The total refusal says what it did not measure:** an item refused by its own gate has no length; the message then says "at least N" and lists "item k: not measured (refused above)"; the list holds numbers only, one entry per item (at most `max_items`).
+6. **Docs and comments:** AGENTS.md; config comments of the `prd_writer` block and of `roles.issue_writer`; the text-only repository `argus-agent` goes to the same upstreams through the PRD writer (already so through the project reader).
+7. **Deploy rule:** restart only when no PRD job is WRITING (a Haiku turn resumed after the switch fails with "no longer in roles.prd_writer_flash's fallback chain"; the prompt text changes, so memoised steps miss); jobs in AWAITING_HUMAN are fine and existing folders (issues up to 4,000) stay valid.
+8. **Accepted:** the input limit can end the sixth submit (`input_limit` instead of `submits_exhausted`): the failed pilot job reached an estimated 134,042 tokens at its seventeenth call, of 150,000.

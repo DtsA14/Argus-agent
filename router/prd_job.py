@@ -47,6 +47,13 @@ def _settings(cfg):
     return ri._settings(cfg, SECTION)
 
 
+def item_max(cfg):
+    """The characters one issue of a PRD may have (its text, the clash list the harness adds and the examples block): `prd_writer.item_max`, read by router/queue.item_max, the
+    one number for the writer's gate and the queue's check (SPEC_PRD_LIMITS_36K)."""
+    _settings(cfg)
+    return rq.item_max(cfg)
+
+
 def message_problem(cfg, text, first):
     return iw.text_problem(text, "the message", int(_settings(cfg)["message_max" if first else "reply_max"]))
 
@@ -445,7 +452,7 @@ def _turn(job, cfg, deps, queues_dir):
         ((scfg.get("sandbox") or {}).get("environments") or {}).pop(k2.SENTINEL_ENV, None)
     r = pw.run_prd_writer(run_id=run_id, runs_dir=job.runs, cfg=scfg, inputs=inputs, resume=again, models=deps.models,
                           prepare=lambda run_dir: source, finish=finish,
-                          item_max=int(ri._settings(cfg)["message_max"]), example_runner=_no_code_runs if text_only else deps.example_runner)
+                          item_max=item_max(cfg), example_runner=_no_code_runs if text_only else deps.example_runner)
     deps.echo(f"{sid} finished: {r.get('status')} (${r.get('usd_billed', 0):.4f})")
     st.update(ended_at=deps.clock(), status=r.get("status"), usd=r.get("usd_billed"), rejections=r.get("rejections") or {})
     if r.get("status") != iw.WRITTEN:

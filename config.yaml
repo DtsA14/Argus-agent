@@ -319,16 +319,19 @@ chat:
     readable_repos: ["pos-kafe"]   # SPEC_FOREMAN_READ_CONTEXT (Atha 2026-12-06, "Boleh, hanya repo daftar putih"): the answer and notes of a finished project reading of these repositories (model text derived from their files) may go to the foreman's model; no file and no other repository's reading ever does. A session freezes the list when it starts; removing a name here stops it in sessions already open.
 
 # SPEC_PRD_WRITER 5: the PRD writer (job kind prd, `argus prd new|reply`). It reads the same repos (issue_writer.repos, K2) and
-# the same role as the issue writer (D6). The numbers are guesses to be measured on the first three PRDs (D8): max_usd is one
+# its own role `prd_writer_flash` since 2026-12-06 (the same model as the issue writer's `issue_writer_flash`, with 64,000 output; was the issue writer's role, D6). The numbers are guesses to be measured on the first three PRDs (D8): max_usd is one
 # PRD job, turn one writer turn (a PRD turn writes up to max_items issues); max_items 5 (D7), 15 since 2026-12-04 (queue and cards allow 15) because one submit must fit
 # the role's max_output_tokens. Changing this block is a strict-lane PR.
 prd_writer:
-  role: issue_writer
+  role: prd_writer_flash   # 2026-12-06 (Atha "Penulis prd deepseek bro", SPEC_PRD_LIMITS_36K). Rollback: `role: issue_writer`, turn.max_input_tokens 40000 (and item_max 4000, codetask/prd_writer.py TOTAL_MAX 28000) together.
   max_usd: 1.50
   message_max: 4000
   reply_max: 2000
-  max_items: 15   # was 5 (D7); Atha 2026-12-04 for the POS prompt, which hit the output limit at 5. Needs issue_writer.max_output_tokens >= ~24000 for a full 15-item submit.
-  turn: {cap_usd: 0.30, attempt_tokens: 1200000, max_input_tokens: 40000, max_steps: 24, max_submits: 6}
+  max_items: 15   # was 5 (D7); Atha 2026-12-04 for the POS prompt, which hit the output limit at 5. Needs roles.prd_writer_flash.max_output_tokens >= ~24000 (64,000 since 2026-12-06) for a full 15-item submit.
+  # item_max: the characters of one issue, the clash list the harness adds and the examples block included (SPEC_PRD_LIMITS_36K): the writer's gate AND the queue's check read it
+  # (router/prd_job.item_max); 1,000 to 8,000 (acceptance MAX_ISSUE, the drafter's bound). 4,000 until 2026-12-06, when it was the issue writer's message_max by accident.
+  item_max: 5000
+  turn: {cap_usd: 0.30, attempt_tokens: 1200000, max_input_tokens: 150000, max_steps: 24, max_submits: 6}
   # SPEC_K2_STEP1 Rev 1 (Atha 2026-12-02): repositories the PRD writer may write TEXT about and nothing else: no queue, no code job, no install (every step after the
   # writer refuses such a PRD; `prd approve` keys the refusal on the folder's own repo name). Never also in issue_writer.repos (router/k2.py checks it at load).
   text_only_repos:
@@ -400,6 +403,7 @@ tools:
   drafter: [list_files, search_files, read_file]   # W2b; read-only. SubmitDraft is not gated (it ends the run, as Finish)
   researcher: [list_files, search_files, read_file, read_docs]   # SPEC_RESEARCH_STAGE r1: never a tool that writes or runs
   issue_writer_flash: [list_files, search_files, read_file, run_example]   # the same tools as issue_writer (SPEC_ISSUE_WRITER_FLASH)
+  prd_writer_flash: [list_files, search_files, read_file, run_example]     # the PRD writer's own role (SPEC_PRD_LIMITS_36K): the same tools
   issue_writer: [list_files, search_files, read_file, run_example]   # SPEC_ISSUE_WRITER: read tools on a copy of a frozen commit; run_example (SPEC_EXAMPLE_GATE 4(1)): the model's example code runs in the sandbox, no network, tree read-only
   project_reader: [list_files, search_files, read_file]   # SPEC_PROJECT_RESEARCH: read tools only on a copy of a frozen commit; nothing runs, nothing is written
 
@@ -503,7 +507,7 @@ roles:
     max_output_tokens: 3000
     timeout_s: 120
   issue_writer:
-    # Since 2026-12-06 this role serves only the PRD writer and the environment proposer (the issue writer is `issue_writer_flash` below).
+    # Since 2026-12-06 NO writer uses this role (the issue writer and the environment proposer are `issue_writer_flash`, the PRD writer `prd_writer_flash`, both below); it stays as the rollback target of the three.
     # SPEC_ISSUE_WRITER amendment 5 (Atha 2026-11-11, pilots/issue_writer_models_v1): Haiku 5.5 through OpenRouter,
     # the only model that flagged the API data the issue needs (3/3; DeepSeek 0/3), 5x faster. K4 was DeepSeek V4.1
     # Flash (2026-11-09). One SubmitIssue holds the whole issue and the reply, so the drafter's output room.
@@ -518,6 +522,15 @@ roles:
     model: "openrouter:deepseek/deepseek-v4.1-flash-1017"
     max_output_tokens: 32000
     timeout_s: 180
+    params: {extra_body: {reasoning: {effort: low}}}
+  # SPEC_PRD_LIMITS_36K (Atha 2026-12-06 "Penulis prd deepseek bro"): the PRD writer, the same model with room for a whole PRD AND its reasoning. One submit is up to about 50,000 characters
+  # (PRD.md 8,000 + issues 36,000 + the reply, notes and the JSON around them), about 25,000 tokens at the measured 2 characters a token, and the pilot's first drafts spent 18,000 to 27,000 tokens
+  # reasoning although the effort is low: at 32,000 two of six first drafts were cut silently (pilots/prd_writer_models_v0). 64,000 output (the provider allows 384,000); timeout_s 480 as
+  # or_deepseek_checker: a 64,000-token reply takes about 440 s at the measured 145 tokens a second. Worst case per call $0.068; three timed-out attempts charge $0.205, under the $0.30 turn cap.
+  prd_writer_flash:
+    model: "openrouter:deepseek/deepseek-v4.1-flash-1017"
+    max_output_tokens: 64000
+    timeout_s: 480
     params: {extra_body: {reasoning: {effort: low}}}
   # SPEC_PROJECT_RESEARCH (F67, Atha 2026-12-02): the project reader reads a frozen copy of a project and submits a report with checked quotes.
   # Haiku 5.5 at first (the issue writer's model), DeepSeek V4.1 Flash since 2026-12-06 (one run each on pos-kafe: Flash read wider and cheaper: SPEC_READER_DEFAULT_FLASH); no fallback_models (a fallback would be a free model that may
