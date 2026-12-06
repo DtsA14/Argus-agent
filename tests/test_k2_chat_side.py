@@ -284,3 +284,29 @@ def test_the_accept_step_checks_the_repository_name_on_its_own(svc, monkeypatch)
     with pytest.raises(svc.actions.accept.Refusal) as e:
         svc.actions.accept.facts(PJOB)
     assert e.value.gate == "text_only"
+
+
+def test_next_steps_say_a_plan_with_a_queue_is_queued_not_waiting_in_the_queue_tab(svc):
+    make(svc, text_only=False)
+    sess = "j20261203_000000_aaaa"
+    svc.actions.audit(action="prd_new", ok="confirm", job=PJOB, source="manager", source_job=sess, source_turn=1, edited=False)
+    [n] = svc.actions.next_steps(sess)
+    assert n["state"] == "AWAITING_HUMAN" and n["hint"] == "queue"                       # no queue yet: unchanged
+    svc.actions.cards._queue_rows = lambda derive=True: ([{"id": "q1", "prd_job": PJOB}], False)
+    [n] = svc.actions.next_steps(sess)
+    assert n["state"] == mr.QUEUED_STATE and n["hint"] == "none" and "Queue tab" in n["text"] and "waits" not in n["text"]
+    svc.actions.cards._queue_rows = lambda derive=True: ([{"id": "q1", "prd_job": "j20261203_999999_ffff"}], False)
+    [n] = svc.actions.next_steps(sess)
+    assert n["state"] == "AWAITING_HUMAN"                                                # another plan's queue
+    def boom(derive=True):
+        raise OSError("gone")
+    svc.actions.cards._queue_rows = boom
+    [n] = svc.actions.next_steps(sess)
+    assert n["state"] == "AWAITING_HUMAN"                                                # unreadable: the old behaviour
+
+
+def test_step_hint_for_the_queued_state_and_only_for_a_prd():
+    hint, text = mr.step_hint("prd", mr.QUEUED_STATE)
+    assert hint == "none" and "queue was made" in text
+    assert mr.step_hint("research", mr.QUEUED_STATE)[0] == "wait"
+    assert mr.STATE_SHAPE.fullmatch(mr.QUEUED_STATE)
