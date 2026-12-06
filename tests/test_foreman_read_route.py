@@ -208,3 +208,9 @@ def test_the_next_steps_box_opens_the_answer_in_the_project_view():
     js = (Path(__file__).resolve().parent.parent / "router" / "chat_static" / "app.js").read_text()
     box = js.split("function nextStepsBox")[1].split("function continueCard")[0]
     assert 'n.hint === "project"' in box and 'setMode("project"); showPread(n.job);' in box and 'n.kind === "project_research" ? "Project question"' in box and "innerHTML" not in box
+
+
+def test_the_instruction_asks_a_question_that_lets_the_reader_say_what_a_project_needs_and_marks_it_as_a_suggestion():          # SPEC_READER_DEFAULT_FLASH 2.4
+    i = mr.INSTRUCTION
+    assert "which needs a real user of that kind of product has (name the kind)" in i and "which they do not (name the search that found nothing)" in i
+    assert "ordered by what blocks daily use" in i and "mark each need as the reader's suggestion, not something the files state" in i
