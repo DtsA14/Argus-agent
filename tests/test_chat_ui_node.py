@@ -356,3 +356,10 @@ def test_a_reading_started_from_a_foreman_proposal_is_one_tap_only_with_a_manage
     assert out["writerStill"] is True and out["writerWithCounts"] is False                                           # the writers' own rule is as it was
     assert out["bodyRead"] == {"action": "project_research_new", "repo": "pos-kafe", "message": "Apa yang kurang?", "source_job": "j20261206_000000_aaaa", "source_turn": "4"}
     assert out["bodyReadNoRepo"] is None and out["bodyEdit"]["repo"] == "athena" and out["bodyEdit"]["message"] == "b" and out["bodyResearch"]["action"] == "research_new"
+
+
+def test_after_evidence_no_card_starts_by_one_tap_whatever_the_route():          # SPEC_FOREMAN_READ_CONTEXT 3
+    out = json.loads(node(HERE / "chat_ui_smoke_readroute.js", APP))
+    for k in ("evidenceRead", "oneTapFalseRead", "evidenceWriter", "oneTapFalseWriter"):
+        assert out[k] is False, k
+    assert out["evidenceFalseWriter"] is True and out["clean"] is True                                                  # only a true flag blocks

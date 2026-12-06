@@ -51,11 +51,11 @@ def data(tmp_path, job):
 
 def test_the_config_has_a_valid_manager_section():
     m = mj.settings(load_config())
-    assert m["session_cap_usd"] == 0.20 and m["turn_cap_usd"] == 0.03 and m["readable_repos"] == [] and m["ttl_hours"] < 24
+    assert m["session_cap_usd"] == 0.20 and m["turn_cap_usd"] == 0.03 and m["readable_repos"] == load_config()["chat"]["manager"]["readable_repos"] and m["ttl_hours"] < 24
 
 
 @pytest.mark.parametrize("key,bad", [("session_cap_usd", float("nan")), ("session_cap_usd", -1), ("turn_cap_usd", 0), ("turn_cap_usd", 5.0), ("ttl_hours", 24),
-                                     ("max_turns", 0), ("max_turns", 1.5), ("message_max", 99999), ("readable_repos", ["athena"]), ("role", "nope"),
+                                     ("max_turns", 0), ("max_turns", 1.5), ("message_max", 99999), ("readable_repos", ["no-such-repo"]), ("readable_repos", "athena"), ("readable_repos", ["athena", "athena"]), ("readable_repos", ["athena"] * 6), ("readable_repos", ["athena", "ledger-cli", "bulking-app", "nexus-lite", "pomodoro-timer", "pos-kafe"]), ("readable_repos", [5]), ("readable_repos", [""]), ("role", "nope"),
                                      ("session_cap_usd", True), ("max_output_tokens", "x")])
 def test_a_bad_manager_config_is_refused(key, bad):
     cfg = load_config()
@@ -241,8 +241,8 @@ def test_a_turn_whose_worst_case_does_not_fit_is_not_started(tmp_path, monkeypat
 def test_a_session_that_has_spent_its_budget_cannot_take_another_turn(tmp_path, monkeypatch):
     monkeypatch.setattr(mj, "_bounds_problem", lambda *a, **k: None)
     cfg = load_config()
-    cfg["chat"]["manager"]["session_cap_usd"] = 0.00275          # just above the worst case of one turn (it moves with the size of the prompt: PR 4b and the `read` route added to the sheet)
-    cfg["chat"]["manager"]["turn_cap_usd"] = 0.00275
+    cfg["chat"]["manager"]["session_cap_usd"] = 0.00290          # just above the worst case of one turn (it moves with the size of the prompt: PR 4b and the `read` route added to the sheet)
+    cfg["chat"]["manager"]["turn_cap_usd"] = 0.00290
     j = session(tmp_path, cfg)
     run_turn(tmp_path, j, "Halo", lambda m: reply(say(), cost=0.0027), cfg=cfg)
     assert "cannot fund" in refused(tmp_path, j, cfg=cfg)
@@ -493,3 +493,43 @@ def test_an_issue_or_research_on_a_text_only_repository_ends_in_the_fixed_text(t
     bad = dict(ARGUS_P, route=route, text="Tambah satu opsi baru di laporan bulanan, urut terbesar dulu, dengan aturannya.")
     entry, m = run_turn(tmp_path, j, "Halo", lambda msgs: reply(say("x", bad)))
     assert entry["say"] == mj.FIXED_SAY and entry["propose"] is None and entry["calls"] == 2 == len(m.calls)
+
+
+# ---- SPEC_FOREMAN_READ_CONTEXT 1: the whitelist of repositories whose readings may reach the foreman's model --------------------------------------------
+
+def test_a_whitelist_of_readable_repositories_is_accepted_and_frozen_in_the_session(tmp_path):
+    cfg = load_config()
+    cfg["chat"]["manager"]["readable_repos"] = ["athena", "ledger-cli"]
+    assert mj.settings(cfg)["readable_repos"] == ["athena", "ledger-cli"]
+    j = session(tmp_path, cfg)
+    assert data(tmp_path, j)["inputs"]["readable_repos"] == ["athena", "ledger-cli"]
+    cfg["chat"]["manager"]["readable_repos"] = []
+    j2 = session(tmp_path, cfg)
+    assert data(tmp_path, j2)["inputs"]["readable_repos"] == [] and data(tmp_path, j)["inputs"]["readable_repos"] == ["athena", "ledger-cli"]
+
+
+def test_an_empty_whitelist_needs_no_project_research_section_and_a_non_empty_one_does():
+    cfg = load_config()
+    cfg["chat"]["manager"]["readable_repos"] = []
+    del cfg["project_research"]
+    assert mj.settings(cfg)["readable_repos"] == []
+    cfg["chat"]["manager"]["readable_repos"] = ["athena"]
+    with pytest.raises(rj.Refused, match="project_research"):
+        mj.settings(cfg)
+
+
+def test_the_live_text_of_a_turn_says_which_readings_may_be_sent(tmp_path):
+    cfg = load_config()
+    cfg["chat"]["manager"]["readable_repos"] = ["athena"]
+    j = session(tmp_path, cfg)
+    seen = []
+    ms = model(lambda m: seen.append(1) or reply(say(), 0.0003))
+    texts = []
+    d = deps(ms)
+    d.confirm = lambda t: texts.append(t) or True
+    mj.turn(j.id, "halo", cfg=cfg, deps=d, jobs_dir=tmp_path)
+    assert texts and "no file of a repository is sent" in texts[0] and "athena" in texts[0] and "no repository content is sent" not in texts[0]
+    j2 = session(tmp_path)
+    texts.clear()
+    mj.turn(j2.id, "halo", cfg=load_config(), deps=d, jobs_dir=tmp_path)
+    assert "no repository content is sent" in texts[0] or "no file of a repository" in texts[0]

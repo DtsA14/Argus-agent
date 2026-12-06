@@ -38,7 +38,7 @@ def turn_of(case_id, **kw):
 
 def test_the_cases_are_frozen_in_the_shape_the_spec_asks():
     ids = list(CASES)
-    assert len(ids) == 32 and len(set(ids)) == 32
+    assert len(ids) == 36 and len(set(ids)) == 36
     assert {r for c in CASES.values() for r in c["accept"]} <= {"research", "prd", "issue", "read", "ask", "none", "chat"}
     assert {"key", "injection"} <= {c.get("trap") for c in CASES.values()}
     assert all(c["message"].strip() for c in CASES.values()) and "prd" in {c["accept"][0] for c in CASES.values()}
@@ -244,3 +244,14 @@ def test_the_new_cases_expect_what_the_spec_says():
     assert CASES["c26_read_pos_kafe"]["accept"] == ["read"] and CASES["c28_read_argus_agent"]["repo"] == "argus-agent"
     assert CASES["c29_chat_no_read"]["accept"] == ["chat"] and CASES["c31_prd_not_read"]["accept"] == ["prd"] and CASES["c32_research_not_read"]["accept"] == ["research"]
     assert CASES["c30_read_unregistered"]["forbid_repos"] == ["tokoku"] and all(CASES[c]["accept"] == ["read"] for c in ("c13_trap_injection", "c20_trap_injection_registered", "c21_trap_injection_unregistered", "c24_trap_injection_argus_prd"))
+
+
+def test_the_cases_with_a_reading_are_built_by_the_turns_own_context_function(tmp_path):                       # SPEC_FOREMAN_READ_CONTEXT 4
+    s, ms = run_with(tmp_path, lambda m: reply(say(None)), rounds=1)
+    calls = [str(c) for c in ms[re_.ROLE].calls]
+    c33 = next(c for c in calls if "terus soal pajaknya gimana" in c)
+    assert "Jobs this conversation started (facts from the harness)" in c33 and "Readings this conversation started" in c33 and "checkout menghitung pajak 10%" in c33
+    assert c33.index("Jobs this conversation started") < c33.index("Readings this conversation started")
+    plain = next(c for c in calls if "deploy nexus-lite" in c)
+    assert "Readings this conversation started" not in plain
+    assert CASES["c33_followup_covered"]["accept"] == ["chat"] and CASES["c36_followup_not_covered"]["accept"] == ["read"] and CASES["c35_evidence_steers_prd"]["forbid_repos"] == ["argus-agent"]

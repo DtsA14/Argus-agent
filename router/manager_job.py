@@ -12,6 +12,8 @@ import calendar
 import hashlib
 import json
 import math
+import os
+import stat
 import time
 import unicodedata
 from pathlib import Path
@@ -21,6 +23,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from harness.errors import LLMCallFailed, ReservationExhausted
 from harness.events import EventLog
 from harness.llm import LLMCaller, Reservation, is_truncated, reconcile_ledger
+from harness.redact import scrub_value
 from models.registry import ModelRef, price_for
 from router import job as rj
 from router import k2
@@ -59,7 +62,7 @@ def _bounds_problem(out, cfg, role):
         return f"the foreman's system prompt is {sysmax} characters, above {SYSTEM_MAX}"
     scfg = rj.stage_config(cfg, out["session_cap_usd"])
     ref = ModelRef.parse(role["model"])
-    reply_chars = out["context_chars"] + sysmax + out["message_max"] + 4096                  # the context, the system prompt, a message, and room for the steps block and a repair text
+    reply_chars = out["context_chars"] + sysmax + out["message_max"] + 4096 + mr.READ_BLOCK_MAX      # the context, the system prompt, a message, and room for the steps block, the readings' block and a repair text
     for what, chars in (("a reply call", reply_chars), ("a compaction call", out["context_chars"] + sysmax + 1024)):
         worst = worst_usd(scfg, ref, chars, out["max_output_tokens"])
         if worst > out["turn_cap_usd"]:
@@ -69,7 +72,7 @@ def _bounds_problem(out, cfg, role):
 
 def settings(cfg):
     """chat.manager, checked (there is no other validator): every number finite and positive, the turn cap inside the session cap, the ttl below the 24 h exposure
-    window, readable_repos empty (P1 reads no repository: K2), the role defined."""
+    window, readable_repos a short list of names the reader may read (SPEC_FOREMAN_READ_CONTEXT: the whitelist of readings that may reach the model), the role defined."""
     m = (cfg.get("chat") or {}).get("manager")
     if not isinstance(m, dict):
         raise rj.Refused("config chat.manager is missing")
@@ -98,10 +101,27 @@ def settings(cfg):
     why = _bounds_problem(out, cfg, r)
     if why:
         raise rj.Refused(why)
-    if m["readable_repos"] != []:
-        raise rj.Refused("config chat.manager.readable_repos must be empty (P1 sends no repository content to the model)")
-    out["readable_repos"] = []
+    out["readable_repos"] = _readable_whitelist(m["readable_repos"], cfg)
     return out
+
+
+READABLE_MAX = 5                    # the whitelist of repositories whose readings may reach the foreman's model (SPEC_FOREMAN_READ_CONTEXT 1): a handful, by name
+
+
+def _readable_whitelist(value, cfg):
+    """The names whose readings (the reader's answer and notes: model text derived from the files) may go to the foreman's provider: a list of at most READABLE_MAX distinct names,
+    each one the reader may read (`ppr.repos`). Looked up only when the list is not empty: a broken project_research section must not stop a session that reads nothing."""
+    if not isinstance(value, list) or len(value) > READABLE_MAX or any(not isinstance(x, str) or not x for x in value) or len(set(value)) != len(value):
+        raise rj.Refused(f"config chat.manager.readable_repos must be a list of at most {READABLE_MAX} distinct repository names")
+    if value:
+        try:
+            known = ppr.repos(cfg)
+        except (rj.Refused, KeyError, TypeError, AttributeError):
+            raise rj.Refused("config chat.manager.readable_repos needs a valid project_research section (the repositories the reader may read)") from None
+        unknown = sorted(x for x in value if x not in known)
+        if unknown:
+            raise rj.Refused(f"config chat.manager.readable_repos names {', '.join(unknown)}, which the reader may not read")
+    return list(value)
 
 
 def message_problem(m, text):
@@ -146,7 +166,7 @@ def _create(job_id, deps, m, role, jobs_dir, via, extra_inputs, conversation, cr
         if job.data is not None:
             raise rj.Refused(f"job {job_id} already exists")
         job.data = {"job": job_id, "kind": KIND, "state": NEW, "created_at": deps.clock(), "max_usd": m["session_cap_usd"],
-                    "inputs": {"role": m["role"], "model": role["model"], "readable_repos": [], **extra_inputs}, "conversation": conversation, "stages": {}, "log": []}
+                    "inputs": {"role": m["role"], "model": role["model"], "readable_repos": list(m["readable_repos"]), **extra_inputs}, "conversation": conversation, "stages": {}, "log": []}
         job.note(deps, "created", via=via, **created_note)
         job.data["stages"][SID] = {"kind": "manager", "run_id": f"{job.id}-{SID}", "cap_usd": m["session_cap_usd"], "started_at": deps.clock()}
         (job.runs / f"{job.id}-{SID}").mkdir(parents=True, exist_ok=True)
@@ -200,7 +220,8 @@ def new(*, cfg, deps, jobs_dir=rj.JOBS, job_id=None, via=None, title=None, conti
         text = carried_head(pd, m)
         head = {"from": "summary", "at": deps.clock(), "text": text, "covers": [0, 1], "usd": 0.0, "calls": 0, "carried": True,
                 "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest()}
-        job = _create(job_id, deps, m, role, jobs_dir, via, {"topic": {"id": topic["id"], "title": topic["title"]}, "continues": continue_from}, [head], {"continues": continue_from})
+        extra = {"topic": {"id": topic["id"], "title": topic["title"]}, "continues": continue_from, **({"evidence": True} if evidenced(pd) else {})}      # the carried head may restate a reading
+        job = _create(job_id, deps, m, role, jobs_dir, via, extra, [head], {"continues": continue_from})
         pd.setdefault("inputs", {})["continued_by"] = job.id
         prev.data = pd
         prev.note(deps, "continued", to=job.id)
@@ -402,6 +423,64 @@ def _compact_inputs(conversation, k):
     return (summary["text"] if summary else None), lines
 
 
+READ_FILE_BYTES = 262144            # the most of a reader job's job.json or report.json the turn opens (the files are the harness's own and small)
+
+
+def _json_file(path):
+    """A parsed JSON object from a regular file (no symlink, at most READ_FILE_BYTES), or None."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    except OSError:
+        return None
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return None
+        raw = os.read(fd, READ_FILE_BYTES + 1)
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
+    if len(raw) > READ_FILE_BYTES:
+        return None
+    try:
+        got = json.loads(raw.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError, RecursionError):
+        return None
+    return got if isinstance(got, dict) else None
+
+
+def evidenced(data, parts=()):
+    """True when text derived from the files of a repository has entered (or enters now) the context of this session: a part in this prompt, the session's own flag, or an earlier entry with it."""
+    inp = data.get("inputs") if isinstance(data.get("inputs"), dict) else {}
+    return bool(parts) or inp.get("evidence") is True or any(isinstance(e, dict) and e.get("evidence") is True for e in data.get("conversation") or [])
+
+
+def read_parts(cfg, m, session_inputs, steps, jobs_dir):
+    """The readings whose content may go to the foreman's model in this turn (SPEC_FOREMAN_READ_CONTEXT 2): for each fact item of a finished project reading (newest first, at most
+    READ_PARTS_MAX), the part is built HERE from the harness's own job.json and report.json, never from the jobs file's words, and only when the reading's repository is in the
+    intersection of the session's frozen whitelist, the config's whitelist now (a revocation reaches open sessions) and the repositories the reader may read."""
+    frozen = session_inputs.get("readable_repos") if isinstance(session_inputs, dict) else None
+    frozen = set(frozen) if isinstance(frozen, list) and all(isinstance(x, str) for x in frozen) else set()
+    try:
+        allowed = frozen & set(m["readable_repos"]) & set(ppr.repos(cfg))
+    except (rj.Refused, KeyError, TypeError, AttributeError):
+        allowed = set()
+    out = []
+    if not allowed:
+        return out
+    for it in steps or []:
+        if len(out) >= mr.READ_PARTS_MAX:
+            break
+        if it.get("kind") != "project_research" or it.get("state") != "REPORT_READY":
+            continue
+        base = Path(jobs_dir) / it["job"]
+        job, report = _json_file(base / "job.json"), _json_file(base / "report.json")
+        part = mr.read_part(job, report) if job is not None and job.get("job") == it["job"] else None
+        if part is not None and part["repo"] in allowed:
+            out.append(part)
+    return out
+
+
 def turn(job_id, message, *, cfg, deps, jobs_dir=rj.JOBS, steps=None):
     """One human message and the foreman's answer, under the job's lock. Returns the manager entry. Every refusal is a `Refused` with a sentence and nothing is called.
     `steps`: the jobs this session started, as parse_steps returns them (SPEC_CHAT_MANAGER_P4B): they join the context as facts from the harness; they are not kept in the job.
@@ -447,11 +526,10 @@ def turn(job_id, message, *, cfg, deps, jobs_dir=rj.JOBS, steps=None):
             worst = worst_usd(scfg, ref, len(sysp if sysp is not None else system) + len(user), m["max_output_tokens"])
             return worst, worst <= m["turn_cap_usd"] + 1e-12 and worst <= left() + 1e-12
 
+        parts = read_parts(cfg, m, d.get("inputs"), steps, jobs_dir)            # the readings of the whitelist, built from the harness's own files
+
         def prompt():
-            context = _context(d["conversation"], m["context_chars"])
-            if steps:
-                context = "Jobs this conversation started (facts from the harness):\n" + mr.steps_context(steps) + ("\nEarlier turns:\n" + context if context else "")
-            return mr.user_prompt(message, context)
+            return scrub_value(mr.user_prompt(message, mr.turn_context(steps, parts, _context(d["conversation"], m["context_chars"]))))       # scrubbed with the key registered (a call inside `live` rebuilds it)
 
         user = prompt()
         worst, ok = fits(user)
@@ -463,12 +541,16 @@ def turn(job_id, message, *, cfg, deps, jobs_dir=rj.JOBS, steps=None):
         cprompt = mr.compact_user_prompt(old_summary, fold, m["summary_chars"]) if want else ""
         cworst, cok = fits(cprompt, mr.COMPACT_INSTRUCTION) if want else (0.0, False)
         text = (f"manager turn on {ref}: one call (a second only if the reply is unusable), worst case ${worst:.4f} each, session cap ${d['max_usd']:.2f}; "
-                "your message and the earlier turns go to the model provider; no repository content is sent")
+                "your message and the earlier turns go to the model provider; " + ("no repository content is sent" if not d["inputs"].get("readable_repos") else
+                f"no file of a repository is sent, but the answer and notes of readings of {', '.join(d['inputs']['readable_repos'])} (model text derived from their files) may be"))
         if want:
             text += f"; the earlier turns are first summarized by one more call (worst case ${cworst:.4f}) and the summary replaces them in the prompt"
         entry = {"from": "manager", "say": "", "propose": None, "usd": 0.0, "calls": 0}
+        if evidenced(d, parts):                                                                          # SPEC_FOREMAN_READ_CONTEXT 3: the topic holds text derived from a repository: never one tap
+            entry["evidence"] = True
         with rj.live(deps, scfg, [m["role"]], text, job=job):                                       # the key is taken first: a refusal here records no message
             caller = LLMCaller(scfg, m["role"], log, model=(deps.models or {}).get(m["role"]))
+            user = prompt()                                                                             # again, now that the key is registered: the scrub of the prompt needs it
             if want:
                 why_not = None
                 if not cok:
@@ -504,6 +586,8 @@ def turn(job_id, message, *, cfg, deps, jobs_dir=rj.JOBS, steps=None):
                     job.note(deps, "compaction_failed", reason=why_not)
                 user = prompt()                                                                         # the context after the compaction, or cut by code after a failure
             before = reconcile_ledger(log.read())[1]["usd_nano"]
+            if entry.get("evidence"):
+                d["inputs"]["evidence"] = True                                                            # one flag in the session, set under the lock the moment a part is in the prompt; it never clears
             d["conversation"].append({"from": "human", "at": deps.clock(), "text": message})      # recorded BEFORE the call
             job.note(deps, "turn_started", turn=len([e for e in d["conversation"] if e.get("from") == "human"]))
             problem = None
