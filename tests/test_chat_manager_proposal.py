@@ -109,7 +109,7 @@ def test_a_job_that_is_not_a_session_is_no_source(svc):
     {"action": "job_reject", "job": m.JOB}])
 def test_no_other_action_takes_a_source(svc, body):
     s, out = svc.prepare(**body, source_job=m.JOB, source_turn="2")
-    assert s == 400 and "token" not in json.dumps(out) and "only a research, PRD or issue form" in json.dumps(out)
+    assert s == 400 and "token" not in json.dumps(out) and "only a research, project question, PRD or issue form" in json.dumps(out)
 
 
 def test_the_proposal_text_is_not_trusted_the_form_goes_through_the_actions_own_checks(svc):
@@ -310,7 +310,7 @@ def test_the_run_params_of_an_issue_form_from_a_proposal_are_the_forms_own_and_n
 
 def test_a_source_that_is_no_proposal_says_so_in_the_issue_wording(isvc):
     s, out = iprep(isvc, source_turn="3")                      # a turn of talk only
-    assert s == 404 and "the foreman proposed no research, PRD or issue job in that turn" in json.dumps(out)
+    assert s == 404 and "the foreman proposed no research, project question, PRD or issue job in that turn" in json.dumps(out)
 
 
 def test_a_summary_entry_is_never_the_source_of_a_form(svc):                                    # F47-A: only a `manager` entry that proposed something is a source

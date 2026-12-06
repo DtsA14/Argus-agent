@@ -482,12 +482,16 @@
   }
   var ONE_TAP_MAX_USD = 0.5;                              // F56: the most one turn of a writer may cost for its start to need no second tap
   function oneTapSafe(card) {                           // a writer's start by one tap only when its card is clean (no machine flag) and one turn is small; any other card waits for its own Confirm
+    if (card && card.action === "project_research_new") {        // SPEC_FOREMAN_READ_ROUTE: a reading started from a foreman proposal, and only when no file was left out as a secret and both caps are small
+      var cp = card.counts;
+      return !!card.source && card.source.from === "manager" && !!cp && cp.withheld_name === 0 && cp.withheld_content === 0 && typeof card.turn_cap_usd === "number" && card.turn_cap_usd > 0 && card.turn_cap_usd <= ONE_TAP_MAX_USD && typeof card.job_cap_usd === "number" && card.job_cap_usd > 0 && card.job_cap_usd <= ONE_TAP_MAX_USD;
+    }
     return !!card && (card.action === "issue_new" || card.action === "prd_new") && !card.counts && card.text_only !== true && !(card.flags && card.flags.length) && typeof card.turn_cap_usd === "number" && card.turn_cap_usd > 0 && card.turn_cap_usd <= ONE_TAP_MAX_USD;
   }
   function prepare(body, opts) {
     if (busy || (pending && pending.sent)) { return; }
     busy = true;
-    if (fromProposal && (body.action === "research_new" || body.action === "prd_new" || body.action === "issue_new") && body.source_job === undefined) { body.source_job = fromProposal.job; body.source_turn = String(fromProposal.turn); }
+    if (fromProposal && (body.action === "research_new" || body.action === "prd_new" || body.action === "issue_new" || body.action === "project_research_new") && body.source_job === undefined) { body.source_job = fromProposal.job; body.source_turn = String(fromProposal.turn); }
     var ctx = { mode: mode, open: openIssue };
     post("/api/prepare", body).then(function (prep) {
       busy = false;
@@ -500,7 +504,7 @@
         fromProposal = null;                            // the source belongs to the one form it filled: a later form is the person's own
         if (mode === "manager") {
           if (body.action === "manager_new") { mgr.expect = 12; mgr.want = r.job || null; mgr.newTopic = false; loadManager(); }
-          else if ((body.action === "issue_new" || body.action === "prd_new") && r.job) { fastReload(); }                    // F48: stay in the chat: the writer's steps come under the conversation       // the writer is working on it: go and watch it; the Started card stays on screen (setMode would drop it)
+          else if ((body.action === "issue_new" || body.action === "prd_new" || body.action === "project_research_new") && r.job) { fastReload(); }                    // F48: stay in the chat: the writer's steps come under the conversation       // the writer is working on it: go and watch it; the Started card stays on screen (setMode would drop it)
           if (body.action === "issue_start" || body.action === "job_approve" || body.action === "patch_read_run" || body.action === "code_apply" || body.action === "issue_reply" || body.action === "prd_reply" || body.action === "plan_accept") { dropInstall(); fastReload(); }          // the step moved on: read the steps again (the next card comes by itself)
           return;                                         // research and PRD: the Started card says where it went
         }
@@ -2143,6 +2147,7 @@
     if (p.route === "issue" && repo) { body = { action: "issue_new", repo: repo, message: text }; }
     else if (p.route === "prd" && repo) { body = { action: "prd_new", repo: repo, message: text }; }
     else if (p.route === "research") { body = { action: "research_new", message: text }; }
+    else if (p.route === "read" && repo) { body = { action: "project_research_new", repo: repo, message: text }; }          // SPEC_FOREMAN_READ_ROUTE: the project question's own card; the server builds and checks it
     else { return null; }
     body.source_job = mgr.job;
     body.source_turn = String(e.n);
@@ -2185,14 +2190,14 @@
     var p = e.propose;
     var b = el("div", "proposal");
     if (e.used) {                                       // D5: the server says this proposal was already confirmed; nothing is offered a second time
-      var what = e.used.action === "issue_new" ? "the issue writer" : e.used.action === "prd_new" ? "the PRD writer" : "the research";
+      var what = e.used.action === "issue_new" ? "the issue writer" : e.used.action === "prd_new" ? "the PRD writer" : e.used.action === "project_research_new" ? "the project reader" : "the research";
       b.appendChild(el("p", "note", "Started: " + what + " (job " + e.used.job + "). Its steps are below."));
       return b;
     }
     if (p.route === "ask") { b.appendChild(el("p", "note", "The foreman is waiting for your answer.")); return b; }
-    if (p.route !== "research" && p.route !== "prd" && p.route !== "issue") { b.appendChild(el("p", "note", "The foreman sees no route for this in Argus.")); return b; }
-    b.appendChild(el("h3", null, "The foreman proposes: " + (p.route === "prd" ? "a PRD" : p.route === "issue" ? "an issue" : "research")));
-    if (p.route === "prd" || p.route === "issue") { fact(b, "Repo", p.repo || "none named: use Edit first"); }
+    if (p.route !== "research" && p.route !== "prd" && p.route !== "issue" && p.route !== "read") { b.appendChild(el("p", "note", "The foreman sees no route for this in Argus.")); return b; }
+    b.appendChild(el("h3", null, "The foreman proposes: " + (p.route === "prd" ? "a PRD" : p.route === "issue" ? "an issue" : p.route === "read" ? "a project question" : "research")));
+    if (p.route === "prd" || p.route === "issue" || p.route === "read") { fact(b, "Repo", p.repo || "none named: use Edit first"); }
     b.appendChild(el("p", "msg", p.text));
     say(b, "model", "reason (written by the model)", p.why, "say");
     if (p.route === "issue") {                          // SPEC_FOREMAN_ISSUE_PREPARE: Prepare asks for the card of issue_new, with the source; the person reads it and confirms it
@@ -2212,7 +2217,7 @@
       b.appendChild(ied);
       return b;
     }
-    b.appendChild(el("p", "note", p.route === "research" ? "Nothing is started. Prepare shows a card; you read it and confirm it yourself." : "Start begins the writer at once. A card to check comes up only when something needs your attention."));
+    b.appendChild(el("p", "note", p.route === "research" ? "Nothing is started. Prepare shows a card; you read it and confirm it yourself." : p.route === "read" ? "Start reads a frozen, read-only copy of the repository (secret files left out; up to $0.30). A card to check comes up when a file was left out. The answer appears under Next steps." : "Start begins the writer at once. A card to check comes up only when something needs your attention."));
     var row = el("div", "actions");
     var ready = p.route === "research" || !!p.repo;
     var go = el("button", "go", p.route === "research" ? "Prepare" : "Start");
@@ -2468,7 +2473,7 @@
     b.appendChild(el("h3", null, "Next steps (from the harness, not the foreman)"));
     items.forEach(function (n) {
       var p = el("p", "fact");
-      p.appendChild(el("b", null, (n.kind === "prd" ? "PRD" : "Research") + " · " + n.state + (typeof n.usd === "number" ? " · " + usd(n.usd) : "") + ": "));
+      p.appendChild(el("b", null, (n.kind === "prd" ? "PRD" : n.kind === "project_research" ? "Project question" : "Research") + " · " + n.state + (typeof n.usd === "number" ? " · " + usd(n.usd) : "") + ": "));
       p.appendChild(document.createTextNode(String(n.text)));
       b.appendChild(p);
       if (n.hint === "research") {
@@ -2478,6 +2483,13 @@
         var ra = el("div", "actions");
         ra.appendChild(r);
         b.appendChild(ra);
+      } else if (n.hint === "project") {
+        var pj = el("button", null, "Open the answer");
+        pj.type = "button";
+        pj.addEventListener("click", function () { setMode("project"); showPread(n.job); });
+        var pja = el("div", "actions");
+        pja.appendChild(pj);
+        b.appendChild(pja);
       } else if (n.hint === "queue") {
         var q = el("button", null, "Open the Queue tab");
         q.type = "button";

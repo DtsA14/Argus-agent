@@ -346,3 +346,13 @@ def test_the_chat_tab_is_always_the_foreman_and_a_sent_direct_request_goes_back_
     blk = js.split('if (mode !== "manager" && (body.action === "prd_new"')[1].split("if (mode === \"research\")")[0]
     assert 'body.action === "research_new" || body.action === "issue_new")) {' in blk and 'setMode("manager");' in blk and "slot.appendChild(kept);" in blk and "pending = kept;" in blk
     assert 'dock").hidden = !inChat || mode === "status"' in js
+
+
+def test_a_reading_started_from_a_foreman_proposal_is_one_tap_only_with_a_manager_source_no_secret_file_left_out_and_small_caps():          # SPEC_FOREMAN_READ_ROUTE
+    out = json.loads(node(HERE / "chat_ui_smoke_readroute.js", APP))
+    assert out["clean"] is True and out["capAtLimit"] is True
+    for k in ("noSource", "otherSource", "withheldName", "withheldContent", "noCounts", "stringCounts", "turnCapHigh", "jobCapHigh", "turnCapZero", "capString", "nullCard", "other"):
+        assert out[k] is False, k
+    assert out["writerStill"] is True and out["writerWithCounts"] is False                                           # the writers' own rule is as it was
+    assert out["bodyRead"] == {"action": "project_research_new", "repo": "pos-kafe", "message": "Apa yang kurang?", "source_job": "j20261206_000000_aaaa", "source_turn": "4"}
+    assert out["bodyReadNoRepo"] is None and out["bodyEdit"]["repo"] == "athena" and out["bodyEdit"]["message"] == "b" and out["bodyResearch"]["action"] == "research_new"
