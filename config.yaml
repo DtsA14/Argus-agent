@@ -342,6 +342,7 @@ prd_writer:
 # commit that is read: ~/Argus-agent's checkout is not always on main, so it is read at main. argus-agent is read only HERE: it stays out of
 # issue_writer.repos (K2: no writer changes Argus). max_usd $0.30: Atha's starting value ("ok dulu"), measured on the first real runs, then reviewed.
 # turn.cap_usd equals max_usd: one stage, one attempt. Changing this block is a strict-lane PR.
+# repos: the projects below keep their own path and ref; the reader may ALSO read every issue_writer.repos entry, at HEAD (SPEC_PROJECT_RESEARCH_ALL_REPOS, Atha 2026-12-06).
 project_research:
   role: project_reader
   max_usd: 0.30

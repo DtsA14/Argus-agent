@@ -533,8 +533,8 @@ class Actions:
             first = scrub(q.strip().splitlines()[0])[:80] if isinstance(q, str) and q.strip() else n
             out.append({"id": n, "state": d.get("state"), "title": first, "repo": self._text_field(d["inputs"].get("repo_name"), 80), "busy": self.spawner.busy(n)})
         try:
-            repos = sorted(str(r) for r in ((self.cfg.get("project_research") or {}).get("repos") or {}))
-        except (Refusal, AttributeError, TypeError):
+            repos = sorted(str(r) for r in ppr.repos(self.cfg))
+        except (Refusal, AttributeError, TypeError, rj.Refused):
             repos = []
         return {"pread": out, "repos": repos}
 
@@ -1417,7 +1417,7 @@ class Actions:
         if not isinstance(pcfg, dict) or not isinstance(pcfg.get("repos"), dict):
             raise Refusal(409, "config", "the config has no project research")
         repo = params.get("repo")
-        if repo not in pcfg["repos"]:
+        if repo not in ppr.repos(cfg):
             raise Refusal(400, "form", "that project is not one the reader may read")
         q = normalize(params.get("message") or "")
         try:

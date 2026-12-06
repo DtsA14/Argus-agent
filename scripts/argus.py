@@ -315,7 +315,7 @@ def main(argv=None, deps=None):
     pp = sub.add_parser("pread", help="project research: one question about one project, read-only, with quotes the harness checked (SPEC_PROJECT_RESEARCH)")
     psub = pp.add_subparsers(dest="pread_cmd", required=True)
     pn = psub.add_parser("new", help="a job: the question, the confirmation, then the reader's one run")
-    pn.add_argument("--repo", required=True, help="a name of project_research.repos in the config")
+    pn.add_argument("--repo", required=True, help="a project the reader may read: a name of project_research.repos or of issue_writer.repos in the config")
     pq = pn.add_mutually_exclusive_group(required=True)
     pq.add_argument("--question")
     pq.add_argument("--question-file")

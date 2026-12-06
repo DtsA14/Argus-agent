@@ -46,15 +46,31 @@ def _settings(cfg):
     return cfg[SECTION]
 
 
+def repos(cfg):
+    """{name: {path, ref?}} of the projects the reader may read (SPEC_PROJECT_RESEARCH_ALL_REPOS): every repository the issue and PRD forms offer (`issue_writer.repos`, the path
+    only: the ref is HEAD, the commit the PRD writer reads too), and the projects of `project_research.repos` (their own path and ref; one of the same name wins over the
+    issue_writer's). Never a path from the caller."""
+    out = {}
+    base = (cfg.get("issue_writer") or {}).get("repos") if isinstance(cfg, dict) else None
+    if isinstance(base, dict):
+        for n, r in base.items():
+            if isinstance(n, str) and isinstance(r, dict) and isinstance(r.get("path"), str):
+                out[n] = {"path": r["path"]}
+    own = _settings(cfg).get("repos") or {}
+    for n, r in own.items():
+        out[n] = r
+    return out
+
+
 def repo_of(cfg, name):
     """(path, ref) of a project the reader may read, or Refused: never a path from the caller."""
-    repos = _settings(cfg).get("repos") or {}
-    if not isinstance(name, str) or name not in repos:
-        raise rj.Refused(f"project {name!r} is not one of {SECTION}.repos ({', '.join(sorted(repos))}); nothing was started")
-    r = repos[name]
+    known = repos(cfg)
+    if not isinstance(name, str) or name not in known:
+        raise rj.Refused(f"project {name!r} is not one the reader may read ({', '.join(sorted(known))}); nothing was started")
+    r = known[name]
     ref = str(r.get("ref") or "HEAD")
     if not REF.fullmatch(ref) or ref.startswith("-"):
-        raise rj.Refused(f"{SECTION}.repos.{name}.ref {ref!r} is not a branch or commit name; nothing was started")
+        raise rj.Refused(f"the ref {ref!r} of project {name!r} is not a branch or commit name; nothing was started")
     return str(Path(r["path"]).expanduser()), ref
 
 
