@@ -163,4 +163,4 @@ def test_the_prompt_names_the_text_only_repositories_only_when_there_are_some():
 
 def test_the_sheet_says_a_text_only_repository_takes_a_prd_and_never_an_issue_or_research():
     s = mr.sheet_text()
-    assert "Repo teks-saja" in s and "`issue` dan `research` TIDAK PERNAH menyebut repo teks-saja" in s and "rev 2" in s
+    assert "Repo teks-saja" in s and "`issue` dan `research` TIDAK PERNAH menyebut repo teks-saja" in s and "rev 3" in s

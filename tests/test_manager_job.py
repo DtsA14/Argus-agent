@@ -241,8 +241,8 @@ def test_a_turn_whose_worst_case_does_not_fit_is_not_started(tmp_path, monkeypat
 def test_a_session_that_has_spent_its_budget_cannot_take_another_turn(tmp_path, monkeypatch):
     monkeypatch.setattr(mj, "_bounds_problem", lambda *a, **k: None)
     cfg = load_config()
-    cfg["chat"]["manager"]["session_cap_usd"] = 0.00265          # just above the worst case of one turn (it moves with the size of the prompt: PR 4b added a paragraph to the sheet)
-    cfg["chat"]["manager"]["turn_cap_usd"] = 0.00265
+    cfg["chat"]["manager"]["session_cap_usd"] = 0.00275          # just above the worst case of one turn (it moves with the size of the prompt: PR 4b and the `read` route added to the sheet)
+    cfg["chat"]["manager"]["turn_cap_usd"] = 0.00275
     j = session(tmp_path, cfg)
     run_turn(tmp_path, j, "Halo", lambda m: reply(say(), cost=0.0027), cfg=cfg)
     assert "cannot fund" in refused(tmp_path, j, cfg=cfg)

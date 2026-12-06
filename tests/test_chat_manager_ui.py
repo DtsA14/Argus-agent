@@ -39,7 +39,7 @@ def test_nothing_of_a_proposal_goes_to_confirm_and_the_proposal_text_is_only_eve
     assert "/api/confirm" not in box and "token" not in box and "innerHTML" not in JS
     assert box.count("var pb = proposalBody(e);") == 2 and box.count("prepare(") == 2 and box.count("{ oneTap: true }") == 2                      # F48/F56: both buttons send the one body; a writer's is one tap
     body = JS.split("function proposalBody")[1].split("function proposalEditor")[0]
-    assert re.findall(r'\{ action: "(\w+)"', body) == ["issue_new", "prd_new", "research_new"]
+    assert re.findall(r'\{ action: "(\w+)"', body) == ["issue_new", "prd_new", "research_new", "project_research_new"]
     assert "body.source_job = mgr.job" in body and "body.source_turn = String(e.n)" in body and 'p.route === "issue" && repo' in body and 'p.route === "prd" && repo' in body and "over.repo" in body
 
 
@@ -222,8 +222,8 @@ def test_the_issue_proposal_code_is_text_only_and_never_moves_to_another_view():
 def test_a_confirmed_issue_card_from_the_foreman_stays_in_the_chat_and_keeps_the_started_card():       # F46
     cb = JS.split('var c = renderCard(prep, function (r) {')[1].split("pending = c;")[0]
     man = cb.split('if (mode === "manager") {')[1].split("return;")[0]
-    assert 'body.action === "issue_new" || body.action === "prd_new") && r.job' in man and "fastReload();" in man.split('body.action === "prd_new") && r.job')[1] and 'setMode("issue")' not in man and "showIssue" not in man            # F48: the person stays in the chat
-    assert 'body.action === "manager_new"' in man and "research_new" not in man          # research stays where it is (its Started card says where it went)
+    assert 'body.action === "issue_new" || body.action === "prd_new" || body.action === "project_research_new") && r.job' in man and "fastReload();" in man.split('body.action === "project_research_new") && r.job')[1] and 'setMode("issue")' not in man and "showIssue" not in man            # F48: the person stays in the chat
+    assert 'body.action === "manager_new"' in man and 'body.action === "research_new"' not in man          # research stays where it is (its Started card says where it went); a project reading from a proposal reloads the steps (its answer comes under Next steps)
 
 
 @needs_node
@@ -319,7 +319,7 @@ def test_the_steps_come_after_the_conversation_and_the_header_counts_the_steps_t
 
 def test_the_used_mark_is_read_from_the_server_and_nothing_derives_it_in_the_page():
     box = JS.split("function proposalBox")[1].split("var stepSeen")[0]
-    assert "e.used" in box and box.count("e.used.action") == 2 and "innerHTML" not in box
+    assert "e.used" in box and box.count("e.used.action") == 3 and "innerHTML" not in box
     assert "return b;" in box.split("if (e.used) {")[1].split('if (p.route === "ask")')[0]
 
 

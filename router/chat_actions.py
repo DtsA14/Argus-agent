@@ -67,7 +67,7 @@ ACTIONS = ("issue_new", "issue_reply", "issue_start", "issue_abandon", "research
            "prd_reply", "patch_read_run", "code_apply")   # no retry of a code job from here, and a redraft only as draft_redraft (SPEC_CHAT_REDRAFT: a queue the chat approved, an AGENT_FAILED job, the human's own note); (job_reject and job_abandon are the control UI's); approvals: prd_approve and queue_go (SPEC_CHAT_T4A), plan_accept (SPEC_ACCEPT_PLAN: those two and the first queue_step in one card), queue_step and draft_approve for a queue the chat itself approved (SPEC_CHAT_T4B), and prd_reply, patch_read_run and code_apply (SPEC_CHAT_APPLY_REPLY: no push, no PR, no merge, no deploy)
 SOURCE_KEYS = {"source_job", "source_turn"}   # SPEC_CHAT_MANAGER_P2B: the foreman's proposal a form was filled from, as two text fields
 SOURCE_NOTE = "the text was first written by the foreman (a model): read it before you confirm"
-ROUTE_ACTION = {"research": "research_new", "prd": "prd_new", "issue": "issue_new"}
+ROUTE_ACTION = {"research": "research_new", "prd": "prd_new", "issue": "issue_new", "read": "project_research_new"}
 NEXT_MAX = mr.STEPS_MAX             # P4: the jobs a session started that the page lists (and, P4b, the foreman is told about)
 TOKEN_TTL = 300                    # 11.3: five minutes, not thirty
 MIN_DELAY = 1.0                    # 11.3/11.6: a confirm this soon after its prepare is a script, not a thumb
@@ -611,8 +611,8 @@ class Actions:
             raise Refusal(400, "form", "only a foreman session takes a title or a topic")
         if "note" in params and action != "draft_redraft":
             raise Refusal(400, "form", "only a redraft takes a note")
-        if SOURCE_KEYS & set(params) and action not in ("research_new", "prd_new", "issue_new"):
-            raise Refusal(400, "form", "only a research, PRD or issue form can start from the foreman's proposal")
+        if SOURCE_KEYS & set(params) and action not in ("research_new", "prd_new", "issue_new", "project_research_new"):
+            raise Refusal(400, "form", "only a research, project question, PRD or issue form can start from the foreman's proposal")
         if action in ("job_reject", "job_abandon"):
             return self.build_job(action, params)                # no config, no exposure: a broken config.yaml must not stop a reject (13.7 item 5)
         cfg = self.cfg
@@ -621,7 +621,9 @@ class Actions:
             card, rp = self.build_research(cfg, params) if action == "research_new" else self.build_prd(cfg, params)
             return ({**card, "source": src, "source_note": SOURCE_NOTE} if src else card), rp
         if action == "project_research_new":
-            return self.build_project_research(cfg, params)
+            src, params = self.manager_source(action, params)         # before the builder: it refuses any key but the repo and the question
+            card, rp = self.build_project_research(cfg, params)
+            return ({**card, "source": src, "source_note": SOURCE_NOTE} if src else card), rp
         if action == "manager_new":
             return self.build_manager(cfg, params)
         if action == "prd_approve":
@@ -1067,10 +1069,10 @@ class Actions:
         e = conv[i] if isinstance(conv, list) and i < len(conv) else None
         p = e.get("propose") if isinstance(e, dict) and e.get("from") == "manager" else None
         if not isinstance(p, dict) or p.get("route") not in ROUTE_ACTION:
-            raise Refusal(404, "source", "the foreman proposed no research, PRD or issue job in that turn")
+            raise Refusal(404, "source", "the foreman proposed no research, project question, PRD or issue job in that turn")
         same_route = ROUTE_ACTION.get(p.get("route")) == action
         edited = (not same_route or normalize(scrub(str(p.get("text") or ""))) != normalize(rest.get("message") or "")
-                  or (action in ("prd_new", "issue_new") and p.get("repo") != rest.get("repo")))
+                  or (action in ("prd_new", "issue_new", "project_research_new") and p.get("repo") != rest.get("repo")))
         return {"from": "manager", "job": job, "turn": i, "edited": edited}, rest
 
     def build_manager(self, cfg, params):
@@ -1718,14 +1720,14 @@ class Actions:
                 if not any(x in line for x in sessions):      # cheap: most lines are another session's or none
                     continue
                 r = json.loads(line)
-                if not (r.get("ok") == "confirm" and r.get("source_job") in sessions and r.get("action") in ("research_new", "prd_new")):                   # an issue job is no step the foreman is told about (SPEC_FOREMAN_ISSUE_PREPARE rev 1.1)
+                if not (r.get("ok") == "confirm" and r.get("source_job") in sessions and r.get("action") in ("research_new", "prd_new", "project_research_new")):                   # an issue job is no step the foreman is told about (SPEC_FOREMAN_ISSUE_PREPARE rev 1.1)
                     continue
                 job = r.get("job")
                 if not isinstance(job, str) or not UI_ID.fullmatch(job) or job in seen:
                     continue
                 seen.add(job)
                 got = self._read_data(job, ledgers=False)
-                if got is None or got[0].get("kind") not in ("research", "prd"):
+                if got is None or got[0].get("kind") not in ("research", "prd", "project_research"):
                     continue
                 d, usd = got
                 kind, state = d["kind"], d.get("state")

@@ -23,7 +23,7 @@ def test_the_block_reads_nothing_for_a_label_and_starts_nothing():
 
 def test_the_form_prepares_the_project_and_the_question_only():
     assert JS.count('prepare({ action: "project_research_new", repo: repoSel.value, message: message.value })') == 1
-    assert JS.count('"project_research_new"') == 5 and JS.count("action: \"project_research_new\"") == 1
+    assert JS.count('"project_research_new"') == 10 and JS.count("action: \"project_research_new\"") == 2          # the form's own body, and the foreman proposal's body (SPEC_FOREMAN_READ_ROUTE)
 
 
 def test_the_card_of_a_project_question_shows_the_copy_and_the_left_out_files_as_text():
@@ -79,6 +79,12 @@ def test_the_fill_limit_is_the_servers_prd_limit():
     assert yaml.safe_load((HERE.parent / "config.yaml").read_text())["prd_writer"]["message_max"] == 4000
 
 
-def test_a_one_tap_start_is_never_accepted_for_a_project_question():
+def test_a_one_tap_start_for_a_project_question_needs_a_foreman_source_and_a_clean_card_and_small_caps():
     fn = JS.split("function oneTapSafe")[1].split("\n  }")[0]
-    assert "project_research_new" not in fn and 'card.action === "issue_new" || card.action === "prd_new"' in fn
+    block = fn.split('card.action === "project_research_new"')[1].split("return !!card &&")[0]
+    assert "card.source.from === \"manager\"" in block and "!!card.source" in block                                  # never a question the person typed
+    assert "cp.withheld_name === 0" in block and "cp.withheld_content === 0" in block and "!!cp" in block              # not one file left out as a secret (binary and large files leave nothing out for that reason)
+    assert "card.turn_cap_usd > 0 && card.turn_cap_usd <= ONE_TAP_MAX_USD" in block and "card.job_cap_usd > 0 && card.job_cap_usd <= ONE_TAP_MAX_USD" in block
+    assert 'card.action === "issue_new" || card.action === "prd_new"' in fn                                          # the writers' own rule is unchanged
+    typed = JS.split('prepare({ action: "project_research_new", repo: repoSel.value, message: message.value })')[1][:80]
+    assert "oneTap" not in typed                                                                                     # a typed question always shows its card

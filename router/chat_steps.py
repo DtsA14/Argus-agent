@@ -132,7 +132,7 @@ class TopicSteps:
                 continue
         return out
 
-    USED_ACTIONS = ("research_new", "prd_new", "issue_new")
+    USED_ACTIONS = ("research_new", "prd_new", "issue_new", "project_research_new")
 
     def proposal_uses(self, session):
         """SPEC_FOREMAN_STEPS D5: which proposals of this session were already confirmed: {turn (text): {"action", "job"}} from the chat's own audit (a `confirm` line of a research, PRD or issue

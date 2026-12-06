@@ -25,6 +25,7 @@ from models.registry import ModelRef, price_for
 from router import job as rj
 from router import k2
 from router import manager_route as mr
+from router import project_research as ppr
 from router import t3b_run as tr
 
 KIND = "manager"
@@ -51,7 +52,7 @@ def _bounds_problem(out, cfg, role):
     if out["keep_recent_turns"] * (2 * mr.SAY_MAX + 40) + out["summary_chars"] > out["context_chars"] / 2:
         return "config chat.manager: keep_recent_turns turns of at most 4,040 characters plus summary_chars must stay within half of context_chars"
     try:
-        sysmax = len(mr.system_prompt(_repos(cfg), text_only=_text_only(cfg)))
+        sysmax = len(mr.system_prompt(_repos(cfg), text_only=_text_only(cfg), readable=_readable(cfg)))
     except OSError as e:
         return f"the capability sheet cannot be read: {e}"
     if sysmax > SYSTEM_MAX:
@@ -116,6 +117,15 @@ def message_problem(m, text):
 
 def _repos(cfg):
     return sorted(((cfg.get("issue_writer") or {}).get("repos") or {}))
+
+
+def _readable(cfg):
+    """The repositories a `read` proposal may name: every project the reader may read (`ppr.repos`: the PRD form's list and the reader's own). A config without a project_research
+    section, or a broken one, reads nothing: the foreman's turn never fails for it."""
+    try:
+        return sorted(ppr.repos(cfg))
+    except (rj.Refused, KeyError, TypeError, AttributeError):
+        return []
 
 
 def _text_only(cfg):
@@ -424,7 +434,8 @@ def turn(job_id, message, *, cfg, deps, jobs_dir=rj.JOBS, steps=None):
         ref = ModelRef.parse(d["inputs"]["model"])
         scfg = rj.stage_config(cfg, max(0.0, (rj.to_nano(d["max_usd"]) - rj.spent_nano(job)) / 1e9))         # the run's own budget is what the session has left
         text_only = _text_only(cfg)
-        system = mr.system_prompt(repos, text_only=text_only)
+        readable = _readable(cfg)
+        system = mr.system_prompt(repos, text_only=text_only, readable=readable)
         ledger = job.runs / d["stages"][SID]["run_id"] / "events.jsonl"
         ledger.parent.mkdir(parents=True, exist_ok=True)
         log = EventLog(ledger)
@@ -522,7 +533,7 @@ def turn(job_id, message, *, cfg, deps, jobs_dir=rj.JOBS, steps=None):
                 else:
                     got, problem = mr.parse_turn(raw)
                 if got is not None:
-                    bad = mr.proposal_problems(got, repos, text_only)
+                    bad = mr.proposal_problems(got, repos, text_only, readable)
                     if bad:
                         got, problem = None, "; ".join(bad)
                 if got is not None:
