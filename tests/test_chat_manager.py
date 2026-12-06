@@ -61,7 +61,7 @@ def test_prepare_shows_the_numbers_of_the_config_and_runs_nothing(svc):
     c, m = out["card"], mj.settings(svc.actions.cfg)
     assert c["action"] == "manager_new" and c["model"] == BASE["roles"]["manager"]["model"] and c["job_cap_usd"] == m["session_cap_usd"] == 0.20
     assert c["turn_cap_usd"] == 0.03 and c["ttl_hours"] == 12 and c["max_turns"] == 200 and "three calls" in c["turn_note"] and "summar" in c["turn_note"]
-    assert "no repository content" in c["data_sent"] and "cannot approve" in c["confirms"]
+    assert ca.Actions.manager_sent({"readable_repos": config()["chat"]["manager"]["readable_repos"]}) in c["data_sent"] and "no file of a repository is sent" in c["data_sent"] and "pos-kafe" in c["data_sent"] and "cannot approve" in c["confirms"]
     assert out["exposure_usd"] == 0.20
 
 

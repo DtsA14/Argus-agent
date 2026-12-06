@@ -482,6 +482,7 @@
   }
   var ONE_TAP_MAX_USD = 0.5;                              // F56: the most one turn of a writer may cost for its start to need no second tap
   function oneTapSafe(card) {                           // a writer's start by one tap only when its card is clean (no machine flag) and one turn is small; any other card waits for its own Confirm
+    if (card && (card.one_tap === false || (card.source && card.source.evidence === true))) { return false; }      // SPEC_FOREMAN_READ_CONTEXT 3: the foreman had text from a project's files in its context: the person reads this card, whatever the route
     if (card && card.action === "project_research_new") {        // SPEC_FOREMAN_READ_ROUTE: a reading started from a foreman proposal, and only when no file was left out as a secret and both caps are small
       var cp = card.counts;
       return !!card.source && card.source.from === "manager" && !!cp && cp.withheld_name === 0 && cp.withheld_content === 0 && typeof card.turn_cap_usd === "number" && card.turn_cap_usd > 0 && card.turn_cap_usd <= ONE_TAP_MAX_USD && typeof card.job_cap_usd === "number" && card.job_cap_usd > 0 && card.job_cap_usd <= ONE_TAP_MAX_USD;
@@ -2575,7 +2576,7 @@
     stream.appendChild(c);
     if (auto && mode === "manager" && !document.hidden && !stepSeen[stepKey(auto)] && !cardOnScreen() && !busy) { showStepCard(auto); }
     var lastE = (d.conversation || [])[(d.conversation || []).length - 1];       // F48: the newest proposal (and only that one, and only while it is the last thing said) gets its card by itself, once
-    var pbody = lastE && lastE.from === "manager" && !lastE.used && lastE.propose && lastE.propose.route === "research" ? proposalBody(lastE) : null;       // F56: a writer starts by the tap on Start; only research still gets its card by itself
+    var pbody = lastE && lastE.from === "manager" && !lastE.used && !lastE.evidence && lastE.propose && lastE.propose.route === "research" ? proposalBody(lastE) : null;       // F56: a writer starts by the tap on Start; only research still gets its card by itself
     if (pbody && mode === "manager" && !document.hidden && !proposalSeen[mgr.job + ":" + lastE.n] && !cardOnScreen() && !busy && !d.busy) { proposalSeen[mgr.job + ":" + lastE.n] = true; prepare(pbody); }       // the card of the first waiting step, once per state, only while the tab is shown
   }
   function pollManager() {                              // after a turn is sent: read the session every 2 s until the answer is in, or 2 minutes

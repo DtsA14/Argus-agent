@@ -304,7 +304,7 @@ chat:
       - {label: "Experiments", path: "~/argus-experiments", layout: flat}
   # SPEC_CHAT_MANAGER_P1 (Atha 2026-11-26, K1 and K3): the foreman, one chat session = one job = one confirmation. session_cap_usd is the job's max_usd and counts as
   # exposure from the confirm; a turn is one model call (a second only to repair an unusable reply), each reserved at its worst case against turn_cap_usd and what the
-  # session has left (SPEC_FOREMAN_MEMORY: older turns are summarized by the code near context_chars, not cut at 4 KB). ttl_hours stays below the 24 h exposure window. readable_repos: no repository content reaches the model until Atha names one (K2).
+  # session has left (SPEC_FOREMAN_MEMORY: older turns are summarized by the code near context_chars, not cut at 4 KB). ttl_hours stays below the 24 h exposure window. readable_repos: only the answer and notes of the readings of the repositories named there reach the model, never a file of a repository (K2, SPEC_FOREMAN_READ_CONTEXT).
   manager:
     role: manager
     session_cap_usd: 0.20
@@ -316,7 +316,7 @@ chat:
     keep_recent_turns: 6       # the newest human turns (with the foreman's replies) that stay verbatim after a compaction
     summary_chars: 3000        # the cap of one summary (at most max_output_tokens)
     max_turns: 200
-    readable_repos: []
+    readable_repos: ["pos-kafe"]   # SPEC_FOREMAN_READ_CONTEXT (Atha 2026-12-06, "Boleh, hanya repo daftar putih"): the answer and notes of a finished project reading of these repositories (model text derived from their files) may go to the foreman's model; no file and no other repository's reading ever does. A session freezes the list when it starts; removing a name here stops it in sessions already open.
 
 # SPEC_PRD_WRITER 5: the PRD writer (job kind prd, `argus prd new|reply`). It reads the same repos (issue_writer.repos, K2) and
 # the same role as the issue writer (D6). The numbers are guesses to be measured on the first three PRDs (D8): max_usd is one
@@ -351,6 +351,7 @@ project_research:
     bulking-app: {path: "~/bulking-app"}
     ledger-cli: {path: "~/ledger-cli"}
     argus-agent: {path: "~/Argus-agent", ref: main}
+    pos-kafe: {path: "~/pos-kafe", ref: main}   # 2026-12-06 (Atha): read the main branch, not whatever is checked out in the checkout Argus builds on
   turn: {cap_usd: 0.30, attempt_tokens: 1200000, max_input_tokens: 40000, max_steps: 20, max_submits: 4}
 
 # SPEC_ISSUE_WRITER 6: the control service on 127.0.0.1:8711 (router/control.py). The key file it passes to the CLI as

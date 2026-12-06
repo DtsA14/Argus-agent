@@ -67,6 +67,16 @@ ACTIONS = ("issue_new", "issue_reply", "issue_start", "issue_abandon", "research
            "prd_reply", "patch_read_run", "code_apply")   # no retry of a code job from here, and a redraft only as draft_redraft (SPEC_CHAT_REDRAFT: a queue the chat approved, an AGENT_FAILED job, the human's own note); (job_reject and job_abandon are the control UI's); approvals: prd_approve and queue_go (SPEC_CHAT_T4A), plan_accept (SPEC_ACCEPT_PLAN: those two and the first queue_step in one card), queue_step and draft_approve for a queue the chat itself approved (SPEC_CHAT_T4B), and prd_reply, patch_read_run and code_apply (SPEC_CHAT_APPLY_REPLY: no push, no PR, no merge, no deploy)
 SOURCE_KEYS = {"source_job", "source_turn"}   # SPEC_CHAT_MANAGER_P2B: the foreman's proposal a form was filled from, as two text fields
 SOURCE_NOTE = "the text was first written by the foreman (a model): read it before you confirm"
+SOURCE_NOTE_EVIDENCE = ("the text was first written by the foreman (a model) after it had text derived from the files of a project in its context (a reading's answer and notes): "
+                        "the text, the repository and the route may have been steered by that text; read all of it before you confirm")
+
+
+def with_source(card, src):
+    """The card of a form filled from a foreman proposal: the source, its note, and for a proposal made while text from a repository was in the foreman's context `one_tap: false`
+    (the page never starts it by one tap; the server cannot tell a one-tap confirm from a human one, so this is the page's rule and the card says it)."""
+    if not src:
+        return card
+    return {**card, "source": src, "source_note": SOURCE_NOTE_EVIDENCE if src.get("evidence") else SOURCE_NOTE, **({"one_tap": False} if src.get("evidence") else {})}
 ROUTE_ACTION = {"research": "research_new", "prd": "prd_new", "issue": "issue_new", "read": "project_research_new"}
 NEXT_MAX = mr.STEPS_MAX             # P4: the jobs a session started that the page lists (and, P4b, the foreman is told about)
 TOKEN_TTL = 300                    # 11.3: five minutes, not thirty
@@ -619,11 +629,11 @@ class Actions:
         if action in ("research_new", "prd_new"):
             src, params = self.manager_source(action, params)
             card, rp = self.build_research(cfg, params) if action == "research_new" else self.build_prd(cfg, params)
-            return ({**card, "source": src, "source_note": SOURCE_NOTE} if src else card), rp
+            return with_source(card, src), rp
         if action == "project_research_new":
             src, params = self.manager_source(action, params)         # before the builder: it refuses any key but the repo and the question
             card, rp = self.build_project_research(cfg, params)
-            return ({**card, "source": src, "source_note": SOURCE_NOTE} if src else card), rp
+            return with_source(card, src), rp
         if action == "manager_new":
             return self.build_manager(cfg, params)
         if action == "prd_approve":
@@ -665,7 +675,7 @@ class Actions:
                     "turn_cap_usd": turn_cap, "job_cap_usd": float(w.get("max_usd") or 0),
                     **self.runs_code(cfg, repos[repo].get("environment"))}
             if src:
-                card = {**card, "source": src, "source_note": SOURCE_NOTE}
+                card = with_source(card, src)
             return card, {"repo": repo, "message": text}
         v = self.read_issue(params.get("job"))
         if v is None:
@@ -1073,7 +1083,21 @@ class Actions:
         same_route = ROUTE_ACTION.get(p.get("route")) == action
         edited = (not same_route or normalize(scrub(str(p.get("text") or ""))) != normalize(rest.get("message") or "")
                   or (action in ("prd_new", "issue_new", "project_research_new") and p.get("repo") != rest.get("repo")))
-        return {"from": "manager", "job": job, "turn": i, "edited": edited}, rest
+        return {"from": "manager", "job": job, "turn": i, "edited": edited, **({"evidence": True} if e.get("evidence") is True else {})}, rest
+
+    def _evidenced(self, session_id):
+        """True when the session holds text derived from a repository (the flag the turn sets): read from the job, never guessed."""
+        got = self._read_data(session_id, ledgers=False)
+        return got is not None and mj.evidenced(got[0])
+
+    @staticmethod
+    def manager_sent(m):
+        """What of a repository the foreman's provider may receive (SPEC_FOREMAN_READ_CONTEXT 1): nothing, or the answer and notes of readings of the whitelist."""
+        names = m.get("readable_repos") or []
+        if not names:
+            return "no repository content is sent"
+        return (f"no file of a repository is sent, but the answer and the notes of project readings of {', '.join(names)} (model text derived from the files of those repositories) go to the "
+                "same provider so a follow-up can be answered; the readings of every other repository are never sent")
 
     def build_manager(self, cfg, params):
         """(card, run params) of a new foreman session (SPEC_CHAT_MANAGER_P1 5): every number from the one function the CLI reads (manager_job.settings). The one
@@ -1106,13 +1130,16 @@ class Actions:
                 "turn_cap_usd": m["turn_cap_usd"], "turn_note": "one turn is one model call; a second call only when the first reply is unusable; and when the earlier turns grow long, one more call first summarizes them (shown in the chat): so a turn can cost up to three calls, each within the turn cap",
                 "ttl_hours": m["ttl_hours"], "max_turns": m["max_turns"],
                 "confirms": "this one confirmation covers the whole session: its turns are not confirmed again, and the foreman can propose but cannot approve, apply, merge or start anything",
-                "data_sent": "your messages and the earlier turns of the session go to the model provider (OpenRouter, then DeepSeek) and may be kept by it; no repository content is sent; do not put secrets in a message"}
+                "data_sent": "your messages and the earlier turns of the session go to the model provider (OpenRouter, then DeepSeek) and may be kept by it; " + self.manager_sent(m) + "; do not put secrets in a message"}
         if "title" in params or "topic" in params:
             card["topic_title"] = title
         if continues:
             card["continues"] = continues
             card["carried_note"] = ("a new session of the same topic starts with the summary and the last turns of the earlier session, as data written by you and the foreman; "
                                     "nothing from it is started or approved by itself")
+            if self._evidenced(continues):
+                card["carried_note"] += ("; the earlier session had text derived from the files of a project in its context, and what the foreman said then may restate it: it goes to "
+                                         "the model provider with the rest, and proposals made in this topic always wait for your own Confirm")
         return card, rp
 
     # ---- SPEC_FOREMAN_TOPICS: a topic is read from the links of its sessions, never stored ----------------------------------------------------------------------
@@ -1676,7 +1703,7 @@ class Actions:
                             "covers": [x for x in c if isinstance(x, int) and not isinstance(x, bool)][:2] if isinstance(c, list) else None})
             else:
                 p = e.get("propose")
-                out.append({"from": "manager", "n": n, "source": "manager", "at": e.get("at"), "say": scrub(str(e.get("say") or "")), "calls": e.get("calls"), "usd": e.get("usd"),
+                out.append({"from": "manager", "n": n, "source": "manager", **({"evidence": True} if e.get("evidence") is True else {}), "at": e.get("at"), "say": scrub(str(e.get("say") or "")), "calls": e.get("calls"), "usd": e.get("usd"),
                             "error": e.get("error"), "propose": ({k: scrub(str(p.get(k) or "")) if k != "repo" else p.get(k) for k in ("route", "repo", "text", "why")} if isinstance(p, dict) else None),
                             "used": uses.get(str(n)) if isinstance(p, dict) else None})
         sessions = self.topic_sessions(job_id)                                  # SPEC_FOREMAN_TOPICS: the topic this session belongs to, and the server's own answer to "can a turn be sent"

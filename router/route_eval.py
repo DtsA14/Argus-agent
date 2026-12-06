@@ -66,7 +66,7 @@ def run(root, model, *, cfg, deps, rounds=3, cap_usd=0.30, max_output=3000, limi
     todo = [(c, n) for n in range(1, rounds + 1) for c in load_cases() if (c["id"], model, n) not in done]
     if limit is not None:
         todo = todo[:int(limit)]
-    users = {c["id"]: mr.user_prompt(c["message"], c.get("context")) for c, _ in todo}
+    users = {c["id"]: mr.user_prompt(c["message"], mr.turn_context(c.get("steps"), c.get("parts"), c.get("context"))) for c, _ in todo}          # the context is built by the function the turn uses
     worst = {cid: tr.worst_usd(cfg, ref, len(system) + len(u), max_output) for cid, u in users.items()}
     summary = {"model": model, "planned": len(todo), "calls": 0, "recorded": 0, "unusable": 0, "billed_usd": 0.0, "stopped": None}
     if not todo:

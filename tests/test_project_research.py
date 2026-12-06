@@ -82,7 +82,7 @@ def test_the_config_block_the_role_and_the_tools_entry():
     c = load_config()
     s = c["project_research"]
     assert s["role"] == "project_reader" and s["max_usd"] == 0.30 and s["turn"]["cap_usd"] <= s["max_usd"]
-    assert set(s["repos"]) == {"bulking-app", "ledger-cli", "argus-agent"} and s["repos"]["argus-agent"]["ref"] == "main"
+    assert set(s["repos"]) == {"bulking-app", "ledger-cli", "argus-agent", "pos-kafe"} and s["repos"]["argus-agent"]["ref"] == "main" and s["repos"]["pos-kafe"]["ref"] == "main"
     role = c["roles"]["project_reader"]
     assert role["model"] == c["roles"]["issue_writer"]["model"] and "fallback_models" not in role
     assert c["tools"]["project_reader"] == ["list_files", "search_files", "read_file"]
