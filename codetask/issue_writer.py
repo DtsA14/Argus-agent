@@ -499,6 +499,9 @@ SYSTEM = "\n".join([
     "touches changes the list and its code).",
     "- Keep to what the human asked: do not add features. When the wish is unclear, write the most likely issue and "
     "ask in `questions`.",
+    "- Never write that data, an API field, a function or a behaviour EXISTS unless you read it in the files of the repository. "
+    "When the change depends on something you could not find (a field the server must send, a function that is not there), say in the "
+    "issue that it must be added or is not yet confirmed, and ask the human ONE question about it in `questions` before you rely on it.",
     "- The reply is plain Indonesian for someone who has never read code, like a friend explaining over chat: at most "
     "five short sentences. Say what the person will get, in what they will see or do, never how it is built, then what "
     "you changed since the last turn. Use NO technical words: no stderr, exit code, flag, parser, Decimal, CLI, test, "

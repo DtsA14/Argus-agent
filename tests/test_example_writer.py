@@ -73,11 +73,12 @@ def make_repo(tmp_path):
 
 def cfg(repo, runner="pytest", tools=("list_files", "search_files", "read_file", "run_example"), **turn):
     c = load_config()
-    c["roles"]["issue_writer"]["model"] = "fake:scripted"
+    role = c["issue_writer"]["role"]                                      # the role the issue writer resolves (issue_writer_flash), never the literal name
+    c["roles"][role]["model"] = "fake:scripted"
     c["issue_writer"]["repos"] = {"demo": {"path": str(repo), "environment": ENV}}
     c["issue_writer"]["turn"].update(turn)
     c["sandbox"] = {"environments": {ENV: {"image": None, **({"runner": runner} if runner != "pytest" else {})}}}
-    c["tools"]["issue_writer"] = list(tools)
+    c["tools"][role] = list(tools)
     return c
 
 
@@ -91,7 +92,7 @@ class Env:
         def yes(t):
             self.confirms.append(t)
             return True
-        self.deps = rj.Deps(confirm=yes, get_key=lambda: "unused", isatty=lambda: True, models={"issue_writer": self.model},
+        self.deps = rj.Deps(confirm=yes, get_key=lambda: "unused", isatty=lambda: True, models={self.cfg["issue_writer"]["role"]: self.model},
                             clock=lambda: "2026-11-17T12:00:00Z", echo=self.said.append, example_runner=self.runs)
 
     def new(self, message="total tidak boleh negatif"):
