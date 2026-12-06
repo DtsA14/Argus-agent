@@ -153,7 +153,7 @@ def test_a_bad_question_is_refused_before_anything_is_made(tmp_path, question, w
 
 def test_an_unregistered_project_is_refused(tmp_path):
     env = Env(tmp_path, [READ, GOOD])
-    with pytest.raises(rj.Refused, match="not one of project_research.repos"):
+    with pytest.raises(rj.Refused, match="not one the reader may read"):
         ppr.new(repo="/etc", question=Q, cfg=env.cfg, deps=env.deps, jobs_dir=env.jobs)
     assert env.jobs_made() == []
 
@@ -657,3 +657,37 @@ def test_the_report_command_cleans_what_the_fence_keeps(tmp_path):
     assert "\u009b" in (env.jobs / name / "REPORT.md").read_text()
     code, out, err = _main(["pread", "report", name], env.deps, tmp_path, env.cfg)
     assert code == 0 and "\u009b" not in out and "red csi from a project file" in out
+
+
+# ---- SPEC_PROJECT_RESEARCH_ALL_REPOS: the reader may read every repository the PRD and issue forms offer -------------------------------------
+
+def test_the_reader_may_read_every_issue_writer_repository_with_ref_head_and_its_own_projects_keep_their_ref():
+    cfg = {"issue_writer": {"repos": {"pos-kafe": {"path": "/x/pos-kafe", "environment": "e"}, "bulking-app": {"path": "/x/bulk"}}},
+           "project_research": {"repos": {"bulking-app": {"path": "/y/bulk", "ref": "main"}, "argus-agent": {"path": "/y/argus", "ref": "main"}}}}
+    assert ppr.repos(cfg) == {"pos-kafe": {"path": "/x/pos-kafe"}, "bulking-app": {"path": "/y/bulk", "ref": "main"}, "argus-agent": {"path": "/y/argus", "ref": "main"}}
+    assert ppr.repo_of(cfg, "pos-kafe") == ("/x/pos-kafe", "HEAD")
+    assert ppr.repo_of(cfg, "bulking-app") == ("/y/bulk", "main")                                   # the reader's own entry wins over the issue writer's
+    assert ppr.repo_of(cfg, "argus-agent") == ("/y/argus", "main")
+    with pytest.raises(rj.Refused, match="not one the reader may read"):
+        ppr.repo_of(cfg, "nope")
+
+
+def test_a_malformed_issue_writer_entry_is_left_out_and_a_missing_section_leaves_the_readers_own():
+    cfg = {"issue_writer": {"repos": {"a": {"path": 5}, "b": "x", "c": {}, "ok": {"path": "/p"}}}, "project_research": {"repos": {}}}
+    assert ppr.repos(cfg) == {"ok": {"path": "/p"}}
+    assert ppr.repos({"issue_writer": {"repos": {5: {"path": "/p5"}, "k": {"path": "/pk"}}}, "project_research": {"repos": {}}}) == {"k": {"path": "/pk"}}      # a name that is not text is left out
+    assert ppr.repos({"project_research": {"repos": {"only": {"path": "/q"}}}}) == {"only": {"path": "/q"}}
+    assert ppr.repos({"issue_writer": {"repos": None}, "project_research": {"repos": {"only": {"path": "/q"}}}}) == {"only": {"path": "/q"}}
+    assert ppr.repos({"issue_writer": {"repos": ["not", "a", "map"]}, "project_research": {"repos": {"only": {"path": "/q"}}}}) == {"only": {"path": "/q"}}
+
+
+def test_a_ref_of_an_issue_writer_repository_is_never_taken_from_it():
+    cfg = {"issue_writer": {"repos": {"r": {"path": "/p", "ref": "--upload-pack=x"}}}, "project_research": {"repos": {}}}
+    assert ppr.repo_of(cfg, "r") == ("/p", "HEAD")
+
+
+def test_a_name_in_both_lists_keeps_the_readers_own_entry_and_a_repository_only_in_the_prd_form_is_read_at_head_not_main():
+    cfg = {"issue_writer": {"repos": {"same": {"path": "/a", "ref": "dev"}}}, "project_research": {"repos": {"same": {"path": "/a", "ref": "main"}}}}
+    assert ppr.repo_of(cfg, "same") == ("/a", "main")
+    cfg["project_research"]["repos"] = {}
+    assert ppr.repo_of(cfg, "same") == ("/a", "HEAD")

@@ -22,6 +22,7 @@ def config(repo, **over):
     c = copy.deepcopy(load_config(ROOT / "config.yaml"))
     c["chat"] = {"daily_cap_usd": over.pop("daily", 2.0)}
     c["project_research"]["repos"] = {"demo": {"path": str(repo)}}
+    c["issue_writer"]["repos"] = {"pos-kafe": {"path": str(repo), "environment": "ledger_py312"}}          # the repositories of the PRD form: the reader may read them too
     c["project_research"].update(over)
     return c
 
@@ -127,7 +128,7 @@ def test_the_form_takes_the_project_and_the_question_and_nothing_else(svc, extra
 
 
 def test_an_unregistered_project_and_bad_questions_are_refused_at_prepare(svc):
-    assert prep(svc, repo="argus-viewer")[0] == 400
+    assert prep(svc, repo="not-registered")[0] == 400
     for q in ("terlalu pendek", "x" * 2001, "   ", "Apa isi sk-" + "a" * 30 + " di toko ini?", "pertanyaan dengan​karakter nol lebar tentang toko ini"):
         s, d = prep(svc, message=q)
         assert s == 400 and "token" not in (d or {}), q
@@ -265,7 +266,7 @@ def test_the_pread_route_answers_get_only_and_the_gates_still_apply(svc):
 
 
 def test_prd_ok_is_true_only_for_a_project_the_writers_may_read(svc):
-    make_job(svc.jobs, job_id="j20261115_222004_ab12", repo="bulking-app", report=False)
+    make_job(svc.jobs, job_id="j20261115_222004_ab12", repo="pos-kafe", report=False)
     make_job(svc.jobs, job_id="j20261115_222005_ab12", repo="argus-agent", report=False)
     assert svc.request("GET", "/api/pread/j20261115_222004_ab12")[1]["prd_ok"] is True
     assert svc.request("GET", "/api/pread/j20261115_222005_ab12")[1]["prd_ok"] is True      # SPEC_K2_STEP1 R6: argus-agent is a text-only repository, the button goes through build_prd's text-only branch
@@ -553,7 +554,7 @@ def test_the_list_shows_project_jobs_only_newest_first_without_report_text_and_n
     s, d = svc.request("GET", "/api/pread")
     assert s == 200 and [r["id"] for r in d["pread"]] == ["j20261115_222011_ab12", "j20261115_222010_ab12"]
     assert d["pread"][0]["state"] == "READING" and d["pread"][0]["repo"] == "demo" and d["pread"][1]["title"] == Q
-    assert d["repos"] == ["demo"]
+    assert d["repos"] == ["demo", "pos-kafe"]                                          # the reader's own and every repository the PRD form offers: the same names, sorted
     assert set(d["pread"][0]) == {"id", "state", "title", "repo", "busy"}
 
 
@@ -567,7 +568,8 @@ def test_the_list_scrubs_the_title_and_is_bounded_and_get_only(svc):
 
 
 def test_the_list_of_an_empty_or_unreadable_directory_is_empty_not_a_500(svc):
-    assert svc.request("GET", "/api/pread")[1] == {"pread": [], "repos": ["demo"]}
+    d = svc.request("GET", "/api/pread")[1]
+    assert d["pread"] == [] and d["repos"] == ["demo", "pos-kafe"]
 
 
 def test_the_list_title_is_scrubbed_before_it_is_cut_and_is_at_most_80(svc):
@@ -592,3 +594,28 @@ def test_the_list_never_asks_for_a_report_or_the_money(svc):
     svc.actions._read_pread = lambda n, with_report=True: (seen.append(with_report), real(n, with_report))[1]
     svc.request("GET", "/api/pread")
     assert seen == [False]
+
+
+def test_a_repository_of_the_prd_form_can_be_asked_about_and_the_card_names_it_at_head(tmp_path):
+    repo = tpr.make_repo(tmp_path)
+    c = config(repo)
+    (tmp_path / "svc").mkdir(exist_ok=True)
+    s = t.Service(tmp_path / "svc", cfg=c)
+    try:
+        st, d = s.prepare(action="project_research_new", repo="pos-kafe", message=Q)
+        assert st == 200 and d["card"]["repo"] == "pos-kafe" and d["card"]["ref"] == "HEAD" and len(d["card"]["commit"]) == 40
+    finally:
+        s.stop()
+
+
+def test_the_list_without_a_project_research_section_has_no_repositories_and_is_not_a_500(tmp_path):
+    repo = tpr.make_repo(tmp_path)
+    c = config(repo)
+    del c["project_research"]
+    (tmp_path / "svc").mkdir(exist_ok=True)
+    s = t.Service(tmp_path / "svc", cfg=c)
+    try:
+        st, d = s.request("GET", "/api/pread")
+        assert st == 200 and d["repos"] == [] and d["pread"] == []
+    finally:
+        s.stop()
