@@ -1,0 +1,27 @@
+Stage duration on the job page
+
+Today a stage row shows the name, the kind, the status, the money and its share of the job cost, but nothing says how long the stage took. The human wants the duration of every stage on the job page, read from the stage's `started_at` and `ended_at`, shown as e.g. "2m 14s".
+
+Rules:
+- The stages table gets one more column, last, after `share`. Its header text is `duration`; it sits in the hidden head after the `share` header, which stays.
+- A stage row keeps its cells in the same order and gets the duration as its last cell: `<td>c-a</td><td>draft</td><td>DRAFTED</td><td>$0.0100</td><td>13%</td>` plus a final `<td>2m 14s</td>`. That cell is plain text with no class of its own.
+- Examples, with `started_at` `2025-04-01T08:00:00Z`: `ended_at` `2025-04-01T08:02:14Z` shows `2m 14s`; `2025-04-01T08:00:05Z` shows `0m 5s`; `2025-04-01T08:00:59Z` shows `0m 59s`; `2025-04-01T08:01:01Z` shows `1m 1s`; `2025-04-01T17:00:00Z` shows `540m 0s`; `2025-04-01T08:00:00Z` shows `0m 0s`; `2025-04-01T08:00:00.900Z` shows `0m 0s` (whole seconds only, the rest dropped).
+- The text is always `<minutes>m <seconds>s`, no zero padding and no hours: `0m 5s`, `9m 4s`, `120m 0s`.
+- When a moment is missing the cell shows `-`: a stage with no `started_at` key, a stage with no `ended_at` key, `started_at` `null`, `ended_at` `null`.
+- When `ended_at` is before `started_at` the cell shows `-`: `started_at` `2025-04-01T08:02:00Z` with `ended_at` `2025-04-01T08:00:00Z` shows `-`.
+- A moment that is not a readable date, for example `started_at` `soon` or `ended_at` `""`, shows `-`; the page still loads, still shows the other stages, and shows no `could not load`.
+- A moment holding markup, e.g. `started_at` `<img src=x onerror=alert(1)>`, is shown as text: its cell shows `-` and the page holds no `img` element.
+- The sum row in the foot gains one trailing empty cell so it has as many cells as the stage rows: its cells become `['sum','','','$0.0800','','']`. Its `sum` text stays.
+- A job with no stages still shows only the text `no stages`.
+
+Nothing else changes: the stage name, kind, status, money and share cells and their texts, the order of the rows and of the columns before `duration`, the marking of the costliest stage with its `costliest` class and its stylesheet rule, the timeline classes of the body and the foot, the sum and the mismatch line, the decisions table, and the request to the api (one GET of the job, no new request, nothing stored in the browser). A human loosens the exact header list and the last-cell lookup named in the clashes before this lands.
+
+Tests (new file, e.g. `src/job-page-stage-duration.test.jsx`): the header texts end with `duration`; a stage with `started_at` `2025-04-01T08:00:00Z` and `ended_at` `2025-04-01T08:02:14Z` shows `2m 14s`; the rows show `0m 5s`, `0m 59s`, `1m 1s`, `540m 0s` and `0m 0s` for the ended moments above; a stage without `started_at`, a stage without `ended_at` and a stage with both `null` show `-`; the reversed pair shows `-`; `started_at` `soon` shows `-` with no `could not load`; the markup moment shows `-` and leaves no `img`; the sum row cells are `['sum','','','$0.0800','','']`; the fetches are exactly `['/api/jobs/j1']` and `localStorage.length` stays 0.
+
+
+A human loosens these existing tests first (the issue writer's clash check, added by the harness):
+- src/job-page-share.test.jsx line 132: heading list must be exactly ['stage','kind','status','cost','share']; the new column appends 'duration'. Same at lines 157 and 224.
+- src/job-page-share.test.jsx line 108: shares() reads the last cell of every stage row as the share; its fixtures have no ended_at, so the last cell becomes the duration '-' instead of '33%'.
+- src/job-page-stages-timeline.test.jsx line 216: cellsOfRow(rows[0]) must be exactly ['c-a','draft','DRAFTED','$0.0100','13%']; the duration cell makes six cells.
+- src/job-page-stages-timeline.test.jsx line 243: The sum row cells must be exactly ['sum','','','$0.0800','']; the trailing empty cell for the new column adds one.
+Environment: pwa_node22

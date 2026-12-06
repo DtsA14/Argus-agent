@@ -1,0 +1,20 @@
+Show each stage's duration on the job page, from started_at to ended_at
+
+Today the job page shows, for each stage, its name, kind, status, cost and share, but not how long the stage took. The stage data the page reads has no started_at or ended_at, so this change also needs those two fields to be read for each stage. The human wants a duration such as "2m 14s" shown for each stage row.
+
+Rules:
+- Each stage in the job's stage list also reads started_at and ended_at as texts; a stage missing either one is an error, like the other stage fields.
+- The stage table gets one more column after "share", with the header text "duration" in a th of scope col.
+- A stage's duration is ended_at minus started_at in whole seconds, shown as minutes then seconds: 134 seconds shows "2m 14s"; 60 seconds shows "1m 0s"; 9 seconds shows "9s"; 0 seconds shows "0s".
+- A stage with no ended_at (still running) shows "-" in the duration cell.
+- The sum row gets an empty cell under the duration column.
+
+Nothing else changes: the stage name, kind, status, cost and share cells keep their texts, the costliest mark, the "no stages" text, and the sum row keep working as they do today.
+
+Tests: a job with a stage started_at "2025-01-01T10:00:00Z" and ended_at "2025-01-01T10:02:14Z" shows "2m 14s" in its row; a stage 60 seconds long shows "1m 0s"; a stage 9 seconds long shows "9s"; a stage with ended_at null shows "-"; the header row has a "duration" cell after "share".
+
+
+A human loosens these existing tests first (the issue writer's clash check, added by the harness):
+- src/job-page-share.test.jsx line 132: Expects the stage headings to be exactly stage, kind, status, cost, share; a new duration column breaks it.
+- src/job-page-stages-timeline.test.jsx line 184: Lists the stage column headings ending in share; the new duration column changes that list.
+Environment: pwa_node22
