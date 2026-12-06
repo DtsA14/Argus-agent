@@ -56,6 +56,7 @@ PRD_SENTENCE = {
     rj.ABANDONED: "This PRD was abandoned.",
     rj.BLOCKED: "This PRD is blocked.",
 }
+PRD_ACCEPTED_SENTENCE = "The plan is accepted: a queue was made from it. Follow the queue below."
 TEXT_ONLY_SENTENCE = "The PRD about Argus is written as text. Read it; there is no plan to accept and no queue. Claude builds it through you."
 QUEUE_SENTENCE = {
     "PENDING": "The plan is accepted and the queue exists. The money is not released yet: open the plan card.",
@@ -273,7 +274,10 @@ class TopicSteps:
                 step["writer"] = self._words(d.get("conversation"))
             except Exception:
                 pass
-        return [step, *self._queues_of(prd_id, listed)]
+        queues = self._queues_of(prd_id, listed)
+        if queues and state == ri.AWAITING_HUMAN and not text_only:      # a queue was made from the plan: the plan waits for no decision (the queue step carries its own button)
+            step["act"], step["text"] = None, PRD_ACCEPTED_SENTENCE
+        return [step, *queues]
 
     def _queues_of(self, prd_id, listed):
         """The queues made from this PRD job (the exact link of the plan card: `cards._prd_job_of`, the same jobs directory), newest first, at most QUEUES_PER_PRD; the newest one's started issues follow its step."""

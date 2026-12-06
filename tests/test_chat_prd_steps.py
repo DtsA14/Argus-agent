@@ -444,3 +444,22 @@ def test_a_draft_of_an_unbound_job_has_no_next_button(svc):
     j["inputs"]["commit"] = "d" * 40                                             # not the queue's commit: shown unbound
     jp.write_text(json.dumps(j))
     assert not any("next" in x for x in steps(svc))
+
+
+def test_a_plan_with_a_queue_made_from_it_waits_for_no_decision_but_its_queue_keeps_its_own_act(svc):
+    prd_job(svc)
+    link(svc)
+    [n] = steps(svc)
+    assert n["act"] == "plan"                                                   # no queue yet: the plan waits
+    queue(svc)
+    k = by_kind(svc)
+    [p] = k["prd"]
+    assert p["act"] is None and p["text"] == cs.PRD_ACCEPTED_SENTENCE and p["state"] == "AWAITING_HUMAN"
+    assert [q["act"] for q in k["queue"]] == ["queue"]                          # the queue step carries its own button (a PENDING one sends to the plan card: test above)
+
+
+def test_a_failed_writer_with_a_queue_keeps_its_plan_act(svc):
+    prd_job(svc, state="WRITE_FAILED")
+    link(svc)
+    queue(svc)
+    assert by_kind(svc)["prd"][0]["act"] == "plan"
