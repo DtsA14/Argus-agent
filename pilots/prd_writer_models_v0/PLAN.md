@@ -1,0 +1,13 @@
+# Pilot: the PRD writer, Haiku 5.5 against DeepSeek V4.1 Flash 1017 (effort low) (2026-12-06)
+
+Atha (2026-12-06): "Sekalian ukur untuk penulis prd bro". Same method as pilots/issue_writer_models_v2. Nothing here changes main; `prd_writer.role` stays `issue_writer` (Haiku) unless Atha decides after the result.
+
+**Replay.** Atha's POS prompt of 2026-12-04 (`message.txt`, 2163 characters, verbatim from job j20261204_060919_0a4b), one turn (w1), on the frozen scaffold `fe2f955` of pos-kafe (worktree `~/exp-pos-fe2f`, registered only in a temporary config as `pos-fe2f`, environment ledger_py312). Argus from `~/argus-exp` (branch issue-writer-flash, after the merge: main), `--config` temporary (scratchpad, not committed), `--jobs-dir` temporary. Arms: HAIKU (config as it is: `prd_writer.role: issue_writer`, effort low, max_input_tokens 40000) and DEEPSEEK (`prd_writer.role: issue_writer_flash`, max_input_tokens 150000; the PRD prompt is NOT given the issue writer's new bullet). 3 jobs per arm, 6 turns. Turn cap $0.30 and job cap $1.50 as always. Estimate: $0.03 to $0.10 per turn, about $0.4 in all (a guess).
+
+**Scores (Claude, set BEFORE the results; from PRD.md, issues.json, the issue files and the ledger):**
+- **A, the three gaps of the 2026-12-04 pilot** (the cost of the first real POS): the PRD has an issue that makes the app serve its pages and an entry point (`python -m pos_kafe`, GET / and /login answering HTML); category CRUD complete (create, rename, delete); no endpoint under `/api/` declared as an own-app path (the viewer proxy trap). Count 0 to 3 per job.
+- **B, coverage of the prompt:** of the 9 feature groups in the message (login two roles, cashier split screen, discount, PPN 11 percent, three payment methods, receipt, product CRUD, category CRUD, dashboard with 7-day chart, history, SQLite) how many have an issue with a stated rule. Count and list.
+- **C, form:** WRITTEN without a harness failure (`output_truncated`, WRITE_FAILED, `max_steps`), rejected submits, `prd check` BLOCK or WARN, items count (at most 15), claims in the PRD about the repository that are false (the scaffold has only the package, the DB layer and money formatting: tasks 1 and 2 of the old run).
+- **D, cost:** seconds, calls, USD per turn from the ledger.
+
+**Decision rule (set before the results):** the DEEPSEEK arm is a candidate to replace Haiku for the PRD writer only if, in 3 of 3 jobs: no harness failure; A at least as high as the Haiku mean; B at least the Haiku mean; and no false claim about the repository. Cost and time are reported, and Atha decides them (as he did for the issue writer). With n = 3 and one prompt this shows a difference only if it is large; the report says so.

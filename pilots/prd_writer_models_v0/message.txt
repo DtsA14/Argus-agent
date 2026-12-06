@@ -1,0 +1,29 @@
+Buatkan aplikasi web Point of Sale (POS) full-stack modern untuk bisnis ritel/kafe. Gunakan bahasa Indonesia untuk seluruh antarmuka (UI) dan format mata uang Rupiah (Rp).
+
+Fitur Utama yang Harus Dibuat:
+1. Autentikasi Pengguna:
+   - Halaman login sederhana dengan dua peran: Admin dan Kasir.
+   - Admin bisa mengakses semua halaman; Kasir hanya bisa mengakses layar Kasir dan Riwayat Transaksi hari ini.
+
+2. Layar Kasir (Halaman Utama):
+   - Tampilan terbagi dua (split-screen): Kiri untuk katalog produk (dengan fitur pencarian dan filter kategori), Kanan untuk keranjang belanja aktif.
+   - Kasir bisa menambah/mengurangi jumlah item, menghapus item, dan menambahkan diskon (nominal atau persen).
+   - Perhitungan otomatis untuk Subtotal, Pajak (PPN 11% - bisa diaktifkan/dinonaktifkan), dan Total Akhir.
+   - Pilihan metode pembayaran: Tunai (dengan input uang diterima & kalkulasi kembalian otomatis), QRIS, dan Transfer Bank.
+   - Modal struk digital setelah pembayaran berhasil dengan tombol cetak (print-friendly) dan opsi transaksi baru.
+
+3. Manajemen Produk & Stok (Khusus Admin):
+   - Fitur CRUD (Tambah, Lihat, Ubah, Hapus) untuk produk dan kategori.
+   - Data produk mencakup: Nama produk, SKU/Kode, Harga jual, Harga modal, Kategori, Jumlah stok, dan URL gambar (opsional).
+   - Stok produk otomatis berkurang setiap kali transaksi berhasil dilakukan.
+   - Indikator peringatan jika stok menipis (kurang dari 5).
+
+4. Riwayat Transaksi & Laporan Dashboard (Khusus Admin):
+   - Ringkasan metrik hari ini: Total Pendapatan, Total Transaksi, dan Produk Terlaris.
+   - Grafik penjualan sederhana (7 hari terakhir).
+   - Tabel riwayat transaksi lengkap dengan filter tanggal dan tombol untuk melihat ulang detail struk.
+
+Spesifikasi Teknis & Desain:
+- Desain bersih, minimalis, dan responsif (nyaman digunakan di layar tablet maupun desktop) dengan aksen warna biru gelap dan hijau emerald untuk tombol aksi utama.
+- Sediakan data dummy awal (sekitar 8-10 produk kafe/minimarket beserta kategorinya) agar aplikasi bisa langsung diuji coba setelah selesai dibuat.
+- Gunakan database persisten agar semua data produk dan transaksi tersimpan secara permanen.
