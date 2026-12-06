@@ -1,0 +1,18 @@
+Show each stage's duration on the job page stages table
+
+On the job page, the stages table shows stage, kind, status, cost and share, but not how long each stage took. The person wants a duration column so a stage such as one running 2 minutes 14 seconds reads "2m 14s".
+
+Rules:
+- Each stage object in stages_detail must carry started_at and ended_at as text timestamps. The server must send them; the client does not read them yet, so readStage must accept them (both may be null when the stage has not ended).
+- A new column with header text "duration" is added after the "share" column, in both the screen-reader header row and the body rows.
+- Duration = ended_at minus started_at, shown as: under 60 s -> "45s"; exactly 60 s -> "1m 0s"; 134 s -> "2m 14s"; 3600 s -> "1h 0m 0s".
+- If started_at or ended_at is null or not a valid time, the cell shows "-".
+- A negative difference shows "-" too.
+- Fractions of a second are dropped (1.9 s -> "1s").
+- The duration cell is plain text, no link, with the table cell tag td.
+
+Nothing else changes: the stage, kind, status, cost and share cells, the footer sum row and the costliest-stage highlight stay as they are. The existing tests keep passing unchanged.
+
+Tests: a stage started "2024-05-01T10:00:00Z" and ended "2024-05-01T10:02:14Z" shows "2m 14s"; the same start and end with ended at "10:01:00Z" shows "1m 0s"; a null ended_at shows "-"; a stage with 3600 s shows "1h 0m 0s"; the header row has a "duration" column after "share".
+
+Environment: pwa_node22

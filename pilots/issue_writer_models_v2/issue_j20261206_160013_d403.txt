@@ -1,0 +1,25 @@
+Show each stage's duration on the job page
+
+Today every stage of the job page shows its name, kind, status, cost and share, and nothing says how long the stage ran. The job page must show, for every stage, how long it took from its `started_at` to its `ended_at`, in a new last column of the stages table headed `duration`, written like `2m 14s`.
+
+- The duration comes from two fields of a stage in the job answer, `started_at` and `ended_at`, each an instant written like `created_at`, for example `2025-04-01T08:02:14Z`. Neither field exists in the code today: the job answer must carry them. Both are optional for showing the page: a stage that lacks them, has `null`, or has a text that is not an instant shows `-` and the page still loads. Example: a stage with `started_at: '2025-04-01T08:00:00Z'` and `ended_at: '2025-04-01T08:02:14Z'` shows `2m 14s`; the same stage without `ended_at` shows `-`.
+- The stages table gains one column, `duration`, after `share`: the hidden head reads stage, kind, status, cost, share, duration, and every stage row gains a sixth cell after its share. That cell is plain text and carries no class. Example: the row `c-a / draft / DRAFTED / $0.0100 / 13%` gains a sixth cell whose text is the duration of `c-a`.
+- Under an hour the duration is whole seconds, and minutes and seconds once a minute is reached: 0 s shows `0s`, 14 s shows `14s`, 59 s shows `59s`, 60 s shows `1m 0s`, 134 s shows `2m 14s`, 3599 s shows `59m 59s`.
+- From an hour on, hours, minutes and seconds are all shown: 3600 s shows `1h 0m 0s`, 3723 s shows `1h 2m 3s`, 90000 s shows `25h 0m 0s`.
+- Partial seconds are dropped, never rounded up: `08:00:00.900Z` to `08:00:02.400Z` (1.5 s) shows `1s`, and 59.9 s shows `59s`.
+- An end earlier than the start, or a start or end text that is not an instant, shows `-`: start `2025-04-01T08:02:14Z` with end `2025-04-01T08:00:00Z` shows `-`, and an end of `nope` shows `-`.
+- The sum row gains an empty sixth cell so the columns line up; its cells stay `sum`, empty, empty, the summed money, empty, empty.
+- The duration is built from the numbers of the two instants only, never from a text shown on the page, and it reads no request and stores nothing in the browser.
+
+Nothing else changes: the order and the texts of the stage name, kind, status, cost and share cells, the hidden head of those five columns, the costliest row and its class, the sum row and its `sum` class, the `no stages` text, the line `stage costs do not match the job cost`, the decisions table and every other line of the job page stay exactly as they are. The old tests that count exactly five heads or exactly five cells of the stages table, and the ones that read the share from the last cell of a row, no longer hold and must be loosened before this issue is built.
+
+Tests: a new test of the job page whose stages carry `started_at` and `ended_at` checks the sixth head `duration`, and the sixth cell `2m 14s` for a stage running from `2025-04-01T08:00:00Z` to `2025-04-01T08:02:14Z`, `14s`, `0s`, `59s`, `1m 0s`, `59m 59s`, `1h 0m 0s`, `1h 2m 3s`, `25h 0m 0s` and `1s` for the same table; another test checks `-` for a stage without `ended_at`, for an end before the start and for an end of `nope`, with the page still showing the other stages and no `could not load`; another test checks that the sum row still reads `sum` in its first cell and the summed money in its fourth; a test checks that a stage name holding markup stays text and that the sixth cells carry no class.
+
+
+A human loosens these existing tests first (the issue writer's clash check, added by the harness):
+- src/job-page-share.test.jsx line 132: Expects exactly the five heads stage, kind, status, cost, share; the stages head gains a sixth head, duration.
+- src/job-page-share.test.jsx line 108: shares() reads the last cell of a row as the share; the last cell becomes the duration.
+- src/job-page-stages-timeline.test.jsx line 179: Expects exactly five th texts; the stages head gains duration as a sixth.
+- src/job-page-stages-timeline.test.jsx line 216: Expects exactly five cells per stage row; each row gains a sixth duration cell.
+- src/job-page-stages-timeline.test.jsx line 243: Expects the sum row to hold exactly five cells; it gains an empty sixth cell.
+Environment: pwa_node22

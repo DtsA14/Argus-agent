@@ -1,0 +1,30 @@
+Show how long each stage took on the job page
+
+A stage row on the job page shows the stage's name, kind, status, cost and its share of the job cost, so there is no way to see how long the stage took. Each stage should also show its own duration, for example "2m 14s", worked out from the time it started and the time it ended.
+
+The job answer the page reads today carries no start time and no end time for a stage, so the api must add `started_at` and `ended_at` to every entry of `stages_detail`, as timestamps such as `2025-04-01T08:00:00Z`, or `null` when a stage has not started (or not ended) yet. The page must read those two fields and show the duration as plain text.
+
+- The stages table gets a sixth column. Its head reads, in this order: `stage`, `kind`, `status`, `cost`, `took`, `share`, and the head keeps its quiet `sr-only` look. On a job whose stages are `c-a` and `c-b`, the header cell texts are exactly `['stage', 'kind', 'status', 'cost', 'took', 'share']`.
+- Every stage row gets a `took` cell between `cost` and `share`, holding the duration as plain text. A stage that starts at `2025-04-01T08:00:00Z` and ends at `2025-04-01T08:02:14Z` shows `2m 14s`.
+- The duration is counted in whole seconds, the fractional part dropped: a stage from `2025-04-01T08:00:00.900Z` to `2025-04-01T08:00:02.100Z` shows `1s`.
+- Under a minute only seconds are shown, with no padding: from `08:00:00Z` to `08:00:05Z` shows `5s`, from `08:00:00Z` to `08:00:45Z` shows `45s`, and a start equal to its end shows `0s`.
+- From one minute up, minutes and seconds are shown, seconds never padded: `08:00:00Z` to `08:01:00Z` shows `1m 0s`, and `08:00:00Z` to `08:01:05Z` shows `1m 5s`.
+- From one hour up, hours, minutes and seconds are shown: `08:00:00Z` to `09:02:05Z` shows `1h 2m 5s`, and `08:00:00Z` to `09:00:00Z` shows `1h 0m 0s`.
+- A missing duration shows a dash: a stage whose `started_at` is `null`, whose `ended_at` is `null`, or whose `ended_at` is before its `started_at`, shows `-` in `took`. A job with three stages, of which one has `started_at: null`, shows `-` for that one row only.
+- The `sum` row in the foot of the table gets one more empty cell for `took`, so a job whose stages add up to `$0.0800` reads `['sum', '', '', '$0.0800', '', '']`: the summed money stays in the `cost` cell and does not move.
+- Every duration is plain text: a stage named `<img src=x onerror=alert(1)>` still shows as text, and the `took` cell adds no element.
+
+Nothing else changes: the five existing column texts and their order, the order of the stage rows (the order the api answers in), the money and the share shown in each row, the `costliest` mark on the row of the most expensive stage, the `sum` line and the text `stage costs do not match the job cost`, the `no stages` and `no decisions` texts, the decisions table, and the timeline look of the stages on the phone all stay as they are. A few old checks lock the column count, so a human must loosen them first; after that they pass as they are.
+
+Tests:
+- A job whose three stages run `08:00:00Z`→`08:02:14Z`, `08:02:14Z`→`08:02:19Z` and `08:02:19Z`→`09:04:24Z`: the header cell texts are `['stage', 'kind', 'status', 'cost', 'took', 'share']`, and the `took` cell of each row reads `2m 14s`, `5s`, `1h 2m 5s` in that order.
+- The edges: `08:00:00Z`→`08:00:00Z` shows `0s`, `08:00:00Z`→`08:01:00Z` shows `1m 0s`, `08:00:00Z`→`09:00:00Z` shows `1h 0m 0s`, and `08:00:00.900Z`→`08:00:02.100Z` shows `1s`.
+- A stage with `started_at: null`, one with `ended_at: null` and one ending before it starts each show `-`, while the other stages of the same job keep their durations.
+- A job with stages adding up to `$0.0800`: the `sum` row reads `['sum', '', '', '$0.0800', '', '']`, and the costliest stage still carries the `costliest` mark on its row only.
+- A stage named `<img src=x onerror=alert(1)>`: that text is its name, its `took` cell reads its duration, and the page holds no `img` element.
+
+
+A human loosens these existing tests first (the issue writer's clash check, added by the harness):
+- src/job-page-share.test.jsx line 132: Compares the header cells to exactly ['stage', 'kind', 'status', 'cost', 'share']; a sixth 'took' column breaks it (same at lines 157 and 224).
+- src/job-page-stages-timeline.test.jsx line 243: Compares the sum row's cells to exactly ['sum', '', '', '$0.0800', '']; the extra empty 'took' cell makes six.
+Environment: pwa_node22

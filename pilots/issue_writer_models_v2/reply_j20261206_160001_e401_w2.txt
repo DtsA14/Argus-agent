@@ -1,0 +1,4 @@
+Saya lihat data stage yang diterima halaman job sekarang hanya berisi nama, jenis, status, dan biaya, belum ada waktu mulai dan selesai. Jadi durasi hanya bisa ditampilkan kalau server juga mengirim waktu mulai dan selesai tiap stage. Kalau belum, durasi akan tampil "-" sampai datanya ada. Mau saya tulis issue dengan asumsi server sudah/akan mengirim data itu?
+
+QUESTIONS: ["Apakah server sudah mengirim waktu mulai dan selesai (started_at dan ended_at) untuk tiap stage? Kalau belum, saya asumsikan perlu ditambahkan dulu di server."]
+CLASHES: []

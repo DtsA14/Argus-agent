@@ -1,0 +1,4 @@
+Saya siapkan perubahannya: di tabel stage halaman job akan muncul kolom durasi, misalnya "2m 14s". Catatan penting: data stage yang diterima aplikasi saat ini belum memuat waktu mulai dan selesai, jadi server harus mengirimkannya dulu. Apakah server sudah mengirim started_at dan ended_at untuk tiap stage, atau perlu ditambahkan? Kalau belum ada jawaban, saya anggap perlu ditambahkan di server.
+
+QUESTIONS: ["Apakah server sudah mengirim started_at dan ended_at di setiap item stages_detail, atau perlu ditambahkan dulu?"]
+CLASHES: []

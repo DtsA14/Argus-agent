@@ -1,0 +1,35 @@
+Stage duration on the job page
+
+The stages table of the job page shows, for every stage, the name, the kind, the status, the cost and the share of the job cost. It does not say how long a stage took. The human wants each stage row to show the duration from its start to its end, written like `2m 14s`.
+
+Rules:
+- The stages table gains one column, `duration`, placed between `cost` and `share`. The column headers of the stages table, in order, become `stage`, `kind`, `status`, `cost`, `duration`, `share`. Example: the stage row `c-a / draft / DRAFTED / $0.0100` with `started_at` `2025-04-01T08:00:00Z` and `ended_at` `2025-04-01T08:02:14Z` has the cells `['c-a', 'draft', 'DRAFTED', '$0.0100', '2m 14s', '13%']`.
+- A stage carries two more times, `started_at` and `ended_at`, ISO date-time texts like the `created_at` the api already sends (they are not in the page today; the api must send them, or the duration shows `-`). The duration is `ended_at` minus `started_at`.
+- The duration is written in whole seconds, the fraction of a second dropped:
+  - under one minute: `<s>s`. Examples: 14 seconds → `14s`; 0 seconds (equal times) → `0s`; 2.9 seconds → `2s`; 59 seconds → `59s`.
+  - one minute or more, under one hour: `<m>m <s>s`. Examples: 134 seconds → `2m 14s`; 60 seconds → `1m 0s`; 3599 seconds → `59m 59s`.
+  - one hour or more: `<h>h <m>m <s>s`. Examples: 3600 seconds → `1h 0m 0s`; 3723 seconds → `1h 2m 3s`; 90061 seconds → `25h 1m 1s`.
+- No duration, written as a single `-` in the duration cell, in each of these cases: `ended_at` is `null` or missing (a stage that has not finished); `started_at` is `null` or missing; either time is a text that does not read as a date-time; `ended_at` is earlier than `started_at`. Examples: `started_at` `2025-04-01T08:00:00Z` with `ended_at` `null` → `-`; both missing → `-`; `ended_at` `2025-04-01T07:59:00Z` before `started_at` `2025-04-01T08:00:00Z` → `-`.
+- These two times never make the page fail: a stage without them, or with a time that does not read as a date-time, is still shown with all its other cells, and the page does not show `could not load` because of them. Example: a stage holding `started_at` `yesterday` and `ended_at` `soon` shows `-` in its duration cell and keeps its cost and share.
+- The duration cell holds plain text only and carries no class; a duration never holds markup, even when a stage name does. Example: a stage named `<img src=x onerror=alert(1)>` shows that name as text and its duration cell adds no `img` element.
+- The `sum` row in the foot of the stages table gains an empty duration cell, so that the row keeps six cells in the order of the header. Example: with stages costing $0.0100, $0.0500 and $0.0200 the foot row has the cells `['sum', '', '', '$0.0800', '', '']`.
+- The duration is computed on the page from the two times; it costs no request and stores nothing in the browser. Example: opening a job still fetches only `/api/jobs/j1`, and `localStorage` and `sessionStorage` stay empty.
+
+Nothing else changes: the columns `stage`, `kind`, `status`, `cost` and `share` keep their texts, the share stays the last cell of a row, the costliest stage keeps the class `costliest` on its row, the `sum` row keeps its own class, the table keeps the classes `stages block`, the head stays `sr-only` with one header cell per column, the timeline drawing of the body and the foot stays as it is, and the mismatch line, the `no stages` text, the refresh button and the auto refresh stay as they are. Five old tests compare the exact headers and the exact cells of the stages table and clash with this change.
+
+Tests:
+- `src/job-page-stages-duration.test.jsx`: a job whose stages last 14 seconds, 134 seconds, 0 seconds, 3600 seconds and 3723 seconds shows `['14s', '2m 14s', '0s', '1h 0m 0s', '1h 2m 3s']` in the duration cells, in the api order.
+- The same file: stages with `ended_at` `null`, with both times missing, with `ended_at` before `started_at`, and with the texts `yesterday` / `soon` each show `-`, keep their cost cells, and never make the page show `could not load`.
+- The same file: the header cells are `['stage', 'kind', 'status', 'cost', 'duration', 'share']`, the row `['c-a', 'draft', 'DRAFTED', '$0.0100', '2m 14s', '13%']`, and the foot row `['sum', '', '', '$0.0800', '', '']`.
+- The same file: only `/api/jobs/j1` is fetched and both storages stay empty; the duration cell of a stage named `<img src=x onerror=alert(1)>` adds no `img` element.
+- The same file: Refresh with a new answer whose stage ends 3 seconds after it starts shows `3s` instead of the earlier duration.
+
+
+A human loosens these existing tests first (the issue writer's clash check, added by the harness):
+- src/job-page-stages-timeline.test.jsx line 184: Compares the five header cells exactly; a sixth 'duration' header makes it fail.
+- src/job-page-stages-timeline.test.jsx line 215: cellsOfRow expects exactly five cells per stage row; the added duration cell makes it fail.
+- src/job-page-stages-timeline.test.jsx line 243: The sum row's cells are expected to be exactly ['sum','','','$0.0800','']; the empty duration cell makes it fail.
+- src/job-page-share.test.jsx line 132: Expects headers exactly ['stage','kind','status','cost','share']; the 'duration' header makes it fail.
+- src/job-page-share.test.jsx line 157: Same exact five-header comparison; fails with the 'duration' header.
+- src/job-page-share.test.jsx line 224: Same exact five-header comparison; fails with the 'duration' header.
+Environment: pwa_node22
