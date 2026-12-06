@@ -74,6 +74,14 @@ ITEM_NOT_BOUND = "This job is not an issue of this queue at this commit: open th
 ITEM_FAILED = "This issue stopped. The queue card says what to do: if the draft was the problem it offers a redraft with your note; anything else is done from the terminal."
 QUEUES_PER_PRD, ITEM_STEPS_MAX, QUEUE_ID_LEN = 3, 8, 64
 CUT_OFF = "The start of the code job was cut off. Start it again from the terminal or abandon the issue."
+READING_SENTENCE = {
+    "NEW": "The reading is starting.",
+    "READING": "The project reader is reading a frozen, read-only copy of the repository (1 to 3 minutes).",
+    "REPORT_READY": "The reading is done. Its answer is ready to open.",
+    "FAILED": "The reading failed. Nothing was changed; ask again if you still want it.",
+    rj.BLOCKED: "The reading was blocked (the budget or the copy). Nothing was changed.",
+    rj.ABANDONED: "This reading was abandoned.",
+}
 STARTING = "The issue is starting."
 STARTING_CODE = "The code job is being started: its draft is being written."
 UNKNOWN = "This step is in a state this page does not know."
@@ -99,7 +107,7 @@ class TopicSteps:
         self.a = a
         self.prog = Progress(a)
 
-    CHAIN_ACTIONS = ("issue_new", "prd_new")
+    CHAIN_ACTIONS = ("issue_new", "prd_new", "project_research_new")
 
     def issue_jobs(self, sessions):
         return [j for act, j in self.chain_jobs(sessions) if act == "issue_new"]
@@ -167,12 +175,29 @@ class TopicSteps:
         self.items_left = ITEM_STEPS_MAX
         for action, job_id in self.chain_jobs(sessions):
             try:
-                step = self._one(job_id, listed) if action == "issue_new" else self._prd(job_id, listed)
+                step = self._one(job_id, listed) if action == "issue_new" else self._reading(job_id) if action == "project_research_new" else self._prd(job_id, listed)
             except (OSError, ValueError, KeyError, TypeError, AttributeError, ArithmeticError, rj.Refused, RecursionError):
                 step = None                                                # one hostile job file costs its own step, not the list
             if step:
                 out.extend(step)
         return out[:TOPIC_STEPS_MAX]
+
+    def _reading(self, job_id):
+        """SPEC_FOREMAN_READ_ROUTE: a project reading the foreman proposed, as a step of the topic, drawn under the conversation where the person reads. A fixed sentence per state; the
+        repository name and the question (a label, the person's own words or the foreman's) as text; never the answer: that is opened in the Project question view."""
+        a = self.a
+        got = a._read_data(job_id, ledgers=False)
+        if got is None:
+            return [{"job": job_id, "kind": "project_research", "state": "STARTING", "usd": None, "text": READING_SENTENCE["NEW"], "act": None}]
+        d, usd = got
+        if d.get("kind") != "project_research":
+            return None
+        state = d.get("state")
+        state = state if isinstance(state, str) and STATE_SHAPE.fullmatch(state) else "UNKNOWN"
+        inp = d.get("inputs") if isinstance(d.get("inputs"), dict) else {}
+        q = inp.get("question") if isinstance(inp.get("question"), str) else ""
+        return [{"job": job_id, "kind": "project_research", "state": state, "usd": _usd(usd), "text": READING_SENTENCE.get(state, UNKNOWN), "act": None,
+                 "open": "project" if state == "REPORT_READY" else None, "repo": a._text_field(inp.get("repo_name"), 80), "title": a._text_field(" ".join(q.split()), 120)}]
 
     def _one(self, issue_id, listed):
         a = self.a

@@ -2399,8 +2399,17 @@
     items.forEach(function (s0, i) { if (s0.kind === "prd" || gi < 0) { gi++; } gOf[i] = gi; if (s0.kind === "queue" && s0.state === "DONE") { doneG[gi] = true; } });
     items.forEach(function (st, idx) {
       var row = el("div", "step");
-      row.appendChild(el("p", "step-title", st.kind === "code" ? "Code job" : st.kind === "prd" ? "PRD writer" : st.kind === "queue" ? "Queue" : st.kind === "item" ? "Queue issue " + (typeof st.n === "number" ? st.n : "") : "Issue writer"));        // F49: who it is; the model's words below carry no label of their own
+      row.appendChild(el("p", "step-title", st.kind === "code" ? "Code job" : st.kind === "prd" ? "PRD writer" : st.kind === "queue" ? "Queue" : st.kind === "item" ? "Queue issue " + (typeof st.n === "number" ? st.n : "") : st.kind === "project_research" ? "Project question" + (st.repo ? " · " + st.repo : "") : "Issue writer"));        // F49: who it is; the model's words below carry no label of their own
       row.appendChild(el("p", "note", st.text));
+      if (st.kind === "project_research" && st.title) { row.appendChild(el("p", "note", st.title)); }
+      if (st.open === "project") {                       // a finished reading: its answer is opened in the Project question view (the chat holds no copy of it)
+        var ob = el("button", "go", "Open the answer");
+        ob.type = "button";
+        ob.addEventListener("click", function () { setMode("project"); showPread(st.job); });
+        var orow = el("div", "actions");
+        orow.appendChild(ob);
+        row.appendChild(orow);
+      }
       if (st.progress) { var pl = el("p", "progress", String(st.progress.line)); progressNodes[st.job] = pl; row.appendChild(pl); }          // F50: what the run is doing now
       if (st.writer) {
         if (st.writer.say) { formatText(row, st.writer.say, "say"); }
@@ -2462,6 +2471,7 @@
     items.forEach(function (st) {
       var was = stepStates[st.job];
       if (was !== undefined && was !== st.state && st.act) { banner = "A step is waiting for you: " + st.text; }
+      else if (was !== undefined && was !== st.state && st.open === "project") { banner = "A reading finished: open its answer below."; }
       stepStates[st.job] = st.state;
       if (!first && st.act && STEP_BODY[st.act] && STEP_BODY[st.act](st)) { first = st; }
     });
