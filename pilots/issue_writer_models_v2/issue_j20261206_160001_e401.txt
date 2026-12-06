@@ -1,0 +1,17 @@
+Show each stage's duration on the job page
+
+The job page lists each stage in a row with its name, kind, status, cost and share, but no duration. The stage data the page reads (readStage in src/App.jsx) has no start or end time today, so the duration cannot be shown until the server sends them. The human wants each stage row to show how long the stage ran, for example "2m 14s".
+
+Rules:
+1. The server must send started_at and ended_at for each entry of stages_detail. This is not yet confirmed to exist; readStage must read both as text, or null when the stage has not ended.
+2. The duration is ended_at minus started_at, in whole seconds, rounded down.
+3. Format: under 60 seconds shows "Ns" (e.g. 45 s -> "45s"); from 60 seconds shows "Nm Ns" (e.g. 134 s -> "2m 14s"; 120 s -> "2m 0s"); from 3600 seconds shows "Nh Nm Ns" (e.g. 3725 s -> "1h 2m 5s"). A zero duration shows "0s".
+4. If started_at or ended_at is null or missing, the duration shows "-" (the same dash the share column uses for no value).
+5. The duration appears in its own cell in the stage row, after the status cell, and the row keeps its existing name, kind, status, cost and share cells.
+6. The totals row below the stages is not changed.
+
+Nothing else changes: the cost, share, most expensive stage and decisions parts stay as they are. The existing tests keep passing unchanged.
+
+Tests: a stage with started_at "2024-05-01T10:00:00Z" and ended_at "2024-05-01T10:02:14Z" shows "2m 14s"; ended_at 45 seconds later shows "45s"; ended_at equal to started_at shows "0s"; started_at null shows "-"; a 3725-second stage shows "1h 2m 5s"; a stage with no started_at key at all shows "-" and the page does not crash.
+
+Environment: pwa_node22

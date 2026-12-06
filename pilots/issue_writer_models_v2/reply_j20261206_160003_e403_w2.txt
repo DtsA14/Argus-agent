@@ -1,0 +1,4 @@
+Saya sudah cek: data stage yang dibaca halaman job sekarang hanya berisi nama, jenis, status, dan biaya. Waktu mulai dan selesai (started_at dan ended_at) belum diterima dari server, jadi durasi belum bisa dihitung dari data yang ada. Pertanyaan: apakah server bisa mengirim started_at dan ended_at untuk tiap stage? Kalau ya, saya akan tulis issue-nya; kalau belum, perubahan ini harus menunggu sisi server.
+
+QUESTIONS: ["Apakah server sudah (atau bisa) mengirim started_at dan ended_at untuk setiap stage di data job?"]
+CLASHES: []

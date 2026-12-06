@@ -1,0 +1,35 @@
+Job page: a duration column for each stage, from started_at to ended_at
+
+Today each stage row of the job page shows only the stage name, its kind, its status, its cost and its share of the job cost; there is no duration. The job page must also show how long each stage took, from its started_at to its ended_at, as one more column at the end of the stages table, written in words such as `2m 14s`.
+
+The stage the viewer reads today carries only stage, kind, status, cost_nano and cost_usd (src/App.jsx, readStage), and no started_at or ended_at is read anywhere in the repository. This issue assumes the job answer already sends a started_at and an ended_at per stage, each an instant in the same one form as created_at (`YYYY-MM-DDTHH:MM:SSZ`); if the api does not send them yet, they must be added to the job answer first.
+
+Rules:
+- The hidden head of the stages table gets one more column header after `share`: `duration`. Its headers read, in order, `stage`, `kind`, `status`, `cost`, `share`, `duration`.
+- Each stage row gets one more cell, at the end, after the share cell (`'13%'` for a stage of 10 of 80 nano dollars). The new cell holds only plain text and no class.
+- That cell's text is the time between started_at and ended_at:
+  - started_at `2025-04-01T08:00:00Z`, ended_at `2025-04-01T08:02:14Z` gives `2m 14s`.
+  - `08:00:00Z` to `08:00:14Z` gives `14s`.
+  - `08:00:00Z` to `08:00:00Z` (the same instant) gives `0s`.
+  - `08:00:00Z` to `08:01:00Z` gives `1m 0s`.
+  - `08:00:00Z` to `08:00:59Z` gives `59s`, and `08:00:00Z` to `08:00:05Z` gives `5s`: the seconds carry no leading zero in either form.
+  - `08:00:00Z` to `08:59:59Z` gives `59m 59s`.
+  - `08:00:00Z` to `09:00:00Z` gives `1h 0m 0s`.
+  - `08:00:00Z` to `10:02:05Z` gives `2h 2m 5s`, and `2025-04-01T08:00:00Z` to `2025-04-02T09:00:00Z` gives `25h 0m 0s`: hours are never split into days.
+  - The three forms are therefore `<s>s` under sixty seconds, `<m>m <s>s` from one minute to under one hour, and `<h>h <m>m <s>s` from one hour up.
+- The cell shows `-` (a hyphen, nothing else) when either started_at or ended_at is missing, is null, or is not exactly an instant of the form `YYYY-MM-DDTHH:MM:SSZ`, and also when ended_at is before started_at. A stage with neither field is not an error: the job page still loads and shows `-` for it.
+- The sum row in the foot of the stages table gets one more empty cell at the end, after its empty share cell, so its cells read `sum`, ``, ``, `$0.0800`, ``, `` (money as it does today).
+- The page still shows `no stages` when the job has no stage, and the timeline styling of the stage rows (one entry per stage, the dot of the costliest stage, the sum in the foot) is unchanged.
+
+Nothing else changes: the money, the share and the mismatch line `stage costs do not match the job cost` stay exactly as they are, the stage and decision tables keep their other columns, the job summary and the `created …` lines are untouched, and no stage name, kind or status holding markup becomes an element. Some old tests fix the stage columns exactly, so a human must loosen those first (the harness lists them); every other old test keeps its behaviour.
+
+Tests: a new file, with a job of 80 nano dollars whose three stages are (`c-a`, draft, DRAFTED, 0.0100, `08:00:00Z` to `08:02:14Z`), (`c-big`, review, REVIEWED, 0.0500, `09:00:00Z` to `10:02:05Z`) and (`c-c`, merge, MERGED, 0.0200, `11:00:00Z` to `11:00:00Z`). Assert the head texts are `stage`, `kind`, `status`, `cost`, `share`, `duration`; the last cell of each row is `2m 14s`, `2h 2m 5s` and `0s` while the share cell before it stays `13%`, `63%` and `25%`; the foot row cells read `sum`, ``, ``, `$0.0800`, ``, ``. A second case with stages whose instants are (missing both), (started_at `2025-04-01T08:00:00Z`, ended_at null), (`08:00:00Z` to `07:00:00Z`) and (`08:00:00Z` to `8:00:01Z`) shows `-` four times and still renders the table. A third case shows `59s`, `1m 0s`, `59m 59s` and `25h 0m 0s` for the pairs above, and a fourth keeps a stage name holding `<img src=x onerror=alert(1)>` as text with no img element while its duration cell still reads `14s`.
+
+
+A human loosens these existing tests first (the issue writer's clash check, added by the harness):
+- src/job-page-share.test.jsx line 132: Asserts the stage headings are exactly ['stage','kind','status','cost','share']; the added 'duration' header breaks it (also lines 157, 224).
+- src/job-page-stages-timeline.test.jsx line 216: cellsOfRow expects exactly five cells per stage row; the duration cell is a sixth (also lines 217, 218).
+- src/job-page-stages-timeline.test.jsx line 243: Asserts the sum row cells are exactly ['sum','','','$0.0800','']; the extra empty duration cell breaks it.
+- src/job-page-share.test.jsx line 109: shares() takes the last cell of a stage row as the share; the new duration cell becomes the last one, so the shares read as durations.
+- src/job-page-stages-timeline.test.jsx line 184: Asserts the five th texts of the stages head exactly; a sixth 'duration' header breaks it.
+Environment: pwa_node22

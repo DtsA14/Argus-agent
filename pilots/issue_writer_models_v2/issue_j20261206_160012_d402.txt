@@ -1,0 +1,36 @@
+Add a stage duration column to the job page
+
+Today each stage row on the job page shows the stage name, its kind, its status, its cost in dollars and its share of the job cost, and the last column is `share`. The human wants to see how long each stage took, from its start to its end, for example `2m 14s`.
+
+Rules:
+- The stages table gets one more column, at the very end, after `share`. Its header cell is a `th` with `scope="col"` and the text `duration`. The head stays `sr-only` as it is now, and the six headers in order are `stage`, `kind`, `status`, `cost`, `share`, `duration`.
+- Every stage row gets one more cell, at the end, after the share cell, holding the duration as plain text (never markup).
+- The duration is the time from the start of that stage to its end. The stage body read from the api does not carry those times today: it must gain `started_at` and `ended_at` (text, an ISO time, or `null` when unknown), and they are read for every stage of `stages_detail`; whether the api really sends them is not confirmed here, and a stage without them is still a valid stage.
+- The span is written as minutes and seconds: from `2025-04-01T08:00:00Z` to `2025-04-01T08:02:14Z` shows `2m 14s`, and from `2025-04-01T08:00:00Z` to `2025-04-01T08:00:46Z` shows `46s` (no `0m` when the whole minutes are zero).
+- The seconds are padded to two digits when there is at least one whole minute: 124 seconds shows `2m 04s`, 134 seconds shows `2m 14s`, 65 seconds shows `1m 05s`, 60 seconds shows `1m 00s`, 59 seconds shows `59s`.
+- An hour or more shows hours and minutes only, the minutes padded to two digits: 3900 seconds shows `1h 05m`, 3604 seconds shows `1h 00m`, 3600 seconds shows `1h 00m`.
+- Fractions of a second are rounded down; a negative span never shows a number.
+- When the stage has no usable start or end — the field is missing, `null`, empty text, not text at all, or the end is before the start — the cell shows `-`, and the page shows no load error for that stage.
+- The sum row at the bottom (`sum`, in the foot of the table) gets one more empty cell at the end, so it still lines up with the six columns; its other cells stay exactly `sum`, two empty cells, the total money, one empty cell, and now one more empty cell.
+- A stage name holding markup stays text, and the new cell adds no element of its own.
+- The duration adds no request and stores nothing in the browser.
+
+Nothing else changes: the stage name, kind, status, cost and share cells keep their texts and keep having no classes, the `costliest` mark stays on the row of the most expensive stage, the `sum` row keeps its class, the `stage costs do not match the job cost` line and the `no stages` line stay as they are, and the decisions table is untouched. The tests listed as clashes are the ones a human loosens first; everything else in them stays as it is.
+
+Tests: a new file `src/job-page-stage-duration.test.jsx`, plus the loosened column-count tests it replaces.
+- For the timeline fixture, the row of a stage from `2025-04-01T08:00:00Z` to `2025-04-01T08:02:14Z` reads `['c-a', 'draft', 'DRAFTED', '$0.0100', '13%', '2m 14s']`, and the head reads `stage|kind|status|cost|share|duration`.
+- Spans of 46000 ms, 59000 ms, 60000 ms, 65000 ms, 124000 ms show `46s`, `59s`, `1m 00s`, `1m 05s`, `2m 04s`.
+- Spans of 3600000 ms, 3604000 ms, 3900000 ms show `1h 00m`, `1h 00m`, `1h 05m`.
+- A stage whose end is before its start, one with a `null` end, one with the start missing, and one with a start of `5` (not text) each show `-`, and the page text does not match `could not load`.
+- The sum row reads `['sum', '', '', '$0.0800', '', '']` for the timeline fixture.
+- A stage name of `<img src=x onerror=alert(1)>` shows as text and the page has no `img` element.
+
+
+A human loosens these existing tests first (the issue writer's clash check, added by the harness):
+- src/job-page-stages-timeline.test.jsx line 184: Expects exactly the five headers stage/kind/status/cost/share; the new duration header makes six.
+- src/job-page-stages-timeline.test.jsx line 216: Expects each stage row to have exactly five cells; a sixth duration cell breaks it.
+- src/job-page-stages-timeline.test.jsx line 243: The sum row is expected as ['sum', '', '', '$0.0800', '']; it gains a sixth empty cell.
+- src/job-page-share.test.jsx line 132: Expects headings exactly ['stage','kind','status','cost','share']; the duration header adds one.
+- src/job-page-share.test.jsx line 157: Same exact heading list; breaks with the added duration header.
+- src/job-page-share.test.jsx line 224: Same exact heading list; breaks with the added duration header.
+Environment: pwa_node22

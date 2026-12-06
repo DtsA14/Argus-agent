@@ -1,0 +1,4 @@
+Tiap tahap di halaman job nanti ikut menunjukkan lamanya, misalnya "2m 14s", dihitung dari waktu mulai sampai waktu selesai, tepat di antara biaya dan porsinya. Data yang diterima halaman sekarang belum membawa waktu mulai dan selesai, jadi server harus menambahkannya. Beberapa pemeriksaan lama mengunci jumlah kolom, jadi itu perlu dilonggarkan dulu sebelum dikerjakan.
+
+QUESTIONS: ["Apakah server sudah mengirim waktu mulai dan selesai tiap tahap? Saya anggap nama fieldnya started_at dan ended_at dan server akan menambahkannya; tahap tanpa waktu itu tampil \"-\"."]
+CLASHES: [{"file": "src/job-page-share.test.jsx", "line": 132, "why": "Compares the header cells to exactly ['stage', 'kind', 'status', 'cost', 'share']; a sixth 'took' column breaks it (same at lines 157 and 224)."}, {"file": "src/job-page-stages-timeline.test.jsx", "line": 243, "why": "Compares the sum row's cells to exactly ['sum', '', '', '$0.0800', '']; the extra empty 'took' cell makes six."}]

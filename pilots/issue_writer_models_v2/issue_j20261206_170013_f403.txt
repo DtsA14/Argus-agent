@@ -1,0 +1,37 @@
+Show each stage's duration on the job page
+
+The job page shows each stage of a job as a row of a table with the columns stage, kind, status, cost and share, and nothing says how long a stage took. The stage body read from `/api/jobs/<id>` holds only `stage`, `kind`, `status`, `cost_nano` and `cost_usd`: `readStage` accepts and returns just those five keys. The stage must also carry `started_at` and `ended_at` (text timestamps written the way `created_at` is, e.g. `2025-04-01T08:00:00Z`), `readStage` must read them, and the job page must show the length of every stage.
+
+Rules:
+- The stages table gets one new column, `duration`, as its last column, after `share`. The header cells, in order, are `stage`, `kind`, `status`, `cost`, `share`, `duration`; a later issue may add another column after it.
+- The duration is the whole number of seconds from `started_at` to `ended_at`, any fraction of a second dropped: a stage from `2025-04-01T08:00:00Z` to `2025-04-01T08:02:14Z` shows `2m 14s`, and one 0.9 seconds long shows `0s`.
+- A duration under a minute is shown in seconds only, with no minutes part: 7 seconds shows `7s`, 45 seconds shows `45s`, 59 seconds shows `59s`, and a stage whose two times are equal shows `0s`.
+- From one minute on it is minutes then seconds, seconds never padded: 60 seconds shows `1m 0s`, 74 seconds shows `1m 14s`, 3600 seconds shows `60m 0s`, 86400 seconds shows `1440m 0s`. There is no hours part.
+- The times are read as real instants, so a zone offset is honoured: from `2025-04-01T15:00:00+07:00` to `2025-04-01T08:02:14Z` also shows `2m 14s`.
+- When `started_at` or `ended_at` is null, missing or not a text timestamp, the duration cell shows `-`. When `ended_at` is earlier than `started_at`, the cell also shows `-`.
+- The `sum` row gets an empty duration cell (`''`), like its kind, status and share cells, so the row has six cells.
+- The duration is the cell's own text: a duration never comes from markup, and a stage name holding markup still adds no element.
+- A job with no stage still shows only the `no stages` text, without a table and without a duration.
+
+Nothing else changes: the stage rows stay in the order the api answers them, the costliest stage keeps its mark, the `$cost` text, the share column, the `sum` row, the `no stages` text and the `stage costs do not match the job cost` line stay exactly as they are, and the decisions table is untouched. Two old tests compare the stages table header by header and cell by cell, and read its last cell as the share: a human must loosen those first, the harness lists them below.
+
+Tests:
+- One stage from `2025-04-01T08:00:00Z` to `2025-04-01T08:02:14Z` shows `2m 14s` in the last cell of its row, and the header cells read `stage`, `kind`, `status`, `cost`, `share`, `duration`.
+- Stages of 7, 45, 59, 60, 0 seconds and one with equal times show `7s`, `45s`, `59s`, `1m 0s`, `0s`, `0s`.
+- Stages of 3600 and 86400 seconds show `60m 0s` and `1440m 0s`.
+- A stage from `2025-04-01T15:00:00+07:00` to `2025-04-01T08:02:14Z` shows `2m 14s`.
+- A stage with `ended_at` null, and one whose `ended_at` is earlier than its `started_at`, both show `-`.
+- The `sum` row has six cells, the first `sum`, the fourth `$0.0800`, the sixth empty.
+- A job with no stage shows `no stages` and no duration cell; a stage name holding markup adds no element.
+- Durations cost no extra request and store nothing in the browser.
+
+
+A human loosens these existing tests first (the issue writer's clash check, added by the harness):
+- src/job-page-stages-timeline.test.jsx line 184: Expects exactly five header cells ending with 'share'; the new duration column adds a sixth.
+- src/job-page-stages-timeline.test.jsx line 216: Compares each stage row cell by cell to five cells; the row now has six, the duration last.
+- src/job-page-stages-timeline.test.jsx line 243: Expects the sum row to have exactly five cells ending with an empty share; it now has a sixth empty cell.
+- src/job-page-share.test.jsx line 132: Expects the header cells to equal exactly ['stage','kind','status','cost','share']; a duration column is added after share.
+- src/job-page-share.test.jsx line 157: Same exact five headings; the table now has a sixth, duration.
+- src/job-page-share.test.jsx line 224: Same exact five headings; the table now has a sixth, duration.
+- src/job-page-share.test.jsx line 108: shares() reads the last cell of a row as the share; that cell becomes the duration.
+Environment: pwa_node22
