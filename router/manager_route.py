@@ -72,6 +72,9 @@ ENDED_STATE = re.compile(r"FAILED|ABANDONED|REJECTED|INVALID|BLOCKED|STOPPED")
 TEXT_ONLY_STATE = "TEXT_ONLY"       # what a PRD about Argus shows while it waits for the human: the foreman and the page are never told it waits for a plan decision (SPEC_K2_STEP1 R4)
 
 
+QUEUED_STATE = "QUEUED"          # what a PRD shows once a queue was made from it: the plan is accepted, the queue is where the work goes on (the job itself stays AWAITING_HUMAN)
+
+
 def step_hint(kind, state):
     """(hint, sentence) of a job a session started: the harness's four fixed sentences (SPEC_CHAT_MANAGER_P4 3), the same for the page and for the foreman's context. `state` is shown only when it has the shape of a state name."""
     state = state if isinstance(state, str) and STATE_SHAPE.fullmatch(state) else "UNKNOWN"
@@ -79,6 +82,8 @@ def step_hint(kind, state):
         return "research", "The research is done. Read the report in the Research view."
     if kind == "prd" and state == TEXT_ONLY_STATE:
         return "none", "The PRD about Argus is written as text. There is no plan to accept and no queue; Claude builds it through you."
+    if kind == "prd" and state == QUEUED_STATE:
+        return "none", "A queue was made from this PRD. Follow it in the Queue tab; nothing more to accept."
     if kind == "prd" and state == "AWAITING_HUMAN":
         return "queue", "The PRD is written and waits in the Queue tab. Accepting its plan and running the queue are two separate confirmations of yours; nothing runs by itself."
     if ENDED_STATE.search(state):

@@ -1637,6 +1637,10 @@ class Actions:
             return []
         sessions = [x["id"] for x in self.topic_sessions(session)] or [session]       # SPEC_FOREMAN_TOPICS: the jobs a topic started stay in its steps after a continuation
         seen, out = set(), []
+        try:
+            made = {r["prd_job"] for r in self.cards._queue_rows(derive=False)[0] if r.get("prd_job")}      # the plans a queue was made from: they no longer wait in the Queue tab
+        except Exception:
+            made = set()
         for line in reversed(raw.decode("utf-8", "replace").splitlines()):
             try:
                 if not any(x in line for x in sessions):      # cheap: most lines are another session's or none
@@ -1656,6 +1660,8 @@ class Actions:
                 state = state if isinstance(state, str) and mr.STATE_SHAPE.fullmatch(state) else "UNKNOWN"
                 if kind == "prd" and state == "AWAITING_HUMAN" and k2.job_text_only(d):
                     state = mr.TEXT_ONLY_STATE
+                elif kind == "prd" and state == "AWAITING_HUMAN" and job in made:
+                    state = mr.QUEUED_STATE
                 hint, text = mr.step_hint(kind, state)
                 out.append({"job": job, "kind": kind, "state": state, "usd": usd if isinstance(usd, (int, float)) and math.isfinite(usd) and usd >= 0 else None, "hint": hint, "text": text})
                 if len(out) >= NEXT_MAX:
