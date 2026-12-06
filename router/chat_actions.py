@@ -49,6 +49,7 @@ from router.chat_apply import ApplyReply
 from router.chat_t4b import Steps
 from router import research as rr
 from router import stage_data as sd
+from router import topic_notes as tn
 from router.control import cli as control_cli
 from router.control import ABANDON_DEFAULT, NOT_ABANDONABLE, REJECTABLE, Unreadable, allowed, draft_sha12, reason_problem, strip_refused
 from router.control_issues import Spawner, issue_cli, normalize
@@ -216,6 +217,7 @@ class Actions:
         self.run = run or (lambda action, job_id, reason, sha="": control_cli(action, job_id, reason, sha, self.jobs_dir))
         self.last_exit = None                      # the exit code of the last CLI run of a job decision, for the audit line
         self.audit_path = self.state / "audit.jsonl"
+        self.notes = tn.TopicNotes(self.state, self._title_ok)          # SPEC_CHAT_SIDE_TOPICS: a rename and an archive flag per topic, one file of the chat's own
         self._exposure_once = None                 # SPEC_CHAT_UI3B: set only inside waiting(): the exposure computed once for that request
         self._waiting_cache = None                 # (monotonic time, answer): the list of what waits, for WAIT_TTL_S
         self._cap_cache = None                     # the same, for cap_status()
@@ -1193,7 +1195,7 @@ class Actions:
             raise Refusal(503, "topic", "the session's state or spend cannot be computed")
         if verdict == "yes":
             raise Refusal(409, "topic", "the session is still open: write in it")
-        return mj.topic_of(info["data"], newest)["title"], newest
+        return self.topic_title(chain[0]["id"], mj.topic_of(info["data"], newest)["title"]), newest
 
     def topics(self):
         """The topics, newest first (SPEC_FOREMAN_TOPICS 4): a scan of the job directories that reads the first bytes of each job.json to find a foreman session, then those in full. A session that
@@ -1280,6 +1282,74 @@ class Actions:
         res = {"topics": out, "capped": len(rows) > TOPICS_MAX, "unreadable": unreadable}
         self._topics_cache = (now, res)
         return res
+
+    # ---- SPEC_CHAT_SIDE_TOPICS: the drawer's notes ------------------------------------------------------------------------
+
+    @staticmethod
+    def _title_ok(t):
+        """The New-topic title rules, for a stored title: whole, clean, 1 to TITLE_MAX characters."""
+        return isinstance(t, str) and mr.title_problem(t) is None and scrub(t) == t and t == t.strip()
+
+    def topics_view(self):
+        """`topics()` with the notes merged on a COPY (Rev 1 item 7): the title of a rename, and `archived` on every row. The file is read at each call: nothing cached here goes stale."""
+        base = self.topics()
+        notes = self.notes.read()
+        rows = []
+        for r in base.get("topics") or []:
+            n = notes.get(r.get("id")) or {}
+            rows.append({**r, "title": n.get("title", r.get("title")), "archived": n.get("archived") is True})
+        return {**base, "topics": rows}
+
+    def topic_title(self, root_id, derived):
+        """The title shown for a topic: the person's rename, else the derived one."""
+        return self.notes.read().get(root_id, {}).get("title", derived)
+
+    def topic_note_check(self, kind, body):
+        """(topic id, values) of a rename or an archive request, or a Refusal. Every cheap refusal is here, before the audit line (Rev 1 item 6). Nothing is written."""
+        keys = {"topic", "title"} if kind == "topic_rename" else {"topic", "archived"}
+        if set(body) != keys:
+            raise Refusal(400, "form", "a " + ("rename carries the topic and the title" if kind == "topic_rename" else "archive carries the topic and archived") + " and nothing else")
+        tid = body["topic"]
+        if not isinstance(tid, str) or not UI_ID.fullmatch(tid):
+            raise Refusal(400, "form", "a topic is named by the id of its first session")
+        if kind == "topic_rename":
+            raw = body["title"]
+            if not isinstance(raw, str):
+                raise Refusal(400, "form", "the title is not a text")
+            t = normalize(raw).strip()
+            if t:
+                bad = mr.title_problem(t)
+                if bad or scrub(t) != t:
+                    raise Refusal(400, "form", bad or "the title holds text the harness cleans away")
+                if t == "Foreman":
+                    raise Refusal(400, "form", "that title is the page's own word for the session")
+            vals = {"title": t}
+        else:
+            if type(body["archived"]) is not bool:
+                raise Refusal(400, "form", "archived is true or false")
+            vals = {"archived": body["archived"]}
+        chain = self.topic_sessions(tid, fresh=True)
+        if not chain or chain[0]["id"] != tid:
+            raise Refusal(404, "topic", "no such topic")
+        if self.notes.damaged():
+            raise Refusal(503, "notes", "the topic notes file cannot be read: move it aside (topic_meta.json in the chat's state directory) and try again")
+        return tid, vals
+
+    def topic_note_apply(self, kind, tid, vals):
+        """The write: {topic, title, archived, changed}. A refusal of the file (damaged, full, unwritable) is a Refusal."""
+        exists = lambda i: (self.jobs_dir / i / "job.json").exists()          # noqa: E731
+        try:
+            if kind == "topic_rename":
+                entry, changed = self.notes.update(tid, title=vals["title"] or None, clear_title=not vals["title"], exists=exists)
+            else:
+                entry, changed = self.notes.update(tid, archived=vals["archived"], exists=exists)
+        except tn.Damaged:
+            raise Refusal(503, "notes", "the topic notes file cannot be read: move it aside (topic_meta.json in the chat's state directory) and try again") from None
+        except tn.Full:
+            raise Refusal(409, "notes", "too many renamed or archived topics") from None
+        except OSError:
+            raise Refusal(503, "notes", "the topic notes file cannot be written") from None
+        return {"topic": tid, "title": entry.get("title"), "archived": entry.get("archived") is True, "changed": changed}
 
     def build_research(self, cfg, params):
         """(card, run params) of a new research job (12.2, 12.10 items 2, 7, 8, 12): everything the CLI's own go-live screen shows,
@@ -1613,7 +1683,9 @@ class Actions:
             verdict = self._can_take({"data": d, "spent": spent}, mj.settings(self.cfg))
         except (rj.Refused, KeyError, TypeError, AttributeError, ConfigError):
             verdict = "unknown"
-        topic = {"id": top["id"], "title": scrub(top["title"]), "legacy": top["legacy"], "sessions": sessions[-TOPIC_WALK:], "newest": sessions[-1]["id"] if sessions else job_id}
+        idx = next((i for i, x in enumerate(sessions) if x["id"] == job_id), None)
+        key = sessions[0]["id"] if sessions and idx is not None and idx < TOPIC_WALK else top["id"]      # SPEC_CHAT_SIDE_TOPICS Rev 1 item 9: the root, unless the walk back was cut
+        topic = {"id": top["id"], "title": scrub(self.topic_title(key, top["title"])), "legacy": top["legacy"], "sessions": sessions[-TOPIC_WALK:], "newest": sessions[-1]["id"] if sessions else job_id}
         return {"job": job_id, "state": d.get("state"), "max_usd": d.get("max_usd"), "spent_usd": spent, "expires_in_s": left_s, "turn_cap_usd": turn_cap, "max_turns": max_turns, "next_steps": self.next_steps(job_id),
                 "busy": self.spawner.busy(job_id), "topic_steps": self.topic_steps_of(job_id), "topic": topic, "can_take_turn": {"yes": True, "no": False}.get(verdict), "conversation": out}
 

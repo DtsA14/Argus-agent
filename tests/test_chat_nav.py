@@ -54,9 +54,9 @@ def test_the_repo_is_read_from_the_job_file_and_the_path_of_the_repo_is_never_li
     assert status == 200 and b"/secret/path" not in raw and json.loads(raw)["threads"][0]["repo"] == "ledger-cli"
 
 
-def test_the_bottom_bar_has_the_four_tabs_in_order_and_the_chips_only_the_chat_modes():
+def test_the_bottom_bar_has_the_three_tabs_in_order_and_the_chips_only_the_chat_modes():
     tabs = re.findall(r'<button type="button" data-tab="(\w+)"[^>]*>([A-Za-z]+)<', HTML)
-    assert tabs == [("chat", "Chat"), ("topics", "Topics"), ("jobs", "Jobs"), ("cost", "Cost")]                 # F53: Topics and Jobs are pages; the Queue and the old Decisions are in the "..." menu
+    assert tabs == [("chat", "Chat"), ("jobs", "Jobs"), ("cost", "Cost")]                 # SPEC_CHAT_SIDE_TOPICS: the topics left the bar for the drawer; Jobs is a page; the Queue and the old Decisions are in the "..." menu
     assert re.findall(r'data-mode="(\w+)"', HTML) == ["manager", "prd", "research", "project"]               # the "+" menu of the one box: the foreman first, then New issue; PRD and Research sit behind "More types" (hidden at first); no chips, no Status (tapping the Chat tab again is the overview)
     assert 'id="tabs"' in HTML and 'aria-label="Main navigation"' in HTML
 
@@ -76,8 +76,9 @@ def test_the_tab_icons_are_inline_vectors_with_no_script_and_no_external_image()
 def test_the_script_looks_up_only_ids_and_selectors_the_page_has():
     js = (rc.STATIC_DIR / "app.js").read_text()
     for sel in re.findall(r'querySelectorAll\("([^"]+)"\)', js):
-        base = sel.split(" ")[0]
-        assert base.lstrip("#.") in HTML or base.lstrip("#.") in ("stream",), sel
+        for base in [x for x in re.split(r"[ ,]+", sel) if x and not x.startswith(">")][:1] + [x for x in re.split(r",\s*", sel)[1:] if x]:       # a list "a, b": every first word is a tag or id the page has
+            base = base.split(" ")[0]
+            assert base.lstrip("#.") in HTML or base.lstrip("#.") in ("stream",), sel
     assert 'document.getElementById("decide-badge")' in js and 'id="decide-badge"' in HTML
 
 

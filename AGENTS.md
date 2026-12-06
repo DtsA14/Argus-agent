@@ -2,7 +2,7 @@
 
 Argus is an agent harness on LangGraph. Its value is in the guarantees below; review changes against them first.
 Direction (Atha, 2026-11-15): a specialist in its properties, a generalist on its surface; "an agent you can leave alone: its work
-is proven, its cost is locked". A new capability enters through the chat, one at a time, and only with a gate or a confirmation card.
+is proven, its cost is locked". A new capability enters through the chat, one at a time, and only with a gate or a confirmation card (the two display-only topic-note routes of SPEC_CHAT_SIDE_TOPICS are the one other exception, below).
 The guarantees hold on every pipeline:
 
 - **Code job** (`scripts/argus.py code`, `router/job.py`): optional research r1 (`codetask/research.py`) → drafter
@@ -60,7 +60,8 @@ it is strict-lane. A hint that becomes a gate (refuses, fails or blocks somethin
   agents) stays read only on its own origin and never calls a chat route; the two are linked by navigation only, never by `fetch`.
 - Flag any chat route that changes a job, spends money or starts a process without the spec's two steps (prepare, then confirm with a token bound to the card),
   any Host check that skips a method, any cookie, any HTML sink or storage in `chat_static/app.js`.
-- One exception, and only one (SPEC_CHAT_MANAGER_P1, Atha 2026-11-26, K1): `POST /api/manager/turn` sends a message inside a foreman session that was confirmed once (`manager_new`, up to its fixed
+- One exception to the confirmation card, and one more below it (the first is the foreman's turn route, the second is the drawer's topic notes). The first: (SPEC_CHAT_MANAGER_P1, Atha 2026-11-26, K1): `POST /api/manager/turn` sends a message inside a foreman session that was confirmed once (`manager_new`, up to its fixed
+- The second, display only (SPEC_CHAT_SIDE_TOPICS, Atha 2026-12-06): `POST /api/topics/rename` and `POST /api/topics/archive` change a topic's shown title and its archived flag in `topic_meta.json`, the chat's own file in its state directory, with one tap and no card. They start no process, spend no money, never touch a record the harness wrote, and cannot delete anything (archive is hiding; a real delete is not built). Their gate is the request gates of every POST, the exact two-key bodies, the title rules of a new topic, an audit line before the write (the title's length and sha256, never its text), and a refusal over a file that cannot be read.
   cap). It takes exactly `{session, message}`, passes every gate of a POST, writes one audit line before the run starts (no text), builds one fixed argv (`argus manager turn`), and refuses when
   the session is not `via ui`, not open, expired, busy or out of budget. Flag any other route that spends without prepare and confirm, any model output that reaches `confirm` or a token, and any
   change that lets a turn start anything but that argv.

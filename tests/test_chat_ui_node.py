@@ -255,17 +255,42 @@ def test_the_start_card_shows_the_plain_sentence_the_one_cap_that_matters_and_ke
     assert "<summary>The issue text (written by a model)</summary>" in d and "issue text (written by a model, from the PRD writer)" in d.split("The issue text (written by a model)")[1]
 
 
-def test_the_topics_page_draws_one_row_per_topic_with_a_label_a_time_and_the_sessions_and_a_tap_opens_the_topic():          # F53
+def test_the_drawer_draws_one_row_per_topic_and_a_tap_opens_it_and_closes_the_drawer():          # F53, SPEC_CHAT_SIDE_TOPICS
     out = json.loads(node(HERE / "chat_ui_smoke_topics.js", APP))
     assert out["when"][0] == out["todayExpected"] and out["when"][1] == out["earlierExpected"] and out["when"][2:] == ["", "", ""]
     assert out["states"] == [["Open", "ok"], ["Ended: continue", "warn"], ["State unknown", ""], ["State unknown", ""], ["State unknown", ""]]
-    assert out["beforeLoad"] == [0, True] and out["none"] == [0, False]                                              # nothing is said before the answer; an empty list says so
-    assert out["rows"][0] == 3 and out["rows"][1] is True
+    assert out["beforeLoad"] == [0, True] and out["none"] == [0, False, True]                                        # nothing is said before the answer; an empty list says so; no archived fold when nothing is archived
+    assert out["rows"][0] == 2 and out["rows"][1] is True
     h = out["rows"][2]
     assert "<span.jt>Tambah <b>opsi</b> yang panjang sekali dan terpotong…</span>" in h                              # the title is a text node (the fake DOM prints it raw)
-    assert "<span.state ok>Open</span><span> · 29 Nov " in h and "<span> · 3 sessions</span>" in h and "<span.state warn>Ended: continue</span><span> · today " in h
-    assert h.count("sessions") == 1                                                                                  # one session is not announced
-    assert out["opened"] == ["jT1", "jT2"]
+    assert "<span.state ok>Open</span><span> · 29 Nov " in h and "<span.state warn>Ended: continue</span><span> · today " in h
+    assert "Sudah selesai" not in h                                                                                  # an archived topic is not in Recents
+    assert out["opened"] == [["jT1", "jT2"], ["close", "close"]]
+
+
+def test_the_archived_list_has_restore_and_no_open():
+    out = json.loads(node(HERE / "chat_ui_smoke_topics.js", APP))
+    assert out["archived"][:4] == [1, False, True, "Archived (1)"] and "Sudah selesai" in out["archived"][4] and "<button.smore>Restore</button>" in out["archived"][4]
+    assert out["restore"] == [False, True, "Restore"]                                                                # unfolded; the title button is disabled: only Restore acts
+    assert out["restoreCall"] == [["/api/topics/archive", {"topic": "jT5", "archived": False}]]
+
+
+def test_the_row_menu_rename_and_archive_send_exactly_the_two_bodies_and_nothing_is_applied_before_the_answer():
+    out = json.loads(node(HERE / "chat_ui_smoke_topics.js", APP))
+    assert out["menu"][:2] == ["jT1", 3] and "<button>Rename</button><button>Archive</button>" in out["menu"][2] and out["menu"][3:] == ["true", "menu"]
+    assert out["menuMoved"] == ["jT2", 2, 3]                                                                         # one menu at a time
+    assert out["renaming"] == ["jT2", "input", "Topik kedua", "Rename topic", 60]
+    assert out["escape"] == [1, None, "button"]                                                                      # Escape in the box cancels the rename only (stopPropagation) and the title is back
+    assert out["rename"][0] == [["/api/topics/rename", {"topic": "jT2", "title": "Nama baru"}]] and out["rename"][1:3] == [None, None]
+    assert out["archive"] == [[["/api/topics/archive", {"topic": "jT1", "archived": True}]], ["new", "load"]]       # archiving the open topic leaves the chat on the new-topic view
+    assert out["archiveOther"] == [[["/api/topics/archive", {"topic": "jT2", "archived": True}]], ["load"]]
+    assert out["search"] == [1, 0]
+    assert out["refused"] == [["", "the title holds text the harness cleans away"], False, 1]                       # the server's sentence is said; the box stays; the page is free again
+
+
+def test_a_poll_does_not_redraw_an_open_menu_or_a_rename_box():
+    out = json.loads(node(HERE / "chat_ui_smoke_topics.js", APP))
+    assert out["pollKeepsMenu"] == 3 and out["pollKeepsBox"] == "input"
 
 
 def test_a_writers_start_confirms_its_own_card_after_the_servers_delay_only_when_the_card_is_clean_and_one_turn_is_small():          # F56

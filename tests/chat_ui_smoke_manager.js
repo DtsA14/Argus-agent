@@ -389,6 +389,12 @@ function scenarios() {                                  // which topic and sessi
     out.pickWantLate = await pick("mgr.want = 'jLATER'; mgr.expect = 5");              // not listed yet: nothing is picked, it is waited for
     out.pickNew = await pick("mgr.newTopic = true");                                    // New topic: nothing is picked, the card shows
     out.newCard = run("html(stream)").includes("New topic");
+    const arch = topics.map((x) => Object.assign({}, x, { archived: x.id === "jT2" }));                    // SPEC_CHAT_SIDE_TOPICS: the open topic jT2 is archived
+    run("topicsAnswer = " + JSON.stringify({ topics: arch }) + ";");
+    out.pickArchivedDefault = await pick("");                                           // an archived topic is not the automatic pick: the newest unarchived one
+    out.pickArchivedChosen = await pick("mgr.topic = 'jT2'");                           // a chosen topic that was archived: the default again, never the archived one
+    run("topicsAnswer = " + JSON.stringify({ topics: topics.map((x) => Object.assign({}, x, { archived: true })) }) + ";");
+    out.pickAllArchived = await pick("");                                               // everything archived: nothing is picked and the New-topic view shows
     run("topicsAnswer = { topics: [] };");
     out.pickEmpty = await pick("");
     stepScenarios();

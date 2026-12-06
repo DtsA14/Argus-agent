@@ -136,6 +136,13 @@ def test_load_manager_shows_the_chosen_topic_else_the_newest_open_one_and_waits_
     assert out["search"] == "13|0"
 
 
+@needs_node
+def test_an_archived_topic_is_never_the_automatic_pick_or_the_chosen_one(out):          # SPEC_CHAT_SIDE_TOPICS Rev 1 item 14
+    assert json.loads(out["pickArchivedDefault"]) == ["jT1", "jT1", None, False, 0]            # jT2 (open) is archived: the next unarchived topic, not jT2
+    assert json.loads(out["pickArchivedChosen"]) == ["jT1", "jT1", None, False, 0]             # a chosen topic that was archived meanwhile: the default again
+    assert json.loads(out["pickAllArchived"]) == [None, None, None, False, 0]                  # all archived: nothing is picked (the new-topic view shows, as for an empty list)
+
+
 def test_the_topic_code_posts_only_title_or_topic_builds_nothing_and_never_derives_the_offer():
     cards = JS.split("function continueCard")[1].split("function renderManager")[0]
     assert cards.count('prepare(') == 1 and 'topic: d.topic.id' in cards and "innerHTML" not in cards and "title: v" in cards
