@@ -55,12 +55,16 @@ class Env:
         self.model = StrictScriptedChatModel(script=list(script))
         self.cfg, self.said, self.screens = tew.cfg(self.repo), [], []
         self.cfg["prd_writer"]["turn"].update(max_steps=24)
+        prd_role, iw_role = self.cfg["prd_writer"]["role"], self.cfg["issue_writer"]["role"]
+        self.cfg["roles"][prd_role]["model"] = "fake:scripted"                  # the PRD writer keeps the role `issue_writer`; tew.cfg fakes the ISSUE writer's own role
+        self.cfg["tools"][prd_role] = list(self.cfg["tools"][iw_role])
+        assert prd_role != iw_role and self.cfg["roles"][prd_role]["model"].startswith("fake:")
         self.runs = runs or Runs()
 
         def yes(t):
             self.screens.append(t)
             return True
-        self.deps = rj.Deps(confirm=yes, get_key=lambda: "unused", isatty=lambda: True, models={"issue_writer": self.model},
+        self.deps = rj.Deps(confirm=yes, get_key=lambda: "unused", isatty=lambda: True, models={prd_role: self.model},
                             clock=lambda: "2026-11-17T12:00:00Z", echo=self.said.append, example_runner=self.runs)
 
     def new(self):

@@ -69,9 +69,15 @@ def make_repo(tmp_path):
     return repo
 
 
+def role_of(c):
+    """The role the ISSUE writer uses (`issue_writer.role`: issue_writer_flash since 2026-12-06): every fixture fakes THIS role, never the literal name (the PRD writer keeps `issue_writer`)."""
+    return c["issue_writer"]["role"]
+
+
 def cfg(repo, **turn):
     c = load_config()
-    c["roles"]["issue_writer"]["model"] = "fake:scripted"
+    c["roles"][role_of(c)]["model"] = "fake:scripted"
+    assert c["roles"][role_of(c)]["model"].startswith("fake:") and role_of(c) in c["tools"]      # the guard: the fake sits on the role the writer resolves
     c["issue_writer"]["repos"] = {"demo": {"path": str(repo), "environment": ENV}}
     c["issue_writer"]["turn"].update(turn)
     return c
@@ -87,7 +93,7 @@ class Env:
             self.confirms.append(text)
             return confirm
         self.deps = rj.Deps(confirm=yes, get_key=lambda: "unused", isatty=lambda: True,
-                            models={"issue_writer": self.model}, clock=lambda: "2026-11-09T12:00:00Z",
+                            models={role_of(self.cfg): self.model}, clock=lambda: "2026-11-09T12:00:00Z",
                             echo=self.said.append)
 
     def new(self, message=FIRST, **kw):
@@ -241,7 +247,7 @@ def test_a_reply_is_refused_when_the_job_cap_left_cannot_fund_a_turn(tmp_path, m
 
 def test_an_unpriced_model_is_refused_before_anything(tmp_path):
     env = Env(tmp_path, [SUBMIT])
-    env.cfg["roles"]["issue_writer"]["model"] = "deepseek:no-such-model"
+    env.cfg["roles"][role_of(env.cfg)]["model"] = "deepseek:no-such-model"
     with pytest.raises(rj.Refused, match="issue writer"):
         env.new()
     assert not env.jobs.exists()
@@ -385,7 +391,7 @@ def test_no_tool_that_writes_runs_or_reaches_the_network_is_offered(tmp_path):
     assert {t.__name__ for t in env.model.bound_tools} == {"ListFiles", "SearchFiles", "ReadFile", "SubmitIssue"}
     answers = tool_answers(env.model.calls[1])
     assert answers[0].startswith("Refused: WriteFile is not offered") and not (env.repo / "src" / "x.js").exists()
-    assert env.cfg["tools"]["issue_writer"] == ["list_files", "search_files", "read_file", "run_example"]       # offered only where the environment runs examples
+    assert env.cfg["tools"][role_of(env.cfg)] == ["list_files", "search_files", "read_file", "run_example"]       # offered only where the environment runs examples
 
 
 # ---- what the job shows, and what it never publishes ------------------------------------------------------------
@@ -487,8 +493,9 @@ def test_a_turn_with_nothing_to_spend_asks_no_model(tmp_path):
     model = StrictScriptedChatModel(script=[SUBMIT])
     inputs = {"repo": "demo", "commit": "0" * 40, "environment": ENV, "previous_issue": None, "max_usd": 0,
               "conversation": [{"from": "human", "text": FIRST}]}
-    r = iw.run_writer(run_id="w0", runs_dir=tmp_path / "runs", cfg=rj.stage_config(cfg(repo), 0), inputs=inputs,
-                      models={"issue_writer": model}, prepare=lambda d: repo)
+    c0 = cfg(repo)
+    r = iw.run_writer(run_id="w0", runs_dir=tmp_path / "runs", cfg=rj.stage_config(c0, 0), inputs=inputs,
+                      models={role_of(c0): model}, prepare=lambda d: repo)
     assert r["status"] == iw.FAILED_BUDGET and model.calls == []
 
 
@@ -740,18 +747,42 @@ def test_start_refuses_a_job_of_another_kind(tmp_path, monkeypatch):
 
 
 
-def test_the_configured_turn_runs_haiku_within_its_gateway_bound():
-    """Amendment 5: Haiku 5.5 through OpenRouter; its long-context bound is 100,000 x 1.2 / 3 = 40,000 heuristic
-    tokens (#415), which settings() checks (check_long_context refuses more)."""
+def test_the_issue_writer_is_deepseek_flash_with_low_effort_and_room_and_haiku_keeps_its_own_bound():
+    """SPEC_ISSUE_WRITER_FLASH: the issue writer is `issue_writer_flash` (DeepSeek V4.1 Flash 1017, reasoning effort low, 150,000 input tokens). The role `issue_writer` stays Haiku 5.5
+    (the PRD writer and the environment proposer), whose long-context bound is 100,000 x 1.2 / 3 = 40,000 heuristic tokens (#415): a half rollback is refused."""
+    import copy
     c = load_config()
+    role = c["issue_writer"]["role"]
+    assert role == "issue_writer_flash" and c["roles"][role]["model"] == "openrouter:deepseek/deepseek-v4.1-flash-1017"
+    assert c["roles"][role]["params"] == {"extra_body": {"reasoning": {"effort": "low"}}} and "fallback_models" not in c["roles"][role]
+    assert c["roles"][role]["max_output_tokens"] == 32000 and c["tools"][role] == c["tools"]["issue_writer"] == ["list_files", "search_files", "read_file", "run_example"]
     lim = iw.settings(rj.stage_config(c, c["issue_writer"]["turn"]["cap_usd"]))
+    assert lim["max_input_tokens"] == 150000 and lim["max_submits"] == 6 and lim["attempt_usd"] <= 0.10
     assert c["roles"]["issue_writer"]["model"] == "openrouter:anthropic/claude-haiku-5.5"
-    assert "thinking" not in c["roles"]["issue_writer"].get("params", {}).get("extra_body", {})      # DeepSeek's thinking switch is not sent to it (reasoning effort is: 2026-12-04)
-    assert lim["max_input_tokens"] == 40000 and lim["max_submits"] == 6
-    assert lim["attempt_tokens"] >= 4 * lim["max_input_tokens"] and lim["attempt_usd"] <= 0.10
-    c["issue_writer"]["turn"]["max_input_tokens"] = 40001
+    assert "thinking" not in c["roles"]["issue_writer"].get("params", {}).get("extra_body", {})      # DeepSeek's thinking switch is not sent to Haiku (reasoning effort is: 2026-12-04)
+    assert c["prd_writer"]["role"] == "issue_writer"                                                      # the PRD writer is NOT moved
+    half = copy.deepcopy(c)
+    half["issue_writer"]["role"] = "issue_writer"                                                         # the role line back, the input limit not: refused
     with pytest.raises(Exception, match="set max_input_tokens to 40,000 or less"):
-        iw.settings(rj.stage_config(c, c["issue_writer"]["turn"]["cap_usd"]))
+        iw.settings(rj.stage_config(half, half["issue_writer"]["turn"]["cap_usd"]))
+    half["issue_writer"]["turn"]["max_input_tokens"] = 40000                                             # both lines: the rollback
+    assert iw.settings(rj.stage_config(half, half["issue_writer"]["turn"]["cap_usd"]))["max_input_tokens"] == 40000
+
+
+def test_the_real_config_preflights_for_the_issue_writer_and_the_prd_writer():
+    from router import issue as ri
+    c = load_config()
+    ri._preflight(c, c["issue_writer"]["max_usd"], "issue_writer")
+    ri._preflight(c, c["prd_writer"]["max_usd"], "prd_writer")
+
+
+def test_the_prompt_has_the_sentence_that_the_pilot_tested_and_the_prd_writer_prompt_does_not():
+    from codetask import prd_writer as pw
+    for part in ("Never write that data, an API field, a function or a behaviour EXISTS unless you read it in the files of the repository.",
+                 "say in the issue that it must be added or is not yet confirmed, and ask the human ONE question about it in `questions` before you rely on it."):
+        assert part in iw.SYSTEM
+        assert part not in pw.system_for(True, True) and part not in pw.system_for(False, False)
+
 
 
 # ---- amendment 1: a reply without an issue, the steps the page shows ----------------------------------------------
@@ -1126,3 +1157,10 @@ def test_the_submit_tool_describes_the_reply_the_same_way():
 def test_the_rules_that_the_harness_checks_are_still_there():
     text = iw.SYSTEM
     assert "The issue is in English" in text and "Nothing else changes:" in text and "Environment: <environment>" in text and "EMPTY issue" in text
+
+
+def test_the_prd_writer_and_the_environment_proposer_keep_the_role_issue_writer():
+    from router import env_propose
+    c = load_config()
+    assert c["prd_writer"]["role"] == "issue_writer" and env_propose.ROLE == "issue_writer"
+    assert c["roles"][env_propose.ROLE]["model"] == "openrouter:anthropic/claude-haiku-5.5"

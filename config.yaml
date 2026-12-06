@@ -226,7 +226,7 @@ code_judge: {role: code_judge, cap_usd: 0.30, attempt_tokens: 400000, max_input_
 # only repositories it reads (K2; never Argus-agent), by name, with the environment their code jobs run in. max_usd: one
 # issue job (K3); turn: one writer turn. Changing this block is a strict-lane PR.
 issue_writer:
-  role: issue_writer
+  role: issue_writer_flash   # 2026-12-06 (Atha "Ganti ke DeepSeek + kalimat + effort rendah", SPEC_ISSUE_WRITER_FLASH). Rollback: `role: issue_writer` AND turn.max_input_tokens 40000 together.
   max_usd: 0.50
   message_max: 4000
   reply_max: 2000
@@ -240,11 +240,11 @@ issue_writer:
     nexus-lite: {path: "~/nexus-lite", environment: nexus_node22}   # Atha's private pilot (2026-11-22): built by Argus from a scaffold; React 19 + shadcn + vitest; spec pilots/nexus_lite_v0/SPEC.md; hidden tests in ~/nexus_eval (outside the repo)
     pomodoro-timer: {path: "/home/ubuntu/pomodoro-timer", environment: pwa_node22}
     pos-kafe: {path: "/home/ubuntu/pos-kafe", environment: ledger_py312}
-  # max_input_tokens: Haiku's bound through the gateway (#415): its long-context price starts at 100,000 tokens and the
-  # heuristic count of an OpenRouter prompt is not exact, so 100,000 x 1.2 / 3 = 40,000 (harness/llm.py
-  # check_long_context); the replays used at most ~25,000. cap_usd is the bound: one turn never costs more.
+  # max_input_tokens 150,000 (2026-12-06, DeepSeek V4.1 Flash, no long-context price tier; the heuristic count carries the 1.5 input margin of `router.overrides`, so one call
+  # reserves at most 150,000 x $0.20/M + 32,000 x $0.60/M = $0.049 and two timed-out attempts charge their worst case, about $0.098: the turn ends at cap_usd). Under Haiku the bound
+  # was 40,000 (#415: its price starts at 100,000 tokens, 100,000 x 1.2 / 3, harness/llm.py check_long_context). cap_usd is the bound: one turn never costs more.
   # max_submits 6: the clash check can take two or three rounds (2026-11-11, the first ledger turn ran out at 4).
-  turn: {cap_usd: 0.10, attempt_tokens: 1200000, max_input_tokens: 40000, max_steps: 20, max_submits: 6}
+  turn: {cap_usd: 0.10, attempt_tokens: 1200000, max_input_tokens: 150000, max_steps: 20, max_submits: 6}
   code_max_usd: 1.00   # K3: the cap of a code job `argus issue start` makes (router/issue.py refuses more than $1.00)
 
 # The chat (router/chat.py, SPEC_CHAT_APP 11.8, SPEC_CHAT_T4A 10 item 5): the exposure one phone may commit in 24 hours. Every job a UI action starts counts its
@@ -399,6 +399,7 @@ tools:
   coder: [list_files, read_file, write_file, run_validation, report_conflict]   # code tasks (codetask/); Finish is not gated; report_conflict: SPEC_REPORT_CONFLICT
   drafter: [list_files, search_files, read_file]   # W2b; read-only. SubmitDraft is not gated (it ends the run, as Finish)
   researcher: [list_files, search_files, read_file, read_docs]   # SPEC_RESEARCH_STAGE r1: never a tool that writes or runs
+  issue_writer_flash: [list_files, search_files, read_file, run_example]   # the same tools as issue_writer (SPEC_ISSUE_WRITER_FLASH)
   issue_writer: [list_files, search_files, read_file, run_example]   # SPEC_ISSUE_WRITER: read tools on a copy of a frozen commit; run_example (SPEC_EXAMPLE_GATE 4(1)): the model's example code runs in the sandbox, no network, tree read-only
   project_reader: [list_files, search_files, read_file]   # SPEC_PROJECT_RESEARCH: read tools only on a copy of a frozen commit; nothing runs, nothing is written
 
@@ -502,6 +503,7 @@ roles:
     max_output_tokens: 3000
     timeout_s: 120
   issue_writer:
+    # Since 2026-12-06 this role serves only the PRD writer and the environment proposer (the issue writer is `issue_writer_flash` below).
     # SPEC_ISSUE_WRITER amendment 5 (Atha 2026-11-11, pilots/issue_writer_models_v1): Haiku 5.5 through OpenRouter,
     # the only model that flagged the API data the issue needs (3/3; DeepSeek 0/3), 5x faster. K4 was DeepSeek V4.1
     # Flash (2026-11-09). One SubmitIssue holds the whole issue and the reply, so the drafter's output room.
@@ -509,6 +511,14 @@ roles:
     max_output_tokens: 32000
     timeout_s: 180
     params: {extra_body: {reasoning: {effort: low}}}   # 2026-12-04 (Atha "A"): a POS PRD turn spent 19,805 of 32,000 output tokens on reasoning and never submitted; with low: reasoning <= 4,050, submitted (job j20261204_090112_c4bb)
+  # SPEC_ISSUE_WRITER_FLASH (Atha 2026-12-06): the ISSUE writer is DeepSeek V4.1 Flash with low reasoning effort (pilots/issue_writer_models_v2: with the prompt's added bullet it flagged the
+  # unconfirmed API data 3 of 3 and found 5 to 7 of 7 clashes, at about $0.022 and 93 s a turn against Haiku's $0.0048 and 21 s). The role `issue_writer` above now serves only
+  # `prd_writer` and `router/env_propose.py` (Haiku, unchanged: the pilot did not measure them).
+  issue_writer_flash:
+    model: "openrouter:deepseek/deepseek-v4.1-flash-1017"
+    max_output_tokens: 32000
+    timeout_s: 180
+    params: {extra_body: {reasoning: {effort: low}}}
   # SPEC_PROJECT_RESEARCH (F67, Atha 2026-12-02): the project reader reads a frozen copy of a project and submits a report with checked quotes.
   # Haiku 5.5 at first (the issue writer's model), DeepSeek V4.1 Flash since 2026-12-06 (one run each on pos-kafe: Flash read wider and cheaper: SPEC_READER_DEFAULT_FLASH); no fallback_models (a fallback would be a free model that may
   # train on the project's files: gateway.check_use refuses those for a role with repository tools). Compared with other models after PR 3.

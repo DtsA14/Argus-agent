@@ -518,7 +518,7 @@ def test_the_turn_seconds_come_from_its_start():
 def test_a_reply_without_an_issue_offers_no_start_until_an_issue_exists(tmp_path):
     s = Svc(tmp_path)
     s.env.model = tiw.StrictScriptedChatModel(script=[tiw.ONLY])
-    s.env.deps.models["issue_writer"] = s.env.model
+    s.env.deps.models[tiw.role_of(s.env.cfg)] = s.env.model
     try:
         s.new_job()
         _, _, text = s.request("GET", f"/issues/{JOB}")

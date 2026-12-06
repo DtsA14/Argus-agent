@@ -408,7 +408,7 @@ def test_the_new_gateway_models_are_pinned_and_priced_at_their_list_price(ref):
 def test_a_long_context_tier_through_the_gateway_is_bounded_on_the_heuristic_count(ref, bound):
     from codetask import issue_writer as iw
     cfg = load_config()
-    cfg["roles"]["issue_writer"]["model"] = ref
+    cfg["roles"][cfg["issue_writer"]["role"]]["model"] = ref
     cfg["issue_writer"]["turn"]["max_input_tokens"] = bound + 1
     with pytest.raises(ConfigError, match=f"set max_input_tokens to {bound:,} or less"):
         iw.settings(cfg)
