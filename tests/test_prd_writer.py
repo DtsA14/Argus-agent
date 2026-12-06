@@ -59,7 +59,9 @@ def submit(args=None, id="s"):
 
 def cfg_for(repo, **turn):
     c = load_config()
-    c["roles"]["issue_writer"]["model"] = "fake:scripted"
+    role = c["prd_writer"]["role"]                                  # the role the PRD writer resolves (prd_writer_flash since 2026-12-06), never the literal name
+    c["roles"][role]["model"] = "fake:scripted"
+    assert c["roles"][role]["model"].startswith("fake:") and role in c["tools"] and role != c["issue_writer"]["role"]      # the guard: the fake sits on the PRD writer's own role
     c["issue_writer"]["repos"] = {"demo": {"path": str(repo), "environment": ENV}}
     c["prd_writer"]["turn"].update(turn)
     c["prd_writer"]["viewer_repos"] = ["demo"]        # PENDING H8: the test repository is a viewer repository, so the path checks stay on
@@ -72,7 +74,7 @@ class Env:
         self.model = StrictScriptedChatModel(script=list(script))
         self.cfg, self.said = cfg_for(self.repo, **turn), []
         self.deps = rj.Deps(confirm=lambda t: True, get_key=lambda: "unused", isatty=lambda: True,
-                            models={"issue_writer": self.model}, clock=lambda: "2026-11-16T12:00:00Z",
+                            models={self.cfg["prd_writer"]["role"]: self.model}, clock=lambda: "2026-11-16T12:00:00Z",
                             echo=self.said.append)
 
     def new(self, message=FIRST, **kw):
@@ -256,7 +258,7 @@ def test_the_clash_round_trip_per_item(tmp_path):
     swapped = prd_args([{**a, "clash_check": cb, "clashes": clash}, {**b, "clash_check": ca, "clashes": clash}])
     good = prd_args([{**a, "clash_check": ca, "clashes": clash}, {**b, "clash_check": cb, "clashes": clash}])
     env.model = StrictScriptedChatModel(script=[submit(first, "s1"), submit(swapped, "s2"), submit(good, "s3")])
-    env.deps.models = {"issue_writer": env.model}
+    env.deps.models = {env.cfg["prd_writer"]["role"]: env.model}
     job = env.new()
     r = env.rejections()
     assert len(r) == 2 and job.data["state"] == pj.AWAITING_HUMAN and job.data["prd_turns"][0]["submits"] == 3
@@ -268,7 +270,8 @@ def test_the_clash_round_trip_per_item(tmp_path):
 
 def test_the_issue_with_its_clash_list_may_not_pass_the_per_issue_limit(tmp_path):
     clash = [{"file": "src/list.test.js", "line": 2, "why": "w" * 290}] * 2
-    long_issue = issue_text(extra=" " + "x" * (3990 - len(issue_text())), clashes=True)
+    lim = load_config()["prd_writer"]["item_max"]                 # 5000: the issue alone is under it, the clash list the harness adds takes it over
+    long_issue = issue_text(extra=" " + "x" * (lim - 10 - len(issue_text())), clashes=True)
     a = item(text=long_issue, touches=["expect(cell)"], clashes=clash, clash_check=code_for(Env(tmp_path / "q", []), "expect(cell)"))
     env = Env(tmp_path, [submit(prd_args([a])), submit(prd_args([item()]))])
     env.new()
@@ -632,14 +635,106 @@ def test_a_very_long_path_is_refused(tmp_path):
 
 
 def test_the_issue_limit_counts_the_newline_the_queue_counts(tmp_path):
-    for length, ok in ((3999, True), (4000, False)):
+    """prd_writer.item_max (5000 since 2026-12-06): the writer's gate and the queue's check are the same number, and both count the newline the stored issue ends with."""
+    lim = load_config()["prd_writer"]["item_max"]
+    assert lim == 5000
+    for length, ok in ((lim - 1, True), (lim, False)):
         text = issue_text(extra=" " + "x" * (length - len(issue_text()) - 1))
         assert len(text) == length
         env = Env(tmp_path / str(length), [submit(prd_args([item(text=text)])), submit()])
         env.new()
         assert (env.rejections() == []) is ok
         if not ok:
-            assert "item 1: the issue with the clash list the harness adds has 4001 characters" in env.rejections()[0]
+            assert f"item 1: the issue with the clash list the harness adds has {lim + 1} characters, 1 more than {lim}: cut at least 1 characters" in env.rejections()[0]
+
+
+def test_the_queue_refuses_an_issue_over_item_max_and_takes_one_at_it(tmp_path):
+    cfg = load_config()
+    assert rq.item_max(cfg) == pj.item_max(cfg) == 5000
+    for n, ok in ((5000, True), (5001, False)):
+        got = None
+        try:
+            rq.validate_new(repo="demo", commit="0" * 40, max_usd=1.0, issues=["x" * n], cfg={**cfg, "issue_writer": {**cfg["issue_writer"], "repos": {"demo": {"path": str(tmp_path), "environment": ENV}}}},
+                            queues_dir=tmp_path / "q", jobs_dir=tmp_path / "j")
+        except Exception as e:
+            got = str(e)
+        assert (got is None or "issue 1:" not in got) is ok, got
+        if not ok:
+            assert "issue 1:" in got and "5000" in got
+
+
+def test_item_max_must_be_a_whole_number_in_the_contracts_bounds():
+    cfg = load_config()
+    for bad in (999, 8001, 4999.5, True, "5000", None):
+        c = json.loads(json.dumps(cfg))
+        c["prd_writer"]["item_max"] = bad
+        with pytest.raises(rj.Refused, match="item_max"):
+            rq.item_max(c)
+    for good in (1000, 8000):
+        c = json.loads(json.dumps(cfg))
+        c["prd_writer"]["item_max"] = good
+        assert rq.item_max(c) == good
+    c = json.loads(json.dumps(cfg))
+    del c["prd_writer"]["item_max"]
+    assert rq.item_max(c) == int(c["issue_writer"]["message_max"])                  # a config without the key keeps the old bound
+
+
+def test_the_folder_check_reads_a_legal_issue_of_the_largest_size(tmp_path):
+    """prd.py read at 4000 * 4 + 64 bytes: a 5000-character issue of 4-byte characters (and up to the contract's 8000) must be read whole."""
+    assert rp.PRD_ITEM_READ == 8000 * 4 + 64
+
+
+def test_a_refused_item_says_by_how_many_characters_to_cut(tmp_path):
+    over = 137
+    text = issue_text(extra=" " + "x" * (5000 - len(issue_text()) - 1 + over))
+    env = Env(tmp_path, [submit(prd_args([item(text=text)])), submit()])
+    env.new()
+    r = env.rejections()[0]
+    assert f"has {5000 + over + 1} characters, {over + 1} more than 5000: cut at least {over + 1} characters" in r
+
+
+def test_the_total_refusal_names_the_excess_and_the_lengths_and_no_issue_text(tmp_path):
+    count = pw.TOTAL_MAX // 3400 + 1
+    secret = "ZQXJ-UNIQUE-ISSUE-WORDS"
+    items = [item(f"Item {n}", creates=[f"name_{n}"], text=issue_text(f"Item {n}", extra=" " + secret + " " + "x" * 3400)) for n in range(1, count + 1)]
+    env = Env(tmp_path, [submit(prd_args(items)), submit(prd_args(items[:1]))])
+    env.new()
+    r = env.rejections()[0]
+    total = int(r.split("have ")[1].split(" ")[0])
+    over = total - pw.TOTAL_MAX
+    assert over > 0 and f"{over} more than {pw.TOTAL_MAX}: cut at least {over} characters in all" in r
+    assert "lengths now are item 1: " in r and f"item {count}: " in r and secret not in r and "at least " + str(total) not in r
+
+
+def test_an_item_refused_by_its_own_gate_is_not_measured_and_the_total_is_a_floor(tmp_path):
+    count = pw.TOTAL_MAX // 3400 + 1
+    items = [item(f"Item {n}", creates=[f"name_{n}"], text=issue_text(f"Item {n}", extra=" " + "x" * 3400)) for n in range(1, count + 1)]
+    items[1]["touches"] = ["no_such_name_anywhere_in_the_repo"]
+    env = Env(tmp_path, [submit(prd_args(items)), submit(prd_args(items[:1]))])
+    env.new()
+    big = [r for r in env.rejections()[0].split("\n") if "the issues together have" in r]
+    assert big and "have at least " in big[0] and "item 2: not measured (refused above)" in big[0]
+
+
+def test_the_prompt_names_the_numbers_it_enforces(tmp_path):
+    for runs in (False, True):
+        text = pw.system_for(runs, False, 5000)
+        assert "36000" in text and "5000" in text and "4000" not in text.replace("14000", "")
+    assert "7777" in pw.system_for(True, False, 7777) and "7777" in pw.system_for(False, False, 7777)
+
+
+def test_the_real_config_gives_the_prd_writer_its_own_flash_role_with_room_and_time():
+    c = load_config()
+    role = c["prd_writer"]["role"]
+    r = c["roles"][role]
+    assert role == "prd_writer_flash" and r["model"] == "openrouter:deepseek/deepseek-v4.1-flash-1017" and "fallback_models" not in r
+    assert r["params"] == {"extra_body": {"reasoning": {"effort": "low"}}}
+    assert r["max_output_tokens"] == 64000 and r["timeout_s"] >= r["max_output_tokens"] / 145            # a whole reply at the measured 145 tokens a second
+    assert c["tools"][role] == c["tools"]["issue_writer"] == ["list_files", "search_files", "read_file", "run_example"]
+    assert c["roles"]["issue_writer_flash"]["max_output_tokens"] == 32000                                   # the issue writer's turn cap ($0.10) cannot take two worst cases at 64,000
+    lim = iw.settings(rj.stage_config(c, c["prd_writer"]["turn"]["cap_usd"]), "prd_writer")
+    assert lim["max_input_tokens"] == 150000 and lim["attempt_usd"] <= 0.30
+    ri._preflight(c, c["prd_writer"]["max_usd"], "prd_writer")
 
 
 def test_the_gate_checks_with_the_queues_and_jobs_directories_it_was_given(tmp_path, monkeypatch):
@@ -731,7 +826,7 @@ def test_the_stage_records_what_the_gate_refused_by_kind(tmp_path):
     env.model = StrictScriptedChatModel(script=[
         submit(prd_args([a]), "s1"), submit(prd_args([{**a, "clash_check": code, "clashes": clash}, blocked]), "s2"),
         submit(prd_args([{**a, "clash_check": code, "clashes": clash}]), "s3")])
-    env.deps.models = {"issue_writer": env.model}
+    env.deps.models = {env.cfg["prd_writer"]["role"]: env.model}
     job = env.new()
     assert job.data["stages"]["w1"]["rejections"] == {"clash_check": 1, "folder_check": 1}
     assert job.data["prd_turns"][0]["rejections"] == {"clash_check": 1, "folder_check": 1}
@@ -1084,15 +1179,15 @@ def test_the_total_limit_is_exact(tmp_path):
 def test_the_real_prd_writer_settings_pass_the_long_context_guard_on_the_real_model():
     """The fake model of cfg_for has no long_context_above, so the guard never ran in the other tests: run it on the real config and the real role."""
     cfg = rj.stage_config(load_config(), 0.30)
-    assert cfg["roles"]["issue_writer"]["model"].startswith("openrouter:anthropic/claude-haiku")
+    assert cfg["roles"][cfg["prd_writer"]["role"]]["model"] == "openrouter:deepseek/deepseek-v4.1-flash-1017"
     got = iw.settings(cfg, "prd_writer")
-    assert got["max_input_tokens"] == 40000 and pw.VERSIONS["SubmitPRD"] == "3"
+    assert got["max_input_tokens"] == 150000 and pw.VERSIONS["SubmitPRD"] == "3"
 
 
 def test_the_limits_agree_with_each_other_and_the_total_is_pinned():
     from router import cards
     assert int(load_config()["prd_writer"]["max_items"]) <= rq.QUEUE_MAX_ITEMS == cards.ITEMS_MAX == 15
-    assert pw.TOTAL_MAX == 28000
+    assert pw.TOTAL_MAX == 36000 and int(load_config()["prd_writer"]["item_max"]) == 5000
 
 
 def test_an_item_that_serves_its_own_endpoints_without_api_passes_the_path_check(tmp_path):
@@ -1105,5 +1200,6 @@ def test_an_item_that_serves_its_own_endpoints_without_api_passes_the_path_check
 
 def test_the_issue_writer_role_asks_for_low_reasoning():
     """2026-12-04: a PRD turn spent 19,805 of 32,000 output tokens on reasoning and never submitted; with effort low the same prompt submitted (reasoning at most 4,050)."""
-    role = load_config()["roles"]["issue_writer"]
-    assert role["params"] == {"extra_body": {"reasoning": {"effort": "low"}}}
+    c = load_config()
+    for role in (c["roles"][c["prd_writer"]["role"]], c["roles"]["issue_writer"]):               # the PRD writer's own role and the one Haiku keeps for the environment proposer
+        assert role["params"] == {"extra_body": {"reasoning": {"effort": "low"}}}

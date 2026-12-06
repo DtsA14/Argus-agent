@@ -239,7 +239,7 @@ def test_an_unfinished_queue_on_the_repository_blocks_the_check_and_the_approval
     (lambda d: (d / "issue-2.md").unlink(), "issue-2.md"),
     (lambda d: (d / "extra.txt").write_text("x"), "unexpected entries"),
     (lambda d: (d / "issue-1.md").write_bytes(b"\xff\xfe bad"), "UTF-8"),
-    (lambda d: (d / "issue-1.md").write_text("x" * 20000), "larger than"),
+    (lambda d: (d / "issue-1.md").write_text("x" * (rp.PRD_ITEM_READ + 1)), "larger than"),
     (lambda d: (d / "issue-2.md").write_text("  "), "is empty"),
     (lambda d: (d / "PRD.md").write_text("x" * 300000), "larger than"),
 ])

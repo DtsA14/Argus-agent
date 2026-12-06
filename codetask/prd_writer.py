@@ -22,7 +22,8 @@ from .tools import ListFiles, ReadFile, SearchFiles, Toolbox
 WRITTEN, FAILED, BLOCKED, FAILED_BUDGET = iw.WRITTEN, iw.FAILED, iw.BLOCKED, iw.FAILED_BUDGET
 VERSIONS = {"ListFiles": "2", "SearchFiles": "2", "ReadFile": "3", "SubmitPRD": "3", "RunExample": "1"}
 PRD_MAX = 8000                      # characters of PRD.md (SPEC 3.4: the revision turn carries the previous folder)
-TOTAL_MAX = 28000                   # characters of all the issues together (one submit must fit max_output_tokens); 16000 until 2026-12-04
+TOTAL_MAX = 36000                   # characters of all the issues together (one submit must fit roles.prd_writer_flash.max_output_tokens, 64,000 with its reasoning); 28000 until 2026-12-06 (Atha), 16000 until 2026-12-04
+ITEM_MAX = 4000                     # the default of one issue (text, clash list and examples); the config value is `prd_writer.item_max` (router/prd_job.item_max), 8000 at most (acceptance MAX_ISSUE)
 PATHS_MAX, FIELDS_MAX, CREATES_MAX, FIELD_MAX, PATH_LEN_MAX = 10, 20, 12, 120, 200
 CLASH_KEYS = {"file", "line", "why"}
 TOP_KEYS = {"reply", "prd_md", "items", "questions", "notes"}
@@ -188,6 +189,7 @@ def items_gate(args, *, source, environment, max_items, item_max, examples=None)
     if why:
         problems.append(why)
     out, total, hits = [], 0, 0
+    measured = {}                                   # measured[k] = the characters of item k's issue as stored (an item refused by its own gate has none)
     created = []                                    # created[k] = the names item k+1 creates
     for k, item in enumerate(items, 1):
         shape = _item_shape(item, k, problems)
@@ -226,15 +228,21 @@ def items_gate(args, *, source, environment, max_items, item_max, examples=None)
             continue
         text = res["issue"]
         if len(text) > item_max:
-            problems.append(f"item {k}: the issue with the clash list the harness adds has {len(text)} characters, "
-                            f"more than {item_max}: shorten it or its examples (the examples block counts too)")
+            over = len(text) - item_max
+            problems.append(f"item {k}: the issue with the clash list the harness adds has {len(text)} characters, {over} more than "
+                            f"{item_max}: cut at least {over} characters (the examples block counts too)")
         total += len(text)
+        measured[k] = len(text)
         hits += res["test_hits"]
         out.append({"issue": text, "paths": shape["paths"], "fields": shape["fields"], "touches": res["touches"],
                     "creates": shape["creates"], "clashes": res["clashes"],
                     **({"examples": res["examples"]} if res.get("examples") else {})})
     if total > TOTAL_MAX:
-        problems.append(f"the issues together have {total} characters, more than {TOTAL_MAX}: shorten them")
+        over = total - TOTAL_MAX
+        rows = [f"item {k}: {measured[k]}" if k in measured else f"item {k}: not measured (refused above)" for k in range(1, len(items) + 1)]
+        partial = len(measured) < len(items)          # an item refused by its own gate has no length yet: the sum is a floor
+        problems.append(f"the issues together have {'at least ' if partial else ''}{total} characters, {over} more than {TOTAL_MAX}: cut at least {over} "
+                        f"characters in all; the lengths now are {', '.join(rows)}; cut where an item is longest")
     if problems:
         return problems, None
     return [], {"reply": reply.strip(), "prd_md": prd_md.strip() + "\n", "items": out,
@@ -321,16 +329,17 @@ EXAMPLES_RULES = "\n".join([
     "- `examples` (this environment runs them): give each item concrete examples, as for a single issue (tiers same, whatif, after).{TRY} The harness RUNS the first item's examples on the code, and the others when that item's code job "
     "starts, on the code the items before it left. So an example of a later item that uses a name an earlier item `creates` is "
     "tier `after`; a `same` example of a later item must be true on today's code. Never write a number you did not see.",
-    "Every item with its examples block and clash list must fit item_max characters (the examples take up to 3000 of them): keep the "
+    "Every item with its examples block and clash list must fit {ITEM_MAX} characters (the examples take up to 3000 of them): keep the "
     "issue text short when you give many examples.",
 ])
 
 
-def system_for(runs, run_example):
-    """The PRD writer's system prompt: the rules, plus how to write examples only where the environment runs them."""
+def system_for(runs, run_example, item_max=ITEM_MAX):
+    """The PRD writer's system prompt: the rules, plus how to write examples only where the environment runs them, and the number of characters one issue may have."""
     if not runs:
-        return SYSTEM + "\n" + iw.NO_RUNNER_RULES
-    return SYSTEM + "\n" + EXAMPLES_RULES.replace("{TRY}", " Try them with RunExample." if run_example else "")
+        return (SYSTEM + "\n" + iw.NO_RUNNER_RULES + "\n"
+                + f"- Every item (its issue text with the clash list the harness adds) must fit {item_max} characters; a refusal says by how many to cut.")
+    return SYSTEM + "\n" + EXAMPLES_RULES.replace("{TRY}", " Try them with RunExample." if run_example else "").replace("{ITEM_MAX}", str(item_max))
 
 
 def ref_block(ref):
@@ -432,7 +441,7 @@ def run_prd_writer(*, run_id, runs_dir, cfg, inputs=None, resume=False, models=N
             return box.run({"name": name, "args": args}, step_key=key)["content"]
 
         def loop(caller):
-            return tool_loop(caller, memo, log, node="prd_writer", task_id=run_id, lim=lim, system=system_for(sup.runs, bool(sup.tools())),
+            return tool_loop(caller, memo, log, node="prd_writer", task_id=run_id, lim=lim, system=system_for(sup.runs, bool(sup.tools()), item_max),
                              prompt=prompt(inputs, lim), tools=[ListFiles, SearchFiles, ReadFile, *sup.tools(), SubmitPRD],
                              submit=SubmitPRD, versions={**VERSIONS, **sup.versions}, run_tool=run_tool, gate_submit=gate_submit,
                              crasher=crasher, nudge="Read what you need (maybe nothing), then call SubmitPRD.",

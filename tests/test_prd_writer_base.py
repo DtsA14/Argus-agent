@@ -106,7 +106,7 @@ def test_the_issue_gate_is_unchanged_by_the_new_parameters(tmp_path):
 def cfg_with_prd():
     cfg = load_config(str(ROOT / "config.yaml"))
     cfg["prd_writer"] = copy.deepcopy(cfg["issue_writer"])
-    cfg["prd_writer"]["role"] = "issue_writer"                       # the real config's PRD writer keeps the role issue_writer (Haiku): the issue writer's own role is issue_writer_flash since 2026-12-06
+    cfg["prd_writer"]["role"] = "issue_writer"                       # a synthetic PRD section on the issue writer's settings (Haiku bound below); the real config has its own prd_writer_flash role
     cfg["prd_writer"]["turn"]["max_input_tokens"] = 40000            # and Haiku's bound (the issue writer's section now says 150,000)
     cfg["prd_writer"]["turn"]["cap_usd"] = 0.25
     cfg["prd_writer"]["max_usd"] = 1.5
