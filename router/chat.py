@@ -31,7 +31,7 @@ BIND, PORT = "127.0.0.1", 8712                    # SPEC_CHAT_APP 2: 8712 while 
 PORTS = (8711, 8712)                              # SPEC_CHAT_APP 13.4: 8712 while the chat is built, 8711 after C4b; nothing else
 HOSTS = (f"{BIND}:{PORT}",)
 ORIGINS = (f"http://{BIND}:{PORT}",)                  # the one origin a POST may come from (11.2)
-POST_ROUTES = {"/api/prepare": "prepare", "/api/confirm": "confirm", "/api/manager/turn": "manager_turn"}   # the only POST routes; any other POST is a 405 (the turn route: SPEC_CHAT_MANAGER_P1 5)
+POST_ROUTES = {"/api/prepare": "prepare", "/api/confirm": "confirm", "/api/manager/turn": "manager_turn", "/api/topics/rename": "topic_rename", "/api/topics/archive": "topic_archive"}   # the only POST routes; any other POST is a 405 (the turn route: SPEC_CHAT_MANAGER_P1 5)
 PARAMS = {"repo", "message", "job", "reason", "sha", "ack", "auto_next", "queue", "source_job", "source_turn", "title", "topic", "note"}
 BODY_MAX = 16 * 1024                        # never "localhost": the viewer is localhost:8710 and shares its cookie jar
 UI_ID = re.compile(r"j[0-9]{8}_[0-9]{6}_[0-9a-f]{4}")
@@ -43,9 +43,9 @@ STATIC_TYPES = {"index.html": "text/html; charset=utf-8", "app.js": "text/javasc
                 "app.css": "text/css; charset=utf-8"}
 # The shipped files are pinned (like the viewer's sw.js): changing one means changing this line in the same change.
 STATIC_SHA256 = {
-    "index.html": "364fc691b3f8a905b46ec428d74efddc4bc4c38270397dcf3fca6dd07a3337e1",
-    "app.js": "fa0e9b8ef165bd97e41a28015930bbd13b1101ccfb659eaa5293c4b6078bf884",
-    "app.css": "2e4a15c310f007fb4fcfae44f524ba124edd2889ca0d67925ea2a1329fbfa5f6",
+    "index.html": "4e9e04ef267a07f17cd7273529263258d4e26ced578f8667fa1326e7a2850a50",
+    "app.js": "3e9df0e40702fb4f67e94fa302ef4f1b435ad4449e86784c5717a33874d61a4e",
+    "app.css": "e97847b85d0775ae1d104c6d995f867df832ddcec9b6c36928fae110faddacc4",
 }
 
 
@@ -333,7 +333,7 @@ class Handler(BaseHTTPRequestHandler):
         if a is not None and path == "/api/cap":                    # SPEC_CHAT_UI3C: the daily cap and the booked exposure, read only
             return self._json(200, a.cap_status())
         if a is not None and path == "/api/topics":                 # SPEC_FOREMAN_TOPICS: the topics, read from the links of the foreman sessions, read only
-            return self._json(200, a.topics())
+            return self._json(200, a.topics_view())
         if a is not None and path == "/api/budget":                 # SPEC_BUDGET_V2 part 1: the daily and monthly meters of actual spend, read only
             return self._json(200, a.budget_status())
         if a is not None and path == "/api/waiting":                # SPEC_CHAT_UI3B: what waits for the person, read only
@@ -454,8 +454,28 @@ class Handler(BaseHTTPRequestHandler):
             self._prepare(a, body, rec)
         elif route == "manager_turn":
             self._manager_turn(a, body, rec)
+        elif route in ("topic_rename", "topic_archive"):
+            self._topic_note(a, route, body, rec)
         else:
             self._confirm(a, body, rec)
+
+    def _topic_note(self, a, kind, body, rec):
+        """A rename or an archive of a topic in the drawer (SPEC_CHAT_SIDE_TOPICS 3): one tap, no card, no token, no CLI, no money. Every cheap refusal first, then the `attempt` line (no write
+        without it), then the write of the chat's own notes file, then the `ok` line. The audit holds the topic and, for a rename, the title's length and sha256: never the text."""
+        rec.update(action=kind)
+        if isinstance(body.get("topic"), str):
+            rec["topic"] = body["topic"][:AUDIT_STR] if UI_ID.fullmatch(body["topic"]) else "bad"
+        tid, vals = a.topic_note_check(kind, body)
+        if kind == "topic_rename":
+            rec.update(title_chars=len(vals["title"]), title_sha256=hashlib.sha256(vals["title"].encode("utf-8")).hexdigest())
+        else:
+            rec.update(archived=vals["archived"])
+        if not self._audit(a, **rec, attempt=kind):
+            raise Refusal(503, "audit", "the audit could not be written: nothing was changed")
+        out = a.topic_note_apply(kind, tid, vals)
+        rec["executed"] = True
+        self._audit(a, **{**rec, "ok": kind, "changed": out["changed"]})
+        self._json(200, out)
 
     def _manager_turn(self, a, body, rec):
         """One message to the foreman (SPEC_CHAT_MANAGER_P1 5): exactly {session, message}; every gate of the route, ONE audit line BEFORE the run starts (no text), then the one argv

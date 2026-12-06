@@ -1768,8 +1768,7 @@
       b.setAttribute("aria-pressed", (inChat ? t === "chat" : t === m) ? "true" : "false");
     });
     issueForm.hidden = !inChat;
-    stream.hidden = m === "topics" || m === "jobs";       // F53: Topics and Jobs are pages of their own
-    document.getElementById("topics-page").hidden = m !== "topics";
+    stream.hidden = m === "jobs";                         // F53: Jobs is a page of its own (the topics are in the drawer)
     document.getElementById("jobs-page").hidden = m !== "jobs";
     setChrome();
     researchSeq++;
@@ -1787,7 +1786,6 @@
     else if (m === "decide") { loadDecisions(); renderDecisions(); }
     else if (m === "cards") { loadCards(); renderCards(); }
     else if (m === "cost") { capInfo = null; renderCost(); loadCap(); }
-    else if (m === "topics") { drawTopics(); loadTopics(); }
     else if (m === "jobs") { load(); }
     else { renderOverview(); }
   }
@@ -1844,7 +1842,7 @@
   document.getElementById("composer").addEventListener("submit", function (e) { e.preventDefault(); });
   document.getElementById("menu-queue").addEventListener("click", function () { setMode("cards"); });
   document.getElementById("menu-decide").addEventListener("click", function () { setMode("decide"); });
-  document.getElementById("new-topic").addEventListener("click", openNewTopic);
+  document.getElementById("new-topic").addEventListener("click", function () { closeSide(); openNewTopic(); });
   // ---- P3: the foreman (SPEC_CHAT_MANAGER_P1, P2b). A session is one confirmation; its turns are POST /api/manager/turn with the session and the message, nothing else.
   // The foreman's words and its proposals are text from a model: put on the page as text, labelled, never as a card. A proposal is not a start: its button only
   // PREPARES (the same card, the same Confirm as a typed form), and says where the text came from.
@@ -1870,6 +1868,162 @@
     var m = Math.floor(s / 60);
     return Math.floor(m / 60) + " h " + (m % 60) + " min";
   }
+  // ---- SPEC_CHAT_SIDE_TOPICS: the topics drawer. A row opens its topic; "..." gives Rename and Archive (an archived row: Restore). Rename and archive are one tap: no card, no token; the two POSTs carry
+  // exactly {topic, title} and {topic, archived}. The page applies nothing before the server answers; a refusal shows under the list. A poll never redraws a rename box or an open row menu.
+  var side = { open: false, query: "", folded: true, menu: null, renaming: null, busy: false };
+  var sideEl = document.getElementById("side"), sideBack = document.getElementById("side-backdrop"), sideBtn = document.getElementById("side-open"), sideNote = document.getElementById("side-note");
+  function sideSay(text) { sideNote.textContent = text || ""; }
+  function topicRows() { return (topicsInfo && topicsInfo.topics) || []; }
+  function openSide() {
+    if (side.open) { return; }
+    closeMenu();
+    side.open = true;
+    side.menu = null;
+    side.renaming = null;
+    sideSay("");
+    sideEl.hidden = false;
+    sideBack.hidden = false;
+    document.querySelector("main").inert = true;
+    sideBtn.setAttribute("aria-expanded", "true");
+    sideDraw();
+    loadTopics();
+    window.requestAnimationFrame(function () { sideEl.classList.add("open"); sideBack.classList.add("open"); });
+    document.getElementById("side-close").focus();
+  }
+  function closeSide() {
+    if (!side.open) { return; }
+    side.open = false;
+    side.menu = null;
+    side.renaming = null;
+    sideEl.classList.remove("open");
+    sideBack.classList.remove("open");
+    sideEl.hidden = true;                                 // at once: nothing waits for a transition, so reduced motion needs no case
+    sideBack.hidden = true;
+    document.querySelector("main").inert = false;
+    sideBtn.setAttribute("aria-expanded", "false");
+    sideBtn.focus();
+  }
+  function sideSave(path, body, then) {
+    if (side.busy) { return; }
+    side.busy = true;
+    sideSay("");
+    post(path, body).then(function () {
+      side.busy = false;
+      side.menu = null;
+      side.renaming = null;
+      if (then) { then(); }
+      loadTopics();
+    }).catch(function (e) {
+      side.busy = false;
+      sideSay(e && e.message ? String(e.message) : "Could not save");
+    });
+  }
+  function sideRename(t, value) {
+    sideSave("/api/topics/rename", { topic: t.id, title: value.trim() }, function () { if (mode === "manager" && mgr.topic === t.id) { loadManager(); } });
+  }
+  function sideArchive(t, flag) {
+    sideSave("/api/topics/archive", { topic: t.id, archived: flag }, function () { if (flag && mgr.topic === t.id) { openNewTopic(); } });
+  }
+  function sideRow(t, archived) {
+    var li = el("li", "srow"), title = String(t.title);
+    if (!archived && side.renaming === t.id) {
+      var box = el("input", "srename");
+      box.type = "text";
+      box.maxLength = 60;
+      box.autocomplete = "off";
+      box.value = title;
+      box.setAttribute("aria-label", "Rename topic");
+      box.addEventListener("keydown", function (e) {
+        if (e.key === "Enter") { e.preventDefault(); sideRename(t, box.value); }
+        else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); side.renaming = null; sideDraw(); }
+      });
+      li.appendChild(box);
+      var ok = el("button", "sgo", "Save");
+      ok.type = "button";
+      ok.addEventListener("click", function () { sideRename(t, box.value); });
+      var no = el("button", "sno", "Cancel");
+      no.type = "button";
+      no.addEventListener("click", function () { side.renaming = null; sideDraw(); });
+      li.appendChild(ok);
+      li.appendChild(no);
+      window.setTimeout(function () { box.focus(); box.select(); }, 0);
+      return li;
+    }
+    var main = el("button", "sbtn");
+    main.type = "button";
+    main.appendChild(el("span", "jt", title));
+    if (!archived) {
+      var sub = el("span", "js"), st = topicState(t), w = whenText(t.updated_at);
+      sub.appendChild(el("span", "state " + st[1], st[0]));
+      if (w) { sub.appendChild(el("span", null, " · " + w)); }
+      main.appendChild(sub);
+      if (mgr.topic === t.id) { main.setAttribute("aria-current", "true"); }
+      main.addEventListener("click", function () { closeSide(); openTopic(t.id); });
+    } else {
+      main.disabled = true;                               // an archived topic is not opened; its one action is Restore
+    }
+    li.appendChild(main);
+    var more = el("button", "smore", archived ? "Restore" : "⋯");
+    more.type = "button";
+    more.setAttribute("aria-label", (archived ? "Restore " : "Options for ") + title);
+    if (!archived) { more.setAttribute("aria-haspopup", "menu"); more.setAttribute("aria-expanded", side.menu === t.id ? "true" : "false"); }
+    more.addEventListener("click", function () {
+      if (archived) { sideArchive(t, false); return; }
+      side.menu = side.menu === t.id ? null : t.id;
+      sideDraw();
+    });
+    li.appendChild(more);
+    if (!archived && side.menu === t.id) {
+      var menu = el("div", "smenu");
+      menu.setAttribute("role", "menu");
+      var rn = el("button", null, "Rename");
+      rn.type = "button";
+      rn.setAttribute("role", "menuitem");
+      rn.addEventListener("click", function () { side.menu = null; side.renaming = t.id; sideDraw(); });
+      var ar = el("button", null, "Archive");
+      ar.type = "button";
+      ar.setAttribute("role", "menuitem");
+      ar.addEventListener("click", function () { sideArchive(t, true); });
+      menu.appendChild(rn);
+      menu.appendChild(ar);
+      li.appendChild(menu);
+    }
+    return li;
+  }
+  function sideDraw() {
+    var ul = document.getElementById("topics"), ula = document.getElementById("topics-archived"), empty = document.getElementById("topics-empty"), fold = document.getElementById("side-archived");
+    var q = side.query.trim().toLowerCase();
+    var rows = topicRows().filter(function (t) { return !q || String(t.title).toLowerCase().indexOf(q) !== -1; });
+    var live = rows.filter(function (t) { return !t.archived; }), gone = rows.filter(function (t) { return t.archived; });
+    clear(ul);
+    clear(ula);
+    live.forEach(function (t) { ul.appendChild(sideRow(t, false)); });
+    gone.forEach(function (t) { ula.appendChild(sideRow(t, true)); });
+    empty.hidden = !topicsInfo || topicRows().length > 0;
+    fold.textContent = "Archived (" + gone.length + ")";
+    fold.setAttribute("aria-expanded", side.folded ? "false" : "true");
+    fold.hidden = topicRows().every(function (t) { return !t.archived; });
+    ula.hidden = side.folded || fold.hidden;
+    document.getElementById("side-more").hidden = fold.hidden;                // no "More" label over nothing
+  }
+  function sideBusyDrawing() { return side.open && (side.renaming !== null || side.menu !== null); }
+  sideBtn.addEventListener("click", openSide);
+  sideBack.addEventListener("click", closeSide);
+  document.getElementById("side-close").addEventListener("click", closeSide);
+  document.getElementById("side-archived").addEventListener("click", function () { side.folded = !side.folded; sideDraw(); });
+  document.getElementById("side-search").addEventListener("input", function () { side.query = this.value; sideDraw(); });
+  document.addEventListener("keydown", function (e) {
+    if (!side.open) { return; }
+    if (e.key === "Escape") {
+      if (side.menu !== null) { side.menu = null; sideDraw(); } else { closeSide(); }
+    } else if (e.key === "Tab") {                         // keep the focus inside the drawer
+      var f = Array.prototype.filter.call(sideEl.querySelectorAll("button,input"), function (x) { return !x.disabled && !x.hidden && x.offsetParent !== null; });
+      if (!f.length) { return; }
+      var first = f[0], last = f[f.length - 1];
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    }
+  });
   // SPEC_FOREMAN_TOPICS C2: the topics come from the server (a name and a chain of sessions); the page shows the chosen one, else the newest with an open session, else the newest.
   var topicsInfo = null;
   function loadTopics() {
@@ -1905,25 +2059,8 @@
     if (d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate()) { return "today " + hh; }
     return d.getDate() + " " + MONTHS[d.getMonth()] + " " + hh;
   }
-  function drawTopics() {                                // the Topics page: one row per topic, newest first; a title is whole words (the server cuts it), the state is a label, the time says which one it is
-    var ul = document.getElementById("topics"), empty = document.getElementById("topics-empty");
-    clear(ul);
-    var rows = (topicsInfo && topicsInfo.topics) || [];
-    empty.hidden = !topicsInfo || rows.length > 0;
-    rows.forEach(function (t) {
-      var li = el("li"), b = el("button", "job");
-      b.type = "button";
-      b.appendChild(el("span", "jt", String(t.title)));
-      var sub = el("span", "js"), st = topicState(t);
-      sub.appendChild(el("span", "state " + st[1], st[0]));
-      var w = whenText(t.updated_at);
-      if (w) { sub.appendChild(el("span", null, " · " + w)); }
-      if (typeof t.sessions === "number" && t.sessions > 1) { sub.appendChild(el("span", null, " · " + t.sessions + " sessions")); }
-      b.appendChild(sub);
-      b.addEventListener("click", function () { openTopic(t.id); });
-      li.appendChild(b);
-      ul.appendChild(li);
-    });
+  function drawTopics() {                                // the drawer's list; a poll leaves a rename box and an open row menu alone
+    if (!sideBusyDrawing()) { sideDraw(); }
   }
   function loadManager() {
     var my = ++mgr.seq;
@@ -1931,7 +2068,7 @@
       if (mode !== "manager" || my !== mgr.seq) { return; }
       topicsInfo = t;
       drawTopics();
-      var rows = t.topics || [], pick = null;
+      var rows = (t.topics || []).filter(function (x) { return !x.archived; }), pick = null;
       if (mgr.want) {                                   // a session was just confirmed: show the topic whose newest session it is, when it appears
         pick = rows.filter(function (x) { return x.latest && x.latest.id === mgr.want; })[0] || null;
         if (pick) { mgr.want = null; }

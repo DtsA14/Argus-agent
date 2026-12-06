@@ -38,7 +38,9 @@ def test_the_confirm_button_is_off_until_the_servers_delay_and_not_a_submit():
 
 
 def test_the_confirm_button_is_never_focused_or_a_default():
-    assert ".focus(" not in JS and "autofocus" not in JS and "autofocus" not in HTML
+    DRAWER = JS.split("// ---- SPEC_CHAT_SIDE_TOPICS: the topics drawer")[1].split("// SPEC_FOREMAN_TOPICS C2")[0]
+    assert ".focus(" not in JS.replace(DRAWER, "") and "autofocus" not in JS and "autofocus" not in HTML           # only the drawer moves the focus, and only to its own close button, the button that opened it and the rename box
+    assert sorted(re.findall(r"([\w\-\".()]+)\.focus\(", DRAWER)) == sorted(['document.getElementById("side-close")', "sideBtn", "box", "first", "last"]) and "Confirm" not in DRAWER
     assert 'el("button", "go", "Confirm")' in JS and JS.count("\"Confirm\")") == 1
     # the card is built outside the form: the form holds the composer only, and its one button is Siapkan (prepare: spends nothing)
     form = re.search(r'<form id="issue-form".*?</form>', HTML, re.S).group(0)
@@ -390,21 +392,27 @@ def test_the_prd_form_fills_the_repository_list_and_hides_nothing():
 
 # ---- F53: the bottom bar is Chat | Topics | Jobs | Cost, the two pages, no side panel ---------------------------------------------------------
 
-def test_the_bottom_bar_is_chat_topics_jobs_cost_and_the_waiting_badge_is_on_jobs():
+def test_the_bottom_bar_is_chat_jobs_cost_and_the_waiting_badge_is_on_jobs():
     tabs = re.findall(r'data-tab="(\w+)"', HTML)
-    assert tabs == ["chat", "topics", "jobs", "cost"]
+    assert tabs == ["chat", "jobs", "cost"]                                      # SPEC_CHAT_SIDE_TOPICS: the topics are in the drawer
     assert re.search(r'data-tab="jobs"[^>]*>Jobs<svg.*?<span id="decide-badge" class="badge" hidden></span></button>', HTML, re.S)
 
 
-def test_the_side_panel_is_gone_and_the_job_list_and_the_topic_list_are_pages_of_the_main_column():
-    for gone in ('id="panel"', 'id="scrim"', 'id="open-panel"', 'id="close-panel"', 'id="new-request-panel"', 'id="topics-block"', "All jobs"):
+def test_the_old_side_panel_is_gone_the_jobs_page_is_a_page_and_the_topics_are_in_the_drawer_outside_main():
+    for gone in ('id="panel"', 'id="scrim"', 'id="open-panel"', 'id="close-panel"', 'id="new-request-panel"', 'id="topics-block"', 'id="topics-page"', "All jobs"):
         assert gone not in HTML
-    main = HTML.split("<main>")[1]
-    topics = main.split('<section id="topics-page"')[1].split("</section>")[0]
+    main = HTML.split("<main>")[1].split("</main>")[0]
     jobs = main.split('<section id="jobs-page"')[1].split("</section>")[0]
-    assert 'id="new-topic"' in topics and 'id="topics"' in topics and 'id="topics-empty"' in topics and " hidden" in main.split('<section id="topics-page"')[1].split(">")[0]
     for need in ('id="composer"', 'id="query"', 'id="filters"', 'id="threads"', 'id="skipped"', 'id="panel-cost"', 'id="viewer-link"'):
         assert need in jobs
+    assert 'id="side-open"' in main.split("</header>")[0] and 'aria-controls="side"' in main and 'aria-expanded="false"' in main.split("</header>")[0]
+    assert 'id="side"' not in main and 'id="side-backdrop"' not in main                                # outside <main>: main can be made inert while the drawer is open
+    side = HTML.split('<aside id="side"')[1].split("</aside>")[0]
+    assert 'role="dialog"' in HTML and 'aria-modal="true"' in HTML and " hidden" in HTML.split('<aside id="side"')[1].split(">")[0]
+    for need in ('id="side-close"', 'id="side-search"', 'maxlength="60"', 'aria-label="Search topics"', 'id="topics"', 'id="topics-empty"', 'id="side-archived"', 'id="topics-archived"',
+                 'id="side-note"', 'aria-live="polite"', 'id="new-topic"'):
+        assert need in side or need in HTML.split('<aside id="side"')[1]
+    assert "<a " not in side and "style=" not in side and "<img" not in side
 
 
 def test_queue_and_the_old_decisions_view_are_in_the_more_menu_and_nothing_moves_the_money_from_there():
@@ -418,10 +426,10 @@ def test_the_plus_menu_has_no_new_issue_but_keeps_the_foreman_prd_and_research()
     assert 'data-mode="manager"' in menu and 'data-mode="prd"' in menu and 'data-mode="research"' in menu and 'data-mode="issue"' not in menu
 
 
-def test_set_mode_shows_one_page_and_hides_the_stream_for_topics_and_jobs():
+def test_set_mode_shows_one_page_and_hides_the_stream_for_jobs():
     sm = JS.split("function setMode(m)")[1].split("\n  }\n")[0]
-    assert 'stream.hidden = m === "topics" || m === "jobs";' in sm and 'getElementById("topics-page").hidden = m !== "topics";' in sm and 'getElementById("jobs-page").hidden = m !== "jobs";' in sm
-    assert 'else if (m === "topics") { drawTopics(); loadTopics(); }' in sm and 'else if (m === "jobs") { load(); }' in sm
+    assert 'stream.hidden = m === "jobs";' in sm and 'getElementById("jobs-page").hidden = m !== "jobs";' in sm and 'm === "topics"' not in sm
+    assert 'else if (m === "jobs") { load(); }' in sm
     assert "function closePanel() { }" in JS and "panel.classList" not in JS and "scrim" not in JS
 
 
