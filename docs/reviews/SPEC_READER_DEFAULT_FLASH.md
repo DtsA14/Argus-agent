@@ -42,3 +42,20 @@ DeepSeek's tool calling through the gateway failing mid-run (a FAILED reading co
 ## Rev 1 (2026-12-06, after the Opus review: GO WITH CHANGES, nine edits)
 
 The review confirmed: 90,000 is allowed by the real config for this model (it has no `long_context_above` price tier; the router's input margin is 1.5; `code_task.max_input_tokens_by_model` does not apply to the reader), the gateway refuses only free models (a paid one is pinned to Morph and DeepInfra with `data_collection: deny`), and the earlier choice of Haiku had no recorded privacy reason ("the issue writer's model at first; a cheaper model later is a strict config change"), so no recorded decision is reversed. Changes taken: `attempt_tokens` 2,000,000; the budget-exhausted end is FAILED (not BLOCKED); rollback is two lines; the mutants file is rewritten; the instruction wording is the reviewer's ("which needs a real user of that kind of product has (name the kind) ... which they do not (name the search that found nothing) ... ordered by what blocks daily use ... mark each need as the reader's suggestion, not something the files state") because absence cannot be quoted and the reader's own prompt says what the code does not settle is not stated as a fact; tests for the real preflight, Haiku refused at 90,000, the gateway pin and `data_collection: deny`; AGENTS.md covers argus-agent's files going to Morph and DeepInfra with Atha's words; one reading is started from the chat in the measurement; the comments in config.yaml are amended.
+
+## Result (2026-12-06, after the merge and the restart; the real config, no temporary file)
+
+Six readings with `roles.project_reader` = DeepSeek V4.1 Flash and `max_input_tokens` 90,000: five from the terminal (`argus pread new`, jobs in a scratch directory) and one STARTED FROM THE CHAT (`POST /api/prepare` and `/api/confirm` on the running service, so the writer's key and the gateway pin were the service's own; job `j20261206_141434_7680`, `via ui`, card: 27 files, 0 left out, "OpenRouter -> Morph/fp8, Deepinfra/fp8", caps $0.30).
+
+| reading | question | state | USD | files read | findings kept / dropped |
+|---|---|---|---|---|---|
+| pos-kafe (chat) | what a small cafe needs that is missing, ordered, marked as suggestions | REPORT_READY | 0.0246 | 10 | 8 / 0 |
+| pos-kafe | the same, from the terminal | REPORT_READY | 0.0315 | 9 | 9 / 0 |
+| pos-kafe | where the tax is computed, formula, can it be changed | REPORT_READY | 0.0080 | 7 | 12 / 0 |
+| pos-kafe | the three worst blockers for daily use | REPORT_READY | 0.0239 | 12 | 6 / 0 |
+| ledger-cli | where the monthly report is built and what it computes | REPORT_READY | 0.0106 | 6 | 10 / 0 |
+| ledger-cli | what a user of a command-line ledger would miss | REPORT_READY | 0.0186 | 11 | 9 / 0 |
+
+No FAILED, no BLOCKED, no dropped finding, $0.008 to $0.032 each ($0.118 in all). The two factual answers were checked by hand against the code and were right: the tax (`money.py` line 3 `TAX_PERCENT = 11`, lines 53-55, `sales.py` 197-202, the page's `PPN_PERSEN` at `pages.py` 1134, the default `tax_enabled` false in `web.py`; "can be switched off per transaction, the rate cannot be changed from the app") and the ledger-cli monthly report (`report.py` `build_report` 41-77, the `month_key = ...isoformat()[:7]` at line 56, `summarize` in `summary.py`, `category_expenses`, `filter_month`; and an `unknown` that the README does not document `--month`). The two needs readings (chat and terminal) each gave seven items, every need marked "saran pembaca" (8 marks each), and listed the same kinds of gaps (void or refund, restock and stock count, profit report and export, users and password, data and session loss, thermal printer). They were less rich in cafe-specific items than the single Flash run before the change (ten items with shifts, menu variants and table numbers): the question and the instruction shape the answer, and one run each does not make a distribution.
+
+Rollback not needed. Not measured: a reading of argus-agent through one tap, a very large repository (the 90,000 limit and the $0.30 cap are untested at their edge), more than one run per question.
