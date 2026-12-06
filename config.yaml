@@ -524,7 +524,7 @@ roles:
     timeout_s: 180
     params: {extra_body: {reasoning: {effort: low}}}
   # SPEC_PRD_LIMITS_36K (Atha 2026-12-06 "Penulis prd deepseek bro"): the PRD writer, the same model with room for a whole PRD AND its reasoning. One submit is up to about 50,000 characters
-  # (PRD.md 8,000 + issues 36,000 + the reply, notes and the JSON around them), about 25,000 tokens at the measured 2 characters a token, and the pilot's first drafts spent 18,000 to 27,000 tokens
+  # (PRD.md 8,000 + issues up to 48,000 as stored + the reply, notes and the JSON around them: 60,000 to 67,000 characters, 24,000 to 34,000 tokens at 2.75 to 2.0 characters a token), and the pilot's first drafts spent 18,000 to 27,000 tokens
   # reasoning although the effort is low: at 32,000 two of six first drafts were cut silently (pilots/prd_writer_models_v0). 64,000 output (the provider allows 384,000); timeout_s 480 as
   # or_deepseek_checker: a 64,000-token reply takes about 440 s at the measured 145 tokens a second. Worst case per call $0.068; three timed-out attempts charge $0.205, under the $0.30 turn cap.
   prd_writer_flash:
