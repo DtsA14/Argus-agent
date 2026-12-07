@@ -387,7 +387,8 @@ router:
     budget.max_tokens: 3000000         # 1,200,000 until router pilot #1 on DeepSeek: tokens re-sent at every step
     drafter.attempt_tokens: 2000000    # (cache hits included) ran out at $0.018 of $0.70; the USD caps bind
     code_task.auto_validate: true
-    code_task.max_steps: 30            # 12 ended sympy-24562 and -21379 (SWE v0 batches 3-4) before any write; USD caps bind
+    code_task.max_steps: 60            # 30 until 2026-12-07 (12 ended sympy-24562 and -21379 before any write); USD caps bind. SPEC_AGENT_STEPS_60: item 1 of the pos-kafe queue (data + routes + screens, 5 files)
+                                       # ended `max_steps` 30 of 30 in BOTH attempts at about 80 percent done: 34 of 41 tool calls read before the first edit, and the second attempt read it all again
     # SPEC_ESTIMATE_REASONING: the heuristic counter did not count the reasoning_content sent back to DeepSeek, so calls
     # were billed up to 1.91x the estimate even at margin 2.5 (SPEC_HEURISTIC_INPUT_MARGIN's 2.5 covered that gap).
     # Counted, 2,006 DeepSeek calls bill at most 0.68x the estimate at 1.5 (Atha: 1.5). The input limits are the raw
@@ -397,7 +398,7 @@ router:
     code_task.max_input_tokens_by_model: {"deepseek:deepseek-flash": 150000, "deepseek:deepseek-v4-pro": 150000, "openrouter:deepseek/deepseek-v4.1-flash-1017": 150000}
     drafter.max_input_tokens: 250000
     # H2: large_usd's token ceiling bound before its USD (sympy-24562: 400,000 tokens at $0.036 of $0.45)
-    code_task.profiles.large_usd.attempt_tokens: 1200000
+    code_task.profiles.large_usd.attempt_tokens: 2500000   # 1,200,000 until 2026-12-07: 762,278 tokens were used in 30 steps and the sum grows with the context, so 60 steps would stop at about step 38 on this ceiling
     drafter.validation_timeout_s: 120  # the drafted validations' timeout; 261 router validations: p99 59 s, max 66 s; a hang cost 300 s each
     llm.prompt_cache.enabled: true
 
