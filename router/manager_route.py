@@ -262,15 +262,18 @@ def parse_turn(text):
     if len(found) != 1:
         return None, f"{len(found)} JSON objects in the reply (exactly one is asked)"
     d = found[0]
+    if (isinstance(d, dict) and set(d) == {"say", "propose", "why"} and isinstance(d["propose"], dict) and set(d["propose"]) == PROPOSAL_KEYS - {"why"}
+            and isinstance(d["why"], str)):
+        d = {"say": d["say"], "propose": {**d["propose"], "why": d["why"]}}          # the one slip the model makes (2026-12-07): `why` beside `propose` instead of inside it; everything is checked below as if it had been written right
     if not isinstance(d, dict) or set(d) != {"say", "propose"}:
-        return None, "the object must have exactly the keys say and propose"
+        return None, "the object must have exactly the keys say and propose; `why` goes INSIDE propose, never beside it"
     if not isinstance(d["say"], str) or not d["say"].strip() or len(d["say"]) > SAY_MAX or not _clean(d["say"]):
         return None, "say must be a non-empty clean text of at most 2000 characters"
     p = d["propose"]
     if p is None:
         return d, None
     if not isinstance(p, dict) or set(p) != PROPOSAL_KEYS:
-        return None, "propose must be null or have exactly route, repo, text, why"
+        return None, "propose must be null or have exactly route, repo, text, why (all four INSIDE propose)"
     if p["route"] not in ROUTES:
         return None, f"route {p['route']!r} is not in the menu"
     if not (p["repo"] is None or isinstance(p["repo"], str)) or not all(isinstance(p[k], str) for k in ("text", "why")):

@@ -164,3 +164,39 @@ def test_the_prompt_names_the_text_only_repositories_only_when_there_are_some():
 def test_the_sheet_says_a_text_only_repository_takes_a_prd_and_never_an_issue_or_research():
     s = mr.sheet_text()
     assert "Repo teks-saja" in s and "`issue` dan `research` TIDAK PERNAH menyebut repo teks-saja" in s and "rev 3" in s
+
+
+# ---- 2026-12-07: `why` beside `propose` (the slip that made a foreman turn unusable twice in a row) -----------------------------------------
+
+def beside(why="alasan singkat", **over):
+    d = {"route": "prd", "repo": "athena", "text": "Tiga perubahan berurutan di aplikasi ini."}
+    d.update(over)
+    return json.dumps({"say": "ok", "propose": d, "why": why})
+
+
+def test_a_why_beside_propose_is_moved_inside_and_checked_like_any_other():
+    got, why = mr.parse_turn(beside())
+    assert why is None and got == {"say": "ok", "propose": {"route": "prd", "repo": "athena", "text": "Tiga perubahan berurutan di aplikasi ini.", "why": "alasan singkat"}}
+
+
+@pytest.mark.parametrize("text, frag", [
+    (beside(why=5), "keys"),                                                          # a why that is not text
+    (beside(why="y" * 501), "500"),                                                   # the same limit as a why inside
+    (beside(why="ab\u0000cd"), "clean"),                                              # the same cleanliness rule
+    (json.dumps({"say": "ok", "propose": None, "why": "x"}), "keys"),                 # nothing to move it into
+    (json.dumps({"say": "ok", "propose": {"route": "prd", "repo": "a", "text": "t", "why": "inside"}, "why": "beside"}), "keys"),     # two whys: no guessing
+    (json.dumps({"say": "ok", "propose": {"route": "prd", "repo": "a"}, "why": "x"}), "exactly"),                                   # propose still incomplete after the move
+    (json.dumps({"say": "ok", "propose": {"route": "prd", "repo": "a", "text": "t"}, "why": "x", "extra": 1}), "keys")])            # any other extra key is still refused
+def test_a_misplaced_why_is_never_a_way_around_the_other_rules(text, frag):
+    got, why = mr.parse_turn(text)
+    assert got is None and frag in why
+
+
+def test_a_route_that_is_not_in_the_menu_stays_refused_after_the_move():
+    got, why = mr.parse_turn(beside(route="deploy"))
+    assert got is None and "menu" in why
+
+
+def test_the_refusals_tell_the_model_where_why_goes():
+    assert "INSIDE propose" in mr.parse_turn('{"say": "a", "propose": null, "extra": 1}')[1]
+    assert "INSIDE propose" in mr.parse_turn(turn({"route": "prd"}))[1]

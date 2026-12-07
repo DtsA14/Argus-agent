@@ -799,3 +799,21 @@ def test_a_job_that_is_not_this_queues_issue_stops_the_card_with_the_next_step(s
     code_job(svc, CJOB1, issue_text(AFTER, title="another issue"), state="REVIEW_READY")
     c = card(svc, "queue", QID)[1]
     assert c["state"] == "STOPPED" and "bukan issue antrean ini" in c["next"] and "argus status" in c["next"]
+
+
+# ---- 2026-12-07: the writer's last message is on the technical card (a turn with no folder asks the human something) --------------------------------------
+
+def test_the_writers_last_message_is_on_the_card_even_when_there_is_no_folder_yet(svc):
+    write_job(svc.jobs, PJOB, kind="prd", prd_turns=[], conversation=[{"from": "human", "text": "x"}, {"from": "writer", "stage": "w1", "text": "Sebutkan butir mana yang mau dikerjakan.", "questions": []}])
+    c = card(svc, "prd", PJOB)[1]
+    assert c["why"] == "belum ada folder" and c["writer_reply"] == "Sebutkan butir mana yang mau dikerjakan."
+
+
+def test_the_writers_last_message_is_scrubbed_cut_and_absent_when_there_is_none(svc):
+    long = "k" * 2000
+    write_job(svc.jobs, PJOB, kind="prd", prd_turns=[], conversation=[{"from": "writer", "text": long}])
+    assert len(card(svc, "prd", PJOB)[1]["writer_reply"]) == 1500
+    write_job(svc.jobs, PJOB, kind="prd", prd_turns=[], conversation=[{"from": "human", "text": "x"}])
+    assert card(svc, "prd", PJOB)[1]["writer_reply"] is None
+    write_job(svc.jobs, PJOB, kind="prd", prd_turns=[], conversation=[{"from": "writer", "text": "   "}])
+    assert card(svc, "prd", PJOB)[1]["writer_reply"] is None
