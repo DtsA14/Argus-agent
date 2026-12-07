@@ -12,6 +12,8 @@ from pathlib import Path
 
 import pytest
 
+from runner import load_config
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_approve_code as tac  # noqa: E402
 import test_chat_actions as t  # noqa: E402
@@ -110,6 +112,7 @@ def apply_params(s, **kw):
 
 
 REASON = "hanya soal nama berkas tes, kodenya benar"
+TURN_CAP = float(load_config()["prd_writer"]["turn"]["cap_usd"])          # the PRD writer's turn cap of the real config ($0.50 since SPEC_PRD_LIMITS_300K), never a literal
 
 
 # ---- prd_reply (F28) ----------------------------------------------------------------------------------------------------------------
@@ -119,7 +122,7 @@ def test_a_reply_card_shows_the_message_the_cap_and_that_the_plan_is_replaced_an
     status, out = reply(svc)
     assert status == 200 and svc.spawner.calls == []
     c = out["card"]
-    assert c["action"] == "prd_reply" and c["job"] == PJOB and c["message"] == "ubah rencana: jangan tambah tab keenam" and c["turn_cap_usd"] == 0.3
+    assert c["action"] == "prd_reply" and c["job"] == PJOB and c["message"] == "ubah rencana: jangan tambah tab keenam" and c["turn_cap_usd"] == TURN_CAP
     assert c["counted"] is True and out["exposure_usd"] == 0.0 and "replaced" in c["note"] and "lapses" in c["note"]
 
 
@@ -141,13 +144,13 @@ def test_a_confirmed_reply_runs_the_cli_with_the_message_by_file_via_ui_and_no_o
 def test_a_reply_on_a_job_whose_creation_the_window_does_not_hold_counts_a_turn_and_the_audit_remembers_it_after_ten_minutes(svc):
     prd_job(svc, via=None)
     status, out = reply(svc)
-    assert out["card"]["counted"] is False and out["exposure_usd"] == 0.3
+    assert out["card"]["counted"] is False and out["exposure_usd"] == TURN_CAP
     confirm(svc, out)
-    assert svc.actions.exposure() == pytest.approx(0.3)
+    assert svc.actions.exposure() == pytest.approx(TURN_CAP)
     svc.clock.t += ca.PENDING_S + 60                                    # the list of pending confirms forgets; the audit's attempt line does not (F3)
-    assert svc.actions.exposure() == pytest.approx(0.3)
+    assert svc.actions.exposure() == pytest.approx(TURN_CAP)
     rec = [r for r in svc.audit() if r.get("action") == "prd_reply" and r.get("attempt") == "confirm"][0]
-    assert rec["usd"] == 0.3 and rec["job"] == PJOB
+    assert rec["usd"] == TURN_CAP and rec["job"] == PJOB
     svc.clock.t += 86400
     assert svc.actions.exposure() == 0.0
 
@@ -184,7 +187,7 @@ def test_a_reply_to_an_issue_job_is_refused_here_and_a_busy_job_too(svc):
 
 def test_a_reply_needs_the_writers_key_and_one_turn_of_budget_and_a_repository_the_cli_would_accept(svc, monkeypatch):
     prd_job(svc, max_usd=0.2)
-    assert reply(svc)[0] == 409                                         # $0.2 left < one turn ($0.30)
+    assert reply(svc)[0] == 409                                         # $0.2 left < one turn (the cap)
     prd_job(svc, max_usd=1.5)
     svc.actions.environ = {}
     assert reply(svc)[0] == 409
@@ -453,9 +456,9 @@ def test_the_limit_counts_the_job_and_the_money_of_a_reading_counts_to_the_daily
     confirm(svc, reply(svc)[1])
     svc.spawner.busy_ids.clear()
     assert svc.prepare(action="patch_read_run", job=other)[0] == 200                   # a PRD reply is not a reading
-    assert svc.actions.exposure() == pytest.approx(2 * 0.2 + 0.3)
+    assert svc.actions.exposure() == pytest.approx(2 * 0.2 + TURN_CAP)
     svc.clock.t += ca.PENDING_S + 60
-    assert svc.actions.exposure() == pytest.approx(2 * 0.2 + 0.3)                      # still, from the audit
+    assert svc.actions.exposure() == pytest.approx(2 * 0.2 + TURN_CAP)                      # still, from the audit
 
 
 def test_a_reading_that_would_pass_the_daily_cap_is_refused_at_prepare(svc):
@@ -876,3 +879,12 @@ def test_the_page_draws_the_reply_box_and_the_install_buttons_and_never_makes_a_
         assert text in JS
     assert JS.count("if (applies) {") == 2 and "if (card.detached_note)" in JS and "card.declaration" in JS
 
+
+
+def test_a_job_with_less_than_the_new_turn_cap_left_refuses_a_reply_even_though_it_had_enough_for_the_old_one(svc):
+    """SPEC_PRD_LIMITS_300K: $0.40 is more than the old cap ($0.30) and less than the new one ($0.50): a turn starts only when the whole cap is left."""
+    assert 0.30 < 0.40 < TURN_CAP
+    prd_job(svc, max_usd=0.40)
+    assert reply(svc)[0] == 409
+    prd_job(svc, max_usd=TURN_CAP)
+    assert reply(svc)[0] != 409

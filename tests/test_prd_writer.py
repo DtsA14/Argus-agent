@@ -2,6 +2,7 @@
 The model is a fake; the money goes through the real LLMCaller ledgers; the repository is a real git repository; the folder
 check is the real router.prd.check."""
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -381,6 +382,21 @@ def test_a_reply_is_refused_while_a_queue_waits_on_the_repository(tmp_path):
     assert len(env.model.calls) == 1
 
 
+def test_a_turn_starts_only_when_the_whole_turn_cap_of_the_config_is_left_not_an_older_number(tmp_path, monkeypatch):
+    """SPEC_PRD_LIMITS_300K: $0.40 is more than the old cap and less than the new one: the CLI refuses it (its own rule, apart from the chat's); the whole cap left starts the turn."""
+    env = Env(tmp_path, [submit(), submit()])
+    env.new()
+    cap = float(env.cfg["prd_writer"]["turn"]["cap_usd"])
+    assert 0.30 < 0.40 < cap
+    monkeypatch.setattr(rj, "left_usd", lambda job: 0.40)
+    with pytest.raises(rj.Refused, match="less than one turn"):
+        env.reply("more")
+    assert len(env.model.calls) == 1
+    monkeypatch.setattr(rj, "left_usd", lambda job: cap)
+    env.reply("more")
+    assert len(env.model.calls) == 2
+
+
 def test_a_turn_does_not_start_without_a_whole_turn_left(tmp_path, monkeypatch):
     env = Env(tmp_path, [submit(), submit()])
     env.new()
@@ -734,7 +750,7 @@ def test_the_real_config_gives_the_prd_writer_its_own_flash_role_with_room_and_t
     assert c["tools"][role] == c["tools"]["issue_writer"] == ["list_files", "search_files", "read_file", "run_example"]
     assert c["roles"]["issue_writer_flash"]["max_output_tokens"] == 32000                                   # the issue writer's turn cap ($0.10) cannot take two worst cases at 64,000
     lim = iw.settings(rj.stage_config(c, c["prd_writer"]["turn"]["cap_usd"]), "prd_writer")
-    assert lim["max_input_tokens"] == 150000 and lim["attempt_usd"] <= 0.30
+    assert lim["max_input_tokens"] == 300000 and lim["attempt_usd"] <= 0.50
     ri._preflight(c, c["prd_writer"]["max_usd"], "prd_writer")
 
 
@@ -1179,10 +1195,10 @@ def test_the_total_limit_is_exact(tmp_path):
 
 def test_the_real_prd_writer_settings_pass_the_long_context_guard_on_the_real_model():
     """The fake model of cfg_for has no long_context_above, so the guard never ran in the other tests: run it on the real config and the real role."""
-    cfg = rj.stage_config(load_config(), 0.30)
+    cfg = rj.stage_config(load_config(), load_config()["prd_writer"]["turn"]["cap_usd"])
     assert cfg["roles"][cfg["prd_writer"]["role"]]["model"] == "openrouter:deepseek/deepseek-v4.1-flash-1017"
     got = iw.settings(cfg, "prd_writer")
-    assert got["max_input_tokens"] == 150000 and pw.VERSIONS["SubmitPRD"] == "4"
+    assert got["max_input_tokens"] == 300000 and pw.VERSIONS["SubmitPRD"] == "4"
 
 
 def test_the_limits_agree_with_each_other_and_the_total_is_pinned():
@@ -1287,3 +1303,21 @@ def test_a_block_in_the_text_is_kept_in_the_text_part_when_examples_are_not_chec
     res = _res(fenced, (), None)
     parts = pw._parts({"issue": fenced}, res, False)
     assert parts is not None and parts[1] == 0 and parts[0] >= len(fenced) and sum(parts) == len(res["issue"])
+
+
+def test_the_prd_writers_turn_limits_are_the_ones_of_the_300k_spec_and_agree_with_each_other():
+    """SPEC_PRD_LIMITS_300K: the first PRD with screens ended `context_limit` at 171,723 estimated against 150,000 (86,329 billed). The five numbers move together."""
+    c = load_config()
+    t = c["prd_writer"]["turn"]
+    assert (t["cap_usd"], t["attempt_tokens"], t["max_input_tokens"], t["max_steps"], t["max_submits"]) == (0.50, 2400000, 300000, 36, 6)
+    lim = iw.settings(rj.stage_config(c, t["cap_usd"]), "prd_writer")
+    assert lim["attempt_tokens"] == 2400000                         # what the writer really gets: settings() clamps it to router.overrides budget.max_tokens (3,000,000), so the config line alone proves nothing
+    assert lim["attempt_tokens"] >= 4 * lim["max_input_tokens"] and lim["attempt_usd"] <= t["cap_usd"] <= c["prd_writer"]["max_usd"]
+    js = (Path(__file__).resolve().parent.parent / "router" / "chat_static" / "app.js").read_text()
+    one_tap = float(re.search(r"ONE_TAP_MAX_USD\s*=\s*([0-9.]+)", js).group(1))
+    assert t["cap_usd"] <= one_tap                                  # a PRD started from the foreman stays one tap only while the turn cap is at or under this (0.5); a later raise is a decision, not a side effect
+    price = c["prices"]["openrouter:deepseek/deepseek-v4.1-flash-1017"]
+    worst = lim["max_input_tokens"] * price["input"] / 1e6 + c["roles"][c["prd_writer"]["role"]]["max_output_tokens"] * price["output"] / 1e6
+    assert worst < t["cap_usd"] / 3                                # a call's worst case is a small part of the turn's cap: several calls always fit
+    assert c["prd_writer"]["max_usd"] >= 3 * t["cap_usd"]           # a job holds at least three turns (a turn starts only when the whole cap is left)
+    ri._preflight(c, c["prd_writer"]["max_usd"], "prd_writer")
