@@ -12,9 +12,20 @@ commit="$(git -C "$root" rev-parse --verify "${1:?usage: verify_at.sh <commit> [
 base="${2:-${TMPDIR:-/tmp}}"
 wt="$(mktemp -d "$base/argus-verify-${commit:0:12}-XXXXXX")"
 rmdir "$wt"
+imgsnap=""
 cleanup() {
+  # SPEC_VERIFY_AT_IMAGES: the sandbox images this run made are removed BEFORE the worktree (their pins are in it); a cleanup never changes the verdict (`|| true`: under
+  # set -e a non-zero command in this trap would end the script with its status).
+  if [ -n "$imgsnap" ] && [ -s "$imgsnap" ]; then
+    if [ "${ARGUS_VERIFY_KEEP_IMAGES:-0}" = 1 ]; then
+      echo "verify_at: images kept (ARGUS_VERIFY_KEEP_IMAGES=1)"
+    else
+      python3 -I "$root/scripts/release_run_images.py" release "$imgsnap" --own "$wt" --repo "$root" || true
+    fi
+  fi
+  [ -z "$imgsnap" ] || rm -f "$imgsnap"
   git -C "$root" worktree remove --force "$wt" >/dev/null 2>&1 || rm -rf "$wt"
-  git -C "$root" worktree prune
+  git -C "$root" worktree prune || true
 }
 trap cleanup EXIT
 git -C "$root" worktree add -q --detach "$wt" "$commit"
@@ -24,6 +35,10 @@ if [ ${#pins[@]} -gt 0 ]; then
   cp -p "${pins[@]}" "$wt"/
 fi
 echo "verify_at: $commit in $wt (${#pins[@]} image pin file(s) copied)"
+if command -v docker >/dev/null 2>&1; then          # the image ids before verify.sh builds anything (a failing snapshot leaves an empty file: nothing is released)
+  imgsnap="$(mktemp "${TMPDIR:-/tmp}/argus-verify-images-XXXXXX")"
+  python3 -I "$root/scripts/release_run_images.py" snapshot "$imgsnap" || true
+fi
 # The commit already holds many verification logs: the new one is the one that was not there before (never "the
 # newest", and no `ls | head`, whose early close kills the script under pipefail).
 declare -A before=()
