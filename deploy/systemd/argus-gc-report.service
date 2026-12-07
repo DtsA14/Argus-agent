@@ -1,0 +1,13 @@
+# SPEC_WORKSPACE_GC PR 3: the weekly workspace report. `report` ONLY: it reads, deletes nothing, and writes ~/backups/gc/report-<UTC>.txt and ~/backups/gc/latest.txt (its first lines say
+# whether there is anything to apply; `apply` is run by hand: `scripts/gc_workspace.py apply --branches` / `--images --max 20`).
+# Install like the staging monitor: ln -s this file and the .timer into ~/.config/systemd/user/, then
+#   systemctl --user daemon-reload && systemctl --user enable --now argus-gc-report.timer
+[Unit]
+Description=Argus workspace report (merged branches, unused sandbox images; deletes nothing)
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/pilot3a_live
+ExecStart=%h/pilot3a_live/.venv-verify/bin/python scripts/gc_workspace.py report
+TimeoutStartSec=600
+Nice=10

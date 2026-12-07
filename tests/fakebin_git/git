@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# A `git` shim for tests/test_gc_workspace.py: logs every argv to $GIT_SHIM_LOG and fails `bundle create` when GIT_SHIM_FAIL_BUNDLE=1; anything else goes to the real git ($REAL_GIT).
+[ -n "${GIT_SHIM_LOG:-}" ] && printf '%s\n' "$*" >> "$GIT_SHIM_LOG"
+if [ "${GIT_SHIM_FAIL_BUNDLE:-0}" = 1 ]; then
+  for a in "$@"; do [ "$a" = bundle ] && { echo "shim: bundle create failed" >&2; exit 1; }; done
+fi
+exec "$REAL_GIT" "$@"

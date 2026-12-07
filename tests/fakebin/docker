@@ -23,18 +23,31 @@ elif a[:4] == ["ps", "-a", "-q", "--no-trunc"]:
 elif a[:1] == ["inspect"]:
     for c in a[3:]:
         print(S["containers"][c])
+elif a[:1] == ["version"]:
+    sys.exit(0)
+elif a[:3] == ["images", "--format", "{{.Repository}}:{{.Tag}}"]:
+    print("\n".join((v.get("tags") or ["<none>:<none>"])[0] for v in S["images"].values()))
+elif a[:3] == ["image", "ls", "-a"]:
+    print("\n".join(f"{i} {v.get('size', '216MB')}" for i, v in S["images"].items()))
 elif a[:2] == ["image", "inspect"]:
+    if len(a) == 3 and a[2] not in S.get("refs", {}) and a[2] not in S["images"]:
+        sys.exit(1)
     if a[2] == "--format":
         ref = a[4]
         if ref not in S.get("refs", {}):
             sys.exit(1)
         print(S["refs"][ref])
     else:
-        print(json.dumps([{"Id": i, "Created": S["images"][i]["created"], "RootFS": {"Layers": S["images"][i]["layers"]}} for i in a[2:]]))
+        print(json.dumps([{"Id": i, "Created": S["images"][i]["created"], "RepoTags": S["images"][i].get("tags", []),
+                           "RootFS": {"Layers": S["images"][i]["layers"]}} for i in a[2:]]))
 elif a[:1] == ["rmi"]:
     if a[1] in S.get("refuse", []):
         sys.exit(1)
     del S["images"][a[1]]
+    S["rmi_count"] = S.get("rmi_count", 0) + 1
+    hook = S.get("pin_after_rmi")                      # a pin written between two batches: {"n": 1, "path": ..., "content": ...}
+    if hook and S["rmi_count"] == hook["n"]:
+        open(hook["path"], "w").write(hook["content"])
     json.dump(S, open(path, "w"))
 else:
     sys.exit(0)
