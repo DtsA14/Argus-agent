@@ -1,0 +1,11 @@
+# Weekly, Sunday 04:00 (Atha 2026-12-07 "pr 3"). Persistent=false: a run missed while the VM was off is not caught up.
+[Unit]
+Description=Argus workspace report every Sunday
+
+[Timer]
+OnCalendar=Sun 04:00
+Persistent=false
+Unit=argus-gc-report.service
+
+[Install]
+WantedBy=timers.target

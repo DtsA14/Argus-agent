@@ -51,3 +51,7 @@ Measured by the reviewer (read-only, from `inspect.json` / `df.json` and the rep
 9. **Mutants 17 to 23 added:** ancestor rule reversed (an ahead branch deleted); self and ancestor exclusion removed in the process check; zero-gain images first; per-image size summed (three images sharing a protected layer must estimate 0); a checked-out branch deleted; `gh` truncation not warned; `~/.argus-image-backup` not read.
 
 Side finding, not in this spec: a leaked test container `argus-test-ledger-ja-8d296755f02c` has been running 3 weeks from a pytest temp directory (reported to Atha).
+
+## Result (2026-12-07)
+
+PR 1 and PR 3 went in one PR (the timer is two small files and a test; building it after PR 1 would have cost a second `verify_at` for nothing). Read-only run of `report` on this machine (24 s): 69 branches (the reviewer counted 68; one more was merged since), 13 kept with their reasons, 335 image candidates, **estimate 13.97 GB** (the reviewer's figure to the digit: 65 images with a gain, 270 duplicates that free nothing), 22 protected (18 pins, 3 environment bases, 1 recorded by a job), 14 tagged images listed. Mutants 24, 22 killed at the first run, 1 equivalent (M15: a tagged image is protected twice, by `tagged` and by the protected map), 1 test gap found and closed (M24: an unreadable `environments/*/base`).
