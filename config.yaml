@@ -335,7 +335,12 @@ prd_writer:
   # item_max: the characters of one issue, the clash list the harness adds and the examples block included (SPEC_PRD_LIMITS_36K): the writer's gate AND the queue's check read it
   # (router/prd_job.item_max); 1,000 to 8,000 (acceptance MAX_ISSUE, the drafter's bound). 4,000 until 2026-12-06, when it was the issue writer's message_max by accident.
   item_max: 5000
-  turn: {cap_usd: 0.30, attempt_tokens: 1200000, max_input_tokens: 150000, max_steps: 24, max_submits: 6}
+  # SPEC_PRD_LIMITS_300K (Atha 2026-12-07 "Ok gass bro"): the first PRD that needed the repository's SCREENS (8 needs plus their pages on pos-kafe) read pages.py (3,209 lines) and, with every refused submit
+  # (20,000 to 30,000 tokens each) staying in the conversation, ended `context_limit` at step 23 of 24 after 535 s and $0.109: the estimate of the next call was 171,723 against max_input_tokens 150,000
+  # while the input really billed was 86,329 of the model's 1,000,000 (the harness estimate runs about 1.65 times the bill). 300,000 estimated is about 180,000 billed; attempt_tokens 2,400,000 (that turn
+  # used 916,038); max_steps 36 (it used 23 of 24 with a submit-heavy tail still to come); cap_usd 0.50: the worst case of one call is now about $0.098 (300,000 x $0.20/M + 64,000 x $0.60/M), well inside it.
+  # A turn needs the whole cap left in the job (`prd_job` refuses to start below it): with max_usd 1.50 a job now has room for three turns at the cap, not five. Rollback: the five numbers below together.
+  turn: {cap_usd: 0.50, attempt_tokens: 2400000, max_input_tokens: 300000, max_steps: 36, max_submits: 6}
   # SPEC_K2_STEP1 Rev 1 (Atha 2026-12-02): repositories the PRD writer may write TEXT about and nothing else: no queue, no code job, no install (every step after the
   # writer refuses such a PRD; `prd approve` keys the refusal on the folder's own repo name). Never also in issue_writer.repos (router/k2.py checks it at load).
   text_only_repos:
