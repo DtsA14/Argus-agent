@@ -20,9 +20,10 @@ from . import issue_writer as iw
 from .tools import ListFiles, ReadFile, SearchFiles, Toolbox
 
 WRITTEN, FAILED, BLOCKED, FAILED_BUDGET = iw.WRITTEN, iw.FAILED, iw.BLOCKED, iw.FAILED_BUDGET
-VERSIONS = {"ListFiles": "2", "SearchFiles": "2", "ReadFile": "3", "SubmitPRD": "3", "RunExample": "1"}
+VERSIONS = {"ListFiles": "2", "SearchFiles": "2", "ReadFile": "3", "SubmitPRD": "4", "RunExample": "1"}
 PRD_MAX = 8000                      # characters of PRD.md (SPEC 3.4: the revision turn carries the previous folder)
-TOTAL_MAX = 36000                   # characters of all the issues together (one submit must fit roles.prd_writer_flash.max_output_tokens, 64,000 with its reasoning); 28000 until 2026-12-06 (Atha), 16000 until 2026-12-04
+TOTAL_MAX = 48000                   # characters of all the issues together AS STORED (clash lists and examples blocks included). One submit is about this plus 11,000 to 15,000 characters (PRD.md, reply, notes, the JSON around the issues), 24,000 to 34,000 tokens at 2.0 to 2.75 characters a token, and a first draft reasons up to about 27,000 more: inside roles.prd_writer_flash.max_output_tokens (64,000); 36000 until 2026-12-06 (SPEC_PRD_LIMITS_48K), 28000 until the same day (#882), 16000 until 2026-12-04
+AIM_MAX = TOTAL_MAX * 9 // 10        # what a PRD should aim for at the first submit and what a refusal asks the next one to reach: the model cuts 20 to 80 percent of what it is asked (the 36,000 pilot), so asking for the bare excess never lands it under the limit
 ITEM_MAX = 4000                     # the default of one issue (text, clash list and examples); the config value is `prd_writer.item_max` (router/prd_job.item_max), 8000 at most (acceptance MAX_ISSUE)
 PATHS_MAX, FIELDS_MAX, CREATES_MAX, FIELD_MAX, PATH_LEN_MAX = 10, 20, 12, 120, 200
 CLASH_KEYS = {"file", "line", "why"}
@@ -143,6 +144,29 @@ def _created_name_near(touch, known):
     return min(around, key=len) if around else None
 
 
+def _parts(item, res, had_examples_check):
+    """(text, examples, clashes) characters of one stored issue, computed FORWARD the way issue_gate builds it (the text the model wrote without a block the harness wrote earlier and
+    without a clash list, plus the clash list, plus the examples block, plus the final newline), so that text + examples + clashes is exactly len(res["issue"]). None when the pieces do not
+    add up to the stored issue (the refusal then shows the length only). Numbers only: never a word of the issue."""
+    try:
+        s = str(item["issue"]).strip()
+        if had_examples_check:
+            s = iw.eg.without_block(s)
+        base = iw.without_clash_list(s.strip())
+        mid = iw.with_clashes(base, res["clashes"])
+        info = res.get("examples")
+        fin = iw.eg.with_block(mid, info["examples"]) if info is not None else mid
+    except Exception:
+        return None
+    if fin + "\n" != res["issue"]:
+        return None
+    return len(base) + 1, len(fin) - len(mid), len(mid) - len(base)
+
+
+def _breakdown(parts):
+    return "" if parts is None else f"(text {parts[0]}, examples {parts[1]}, clashes {parts[2]})"
+
+
 def items_gate(args, *, source, environment, max_items, item_max, examples=None):
     """(problems, result) of a SubmitPRD: the shape, every item through iw.issue_gate (with `known` = what the items before
     it create, and `strict`), the order rule, the lengths. result: {reply, prd_md, items: [{issue (as stored, with its clash
@@ -189,7 +213,7 @@ def items_gate(args, *, source, environment, max_items, item_max, examples=None)
     if why:
         problems.append(why)
     out, total, hits = [], 0, 0
-    measured = {}                                   # measured[k] = the characters of item k's issue as stored (an item refused by its own gate has none)
+    measured, breakdown = {}, {}                    # measured[k] = the characters of item k's issue as stored (an item refused by its own gate has none); breakdown[k] = its parts
     created = []                                    # created[k] = the names item k+1 creates
     for k, item in enumerate(items, 1):
         shape = _item_shape(item, k, problems)
@@ -227,22 +251,27 @@ def items_gate(args, *, source, environment, max_items, item_max, examples=None)
         if res is None:
             continue
         text = res["issue"]
+        parts = _parts(item, res, examples is not None)
+        measured[k], breakdown[k] = len(text), parts
         if len(text) > item_max:
-            over = len(text) - item_max
+            over, aim = len(text) - item_max, item_max - item_max // 20
             problems.append(f"item {k}: the issue with the clash list the harness adds has {len(text)} characters, {over} more than "
-                            f"{item_max}: cut at least {over} characters (the examples block counts too)")
+                            f"{item_max}: cut at least {over} characters, and aim for at most {aim} (cut about {len(text) - aim}); "
+                            f"{_breakdown(parts)} (the examples block counts too)")
         total += len(text)
-        measured[k] = len(text)
         hits += res["test_hits"]
         out.append({"issue": text, "paths": shape["paths"], "fields": shape["fields"], "touches": res["touches"],
                     "creates": shape["creates"], "clashes": res["clashes"],
                     **({"examples": res["examples"]} if res.get("examples") else {})})
     if total > TOTAL_MAX:
         over = total - TOTAL_MAX
-        rows = [f"item {k}: {measured[k]}" if k in measured else f"item {k}: not measured (refused above)" for k in range(1, len(items) + 1)]
+        rows = [f"item {k}: {measured[k]} {_breakdown(breakdown.get(k))}" if k in measured else f"item {k}: not measured (refused above)"
+                for k in range(1, len(items) + 1)]
         partial = len(measured) < len(items)          # an item refused by its own gate has no length yet: the sum is a floor
-        problems.append(f"the issues together have {'at least ' if partial else ''}{total} characters, {over} more than {TOTAL_MAX}: cut at least {over} "
-                        f"characters in all; the lengths now are {', '.join(rows)}; cut where an item is longest")
+        floor = "at least " if partial else ""
+        problems.append(f"the issues together have {floor}{total} characters, {over} more than {TOTAL_MAX}: cut at least {over} characters, "
+                        f"and aim for at most {AIM_MAX} (cut {floor}about {total - AIM_MAX}); the lengths now are {', '.join(rows)}; an example repeats "
+                        "its whole setup: merge or drop duplicate examples first, then cut where the numbers are largest")
     if problems:
         return problems, None
     return [], {"reply": reply.strip(), "prd_md": prd_md.strip() + "\n", "items": out,
@@ -312,7 +341,8 @@ SYSTEM = "\n".join([
     "harness reads every /api/... as the viewer's proxy path and refuses it). Serve that app's endpoints without an /api prefix "
     "(for example POST /auth/login) and declare each one in `paths` as side `ledger` with via_proxy false.",
     "- Stay inside the limits at the first submit: at most the configured number of issues, all issues together at most "
-    f"{TOTAL_MAX} characters. Every refused submit stays in the conversation and uses up its room.",
+    f"{TOTAL_MAX} characters counted as stored (each examples block and clash list included: an example repeats its whole setup); aim for {AIM_MAX} or less. "
+    "Every refused submit stays in the conversation and uses up its room.",
     "- Write the word 'contract' in the PRD.",
     "- Match the issues against each other before you submit: for every name, shape or behaviour that one item produces and a later "
     "item uses (synchronous or asynchronous, what is returned, units, the order of arguments), the two issue texts must say the same "
@@ -329,7 +359,8 @@ EXAMPLES_RULES = "\n".join([
     "- `examples` (this environment runs them): give each item concrete examples, as for a single issue (tiers same, whatif, after).{TRY} The harness RUNS the first item's examples on the code, and the others when that item's code job "
     "starts, on the code the items before it left. So an example of a later item that uses a name an earlier item `creates` is "
     "tier `after`; a `same` example of a later item must be true on today's code. Never write a number you did not see.",
-    "Every item with its examples block and clash list must fit {ITEM_MAX} characters (the examples take up to 3000 of them): keep the "
+    "Every item with its examples block and clash list must fit {ITEM_MAX} characters (the examples take up to 3000 of them and count toward the total: give each item only the examples that "
+    "pin its rules): keep the "
     "issue text short when you give many examples.",
 ])
 

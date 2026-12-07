@@ -378,7 +378,7 @@ def test_the_memo_versions_carry_the_image_into_the_loop_and_the_permission_is_c
     assert seen["SubmitIssue"] == "6:1:img;pyenv=ID1" and seen["RunExample"] == "1:1:img;pyenv=ID1"
     sup = iw.ExampleSupport(env.cfg, "issue_writer", ENV, env.repo, "r", type("L", (), {"emit": lambda *a, **k: None})(),
                             type("M", (), {"get": lambda s, k: None, "put": lambda s, k, v: None})())
-    assert sup.versions["SubmitPRD"] == "2:1:img;pyenv=ID1"
+    assert sup.versions["SubmitPRD"] == "3:1:img;pyenv=ID1"
     sup.allowed = []
     assert sup.run_example({"setup": "x", "run": "1"}).startswith("Denied")
 

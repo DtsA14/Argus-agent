@@ -702,8 +702,9 @@ def test_the_total_refusal_names_the_excess_and_the_lengths_and_no_issue_text(tm
     r = env.rejections()[0]
     total = int(r.split("have ")[1].split(" ")[0])
     over = total - pw.TOTAL_MAX
-    assert over > 0 and f"{over} more than {pw.TOTAL_MAX}: cut at least {over} characters in all" in r
+    assert over > 0 and f"{over} more than {pw.TOTAL_MAX}: cut at least {over} characters, and aim for at most 43200 (cut about {total - 43200})" in r
     assert "lengths now are item 1: " in r and f"item {count}: " in r and secret not in r and "at least " + str(total) not in r
+    assert "(text " in r and ", examples 0, clashes 0)" in r                # numbers only: the parts of each stored issue
 
 
 def test_an_item_refused_by_its_own_gate_is_not_measured_and_the_total_is_a_floor(tmp_path):
@@ -719,7 +720,7 @@ def test_an_item_refused_by_its_own_gate_is_not_measured_and_the_total_is_a_floo
 def test_the_prompt_names_the_numbers_it_enforces(tmp_path):
     for runs in (False, True):
         text = pw.system_for(runs, False, 5000)
-        assert "36000" in text and "5000" in text and "4000" not in text.replace("14000", "")
+        assert "48000" in text and "43200" in text and "counted as stored" in text and "5000" in text and "4000" not in text.replace("14000", "").replace("44000", "")
     assert "7777" in pw.system_for(True, False, 7777) and "7777" in pw.system_for(False, False, 7777)
 
 
@@ -1181,13 +1182,13 @@ def test_the_real_prd_writer_settings_pass_the_long_context_guard_on_the_real_mo
     cfg = rj.stage_config(load_config(), 0.30)
     assert cfg["roles"][cfg["prd_writer"]["role"]]["model"] == "openrouter:deepseek/deepseek-v4.1-flash-1017"
     got = iw.settings(cfg, "prd_writer")
-    assert got["max_input_tokens"] == 150000 and pw.VERSIONS["SubmitPRD"] == "3"
+    assert got["max_input_tokens"] == 150000 and pw.VERSIONS["SubmitPRD"] == "4"
 
 
 def test_the_limits_agree_with_each_other_and_the_total_is_pinned():
     from router import cards
     assert int(load_config()["prd_writer"]["max_items"]) <= rq.QUEUE_MAX_ITEMS == cards.ITEMS_MAX == 15
-    assert pw.TOTAL_MAX == 36000 and int(load_config()["prd_writer"]["item_max"]) == 5000
+    assert pw.TOTAL_MAX == 48000 and pw.AIM_MAX == 43200 and int(load_config()["prd_writer"]["item_max"]) == 5000
 
 
 def test_an_item_that_serves_its_own_endpoints_without_api_passes_the_path_check(tmp_path):
@@ -1203,3 +1204,86 @@ def test_the_issue_writer_role_asks_for_low_reasoning():
     c = load_config()
     for role in (c["roles"][c["prd_writer"]["role"]], c["roles"]["issue_writer"]):               # the PRD writer's own role and the one Haiku keeps for the environment proposer
         assert role["params"] == {"extra_body": {"reasoning": {"effort": "low"}}}
+
+
+# ---- SPEC_PRD_LIMITS_48K: the breakdown of a stored issue and the aim below the limit ----------------------------------------------------
+
+def _example(n=1):
+    return {"id": f"e{n}", "tier": "after", "says": "a total", "setup": "from pos import calc; a = [1, 2, 3]", "run": "calc.total(a)", "expect": 6}
+
+
+def _res(text, clashes=(), examples=None):
+    """The result of iw.issue_gate for `text`, built the way it builds it (clash list, then examples block, then the final newline)."""
+    from codetask import issue_writer as iw
+    from router import example_gate as eg
+    base = iw.without_clash_list(eg.without_block(text.strip()).strip()) if examples is not None else iw.without_clash_list(text.strip())
+    final = iw.with_clashes(base, list(clashes))
+    if examples is not None:
+        final = eg.with_block(final, examples)
+    return {"issue": final + "\n", "clashes": list(clashes), **({"examples": {"examples": examples}} if examples is not None else {}), "test_hits": 0, "touches": []}
+
+
+@pytest.mark.parametrize("clashes, examples", [((), None), ((), []), ((), [_example(1), _example(2)]),
+                                               (({"file": "tests/a.test.js", "line": 3, "why": "w" * 40},), None),
+                                               (({"file": "tests/a.test.js", "line": 3, "why": "w" * 40},), [_example(1)])])
+def test_the_breakdown_adds_up_to_the_stored_issue_exactly(clashes, examples):
+    text = issue_text(clashes=bool(clashes))
+    res = _res(text, clashes, examples)
+    parts = pw._parts({"issue": text}, res, examples is not None)
+    assert parts is not None and sum(parts) == len(res["issue"]) and all(isinstance(n, int) and n >= 0 for n in parts)
+    assert (parts[1] > 0) is bool(examples) and (parts[2] > 0) is bool(clashes) and parts[0] >= len(text.strip())
+
+
+def test_the_breakdown_is_numbers_only_and_none_when_the_pieces_do_not_add_up():
+    text = issue_text(extra=" SECRETWORD-IN-ISSUE")
+    ex = _example()
+    ex["says"] = "SECRETWORD-IN-EXAMPLE"
+    res = _res(text, (), [ex])
+    shown = pw._breakdown(pw._parts({"issue": text}, res, True))
+    assert shown.startswith("(text ") and "SECRETWORD" not in shown and shown.count(",") == 2
+    assert pw._parts({"issue": text}, {**res, "issue": res["issue"] + "x"}, True) is None and pw._breakdown(None) == ""
+    assert pw._parts({"issue": text}, {**res, "clashes": "not a list"}, True) is None            # a damaged result never raises
+
+
+def test_a_block_the_model_left_in_its_text_is_not_counted_as_its_text_when_examples_are_checked():
+    ex = [_example()]
+    with_fence = _res(issue_text(), (), ex)["issue"].strip()                   # a text that already holds the harness's block
+    res = _res(with_fence, (), ex)
+    t, c, d = pw._parts({"issue": with_fence}, res, True)
+    assert c > 0 and t < len(with_fence)                                      # the block is the examples' part, not the text's
+    assert sum((t, c, d)) == len(res["issue"])
+
+
+def test_an_issue_over_item_max_says_the_aim_the_excess_and_the_parts(tmp_path):
+    lim = load_config()["prd_writer"]["item_max"]
+    text = issue_text(extra=" " + "x" * (lim - len(issue_text()) - 1 + 137))
+    env = Env(tmp_path, [submit(prd_args([item(text=text)])), submit()])
+    env.new()
+    r = env.rejections()[0]
+    over, aim = 138, lim - lim // 20
+    assert f"{over} more than {lim}: cut at least {over} characters, and aim for at most {aim} (cut about {lim + over - aim}); (text " in r
+
+
+def test_the_total_aim_is_nine_tenths_and_the_cut_is_the_distance_to_it(tmp_path):
+    count = pw.TOTAL_MAX // 3400 + 1                          # 15: the most items a PRD may have, each about 3,600 characters stored
+    items = [item(f"Item {n}", creates=[f"name_{n}"], text=issue_text(f"Item {n}", extra=" " + "x" * 3400)) for n in range(1, count + 1)]
+    env = Env(tmp_path, [submit(prd_args(items)), submit(prd_args(items[:1]))])
+    env.new()
+    r = env.rejections()[0]
+    total = int(r.split("have ")[1].split(" ")[0])
+    assert total > pw.TOTAL_MAX and f"cut about {total - 43200})" in r and "aim for at most 43200" in r and "merge or drop duplicate examples first" in r
+
+
+def test_the_tool_versions_changed_with_the_limits():
+    import inspect
+    from codetask import issue_writer as iw
+    assert pw.VERSIONS["SubmitPRD"] == "4"
+    assert '"SubmitPRD": f"3:{tv}"' in inspect.getsource(iw.ExampleSupport)          # the runner environments' version (it overrides the one above)
+
+
+def test_a_block_in_the_text_is_kept_in_the_text_part_when_examples_are_not_checked():
+    """issue_gate strips a harness block only when it checks examples: without that check the model's own fence stays part of its text, and so does the breakdown."""
+    fenced = _res(issue_text(), (), [_example()])["issue"].strip()
+    res = _res(fenced, (), None)
+    parts = pw._parts({"issue": fenced}, res, False)
+    assert parts is not None and parts[1] == 0 and parts[0] >= len(fenced) and sum(parts) == len(res["issue"])
