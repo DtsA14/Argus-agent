@@ -275,7 +275,9 @@ env_packages:
   tmp_mb: 512
 
 chat:
-  daily_cap_usd: 7.00
+  # 7.00 until 2026-12-07 (K3 A, Atha 2026-11-21); 10.00 since (Atha 2026-12-07: "Kalo naikan ke $10"). The 24-hour exposure counts the CAP of each job started from the page, not what it spent: that day it showed $4.10
+  # in use (two PRD jobs 1.50 each, three project reads 0.30, one foreman session 0.20) against about $0.90 really spent, and a queue of 8 issues adds its $5.00 cap. Rollback: 7.00.
+  daily_cap_usd: 10.00
   # SPEC_BUDGET_V2 part 1 (Atha 2026-11-28): meters of ACTUAL spend read from the stage ledgers (the jobs directory only), calendar days and months in WIB. They gate nothing yet:
   # the gate is `daily_cap_usd` above. warn_at: the share of a limit from which the page shows the warning colour.
   budget:
