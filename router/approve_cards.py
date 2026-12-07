@@ -204,9 +204,10 @@ class Approve:
             summary = None
             via_ui = rb.via_ui(data)
             humans = rb.human_messages(data)
+            last_writer = c.s(writer[-1]["text"]) if writer and writer[-1]["text"].strip() else None
             card = {"kind": "plan", "id": job_id, "state": data.get("state"), "repo": i.get("repo_name"), "turn": None, "stale": None,
                     "superseded": None, "folder_sha12": None, "why": None, "request": request, "request_truncated": cut,
-                    "request_by": "chat" if via_ui else "tidak_tercatat", "request_count": len(humans), "refs": rb.ref_facts(data), "summary": summary, "summary_by": "model", "issue_count": 0, "text_only": k2.job_text_only(data),
+                    "request_by": "chat" if via_ui else "tidak_tercatat", "request_count": len(humans), "refs": rb.ref_facts(data), "summary": summary, "summary_by": "model", "writer_reply": self._cut(last_writer, SUMMARY_MAX)[0] if last_writer else None, "issue_count": 0, "text_only": k2.job_text_only(data),
                     "cost": {"spent": None, "proposed": None, "proposed_each": None, "reference": None, "ratio": None, "ratio_text": None},
                     "items": [], "defects": 0, "fixed_line": FIXED_LINE, "domain_read_label": DOMAIN_LABEL}
             spent = c._spent(data)

@@ -727,3 +727,29 @@ def test_one_reading_is_shown_as_one_not_as_a_reading(svc):
     assert d == {"kind": "one", "fresh": False, "why": ac.DOMAIN_ONE} and "dua bacaan" in ac.DOMAIN_ONE
     reader_note(svc, twice=True)
     assert dr(plan(svc)[1])["kind"] == "ok"
+
+
+# ---- 2026-12-07: the plan card shows the writer's last message when no plan is bound to it --------------------------------------------------------------
+
+def test_a_job_without_a_folder_shows_the_writers_question_on_the_plan_card(svc):
+    write_job(svc.jobs, PJOB, kind="prd", prd_turns=[], conversation=[{"from": "human", "text": "bikin PRD"},
+                                                                       {"from": "writer", "stage": "w1", "text": "Butir mana yang mau dikerjakan?"}])
+    c = plan(svc)[1]
+    assert c["why"] == "belum ada folder" and c["summary"] is None and c["writer_reply"] == "Butir mana yang mau dikerjakan?"
+
+
+def test_a_summary_bound_to_the_folder_is_still_the_summary_and_never_replaced_by_the_last_message(svc):
+    d = one(svc, [SAME, AFTER])
+    data = json.loads((d / "job.json").read_text())
+    data["conversation"].append({"from": "writer", "text": "a later reply about something else", "stage": "w2", "folder_sha": "f" * 64})
+    (d / "job.json").write_text(json.dumps(data))
+    c = plan(svc)[1]
+    assert c["summary"] == "ok" and c["writer_reply"] == "a later reply about something else"          # shown apart, under its own label
+
+
+def test_the_page_shows_the_last_message_and_puts_the_reply_box_on_the_technical_card_too():
+    js = (Path(__file__).resolve().parent.parent / "router" / "chat_static" / "app.js").read_text()
+    assert 'say(s2, "model", "last message of the plan writer (a model; no plan is bound to it)", d.writer_reply, "say")' in js
+    assert 'head.appendChild(el("span", "tag", MODEL + ": last message of the writer"))' in js
+    assert 'stream.appendChild(head);\n      if (kind === "prd") { stream.appendChild(replyBox(id, d)); }' in js
+    assert 'Penulis belum membuat rencana: baca pesan terakhirnya' in js

@@ -185,7 +185,7 @@
       add("Permintaan", cutText(f.request || job.title, 200));
       add("Hasil", "Rencana " + (Number(f.issue_count) || 0) + " langkah" + (typeof f.turn === "string" ? " (giliran " + f.turn + ")" : "") + (f.stale ? ". Rencana ini basi." : "."));
       if (st === "AWAITING_HUMAN" && f.text_only === true) { add("Menunggu kamu", "Baca teksnya. Tidak ada rencana yang diterima dan tidak ada antrean; Claude yang membangunnya lewat kamu."); }
-      else if (st === "AWAITING_HUMAN" && !f.stale) { add("Menunggu kamu", "Baca rencana, lalu terima atau balas penulis."); }
+      else if (st === "AWAITING_HUMAN" && !f.stale) { add("Menunggu kamu", (Number(f.issue_count) || 0) === 0 ? "Penulis belum membuat rencana: baca pesan terakhirnya di kartu rencana atau kartu teknis, lalu balas di sana." : "Baca rencana, lalu terima atau balas penulis."); }
     } else { return [["Ringkasan", "Tidak ada ringkasan untuk jenis job ini."]]; }
     return rows;
   }
@@ -1204,7 +1204,11 @@
         if (d.request_truncated) { s1.appendChild(el("p", "note", "request cut")); }
       } else { s1.appendChild(el("p", "note", "request not recorded")); }
       var s2 = sec(card, "2. What will be done?");
-      if (d.summary) { say(s2, "model", MODEL, d.summary, "say"); } else if (d.summary_why) { s2.appendChild(el("p", "note", d.summary_why)); }
+      if (d.summary) { say(s2, "model", MODEL, d.summary, "say"); }
+      else {
+        if (d.summary_why) { s2.appendChild(el("p", "note", d.summary_why)); }
+        if (d.writer_reply) { say(s2, "model", "last message of the plan writer (a model; no plan is bound to it)", d.writer_reply, "say"); }       // a turn with no folder: the writer asked the human something
+      }
       s2.appendChild(el("p", "small", d.issue_count + " issue"));
       var s3 = sec(card, "3. The result, in numbers");
       if (d.defects) { s3.appendChild(el("p", "note", d.defects + " examples cannot be shown as numbers (defective card)")); }
@@ -1545,6 +1549,7 @@
       if (d.next) { head.appendChild(el("p", "msg", d.next)); }
       if (d.closed) { head.appendChild(el("p", "small", "closing note: " + d.closed)); }
       if (d.prd_md) { head.appendChild(el("span", "tag", MODEL + ": PRD")); head.appendChild(el("p", "msg", d.prd_md)); }
+      if (d.writer_reply) { head.appendChild(el("span", "tag", MODEL + ": last message of the writer")); head.appendChild(el("p", "msg", d.writer_reply)); }
       (d.questions || []).forEach(function (q) { modelLine(head, "? " + q); });
       (d.warnings || []).forEach(function (w) { head.appendChild(el("p", "note", w)); });
       if (d.money) { head.appendChild(el("p", "small", "job cost " + usd(d.money.spent) + " of " + usd(d.money.job_cap) + (d.money.queue_usd !== null && d.money.queue_usd !== undefined ? "; queue proposed " + usd(d.money.queue_usd) : ""))); }
@@ -1556,6 +1561,7 @@
         head.appendChild(plan);
       }
       stream.appendChild(head);
+      if (kind === "prd") { stream.appendChild(replyBox(id, d)); }                       // the reply box is on this card too, not only inside the plan card
       (d.items || []).forEach(function (it) {
         if (kind === "queue") {
           var q = el("article", "card");

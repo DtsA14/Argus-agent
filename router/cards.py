@@ -34,6 +34,7 @@ QUEUE_MAX = 100 * 1024
 QUEUE_ITEMS_MAX = 20
 ISSUE_MAX = sd.TEXT_MAX
 SCAN_JOBS, SCAN_QUEUES, ROWS_MAX, SCAN_BYTES = 200, 200, 50, 32 * 1024 * 1024
+WRITER_REPLY_MAX = 1500             # characters of the writer's last message on a card (a reply is at most 1200: issue_writer.REPLY_MAX)
 ITEMS_MAX = 15                    # equals queue.QUEUE_MAX_ITEMS: a card shows every item a queue may hold
 DERIVE_ROWS = ROWS_MAX            # the rows of the list whose queue state is derived (each derive reads the jobs of the queue)
 NOT_RUN = "not_run"
@@ -352,6 +353,7 @@ class Cards:
             writer = [m for m in data.get("conversation") or [] if isinstance(m, dict) and m.get("from") == "writer"]
             if writer and isinstance(writer[-1].get("questions"), list):
                 card["questions"] = [self.s(q) for q in writer[-1]["questions"][:10]]
+            card["writer_reply"] = self.s(writer[-1]["text"])[:WRITER_REPLY_MAX] if writer and isinstance(writer[-1].get("text"), str) and writer[-1]["text"].strip() else None      # a turn with no folder (a question to the human) is only here
             if not turns:
                 card["why"] = "belum ada folder"
                 return card
