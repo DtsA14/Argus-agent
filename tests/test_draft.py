@@ -383,11 +383,13 @@ def test_the_min_tests_gate_stays_silent_when_the_count_cannot_be_trusted(tmp_pa
 def test_only_the_validation_with_too_large_a_min_tests_is_named(tmp_path):
     d = copy.deepcopy(DRAFT)
     d["contract"]["validation"][0]["min_tests"] = 1
+    d["contract"]["validation"][1] = spec("second", "tests/test_new.py", [NEW_NODE])      # also holds the new test
     d["contract"]["validation"][1]["min_tests"] = 40
     c = dr.build_contract(d, task="t", workspace="fixtures/repos/t", issue="i", max_usd=0.5, max_iterations=2)
     red = lambda nodes, ws, cfg, **k: ({n: {"outcome": "failed", "assertion": True, "path": "tests/test_new.py"} for n in nodes}, None)  # noqa: E731
     problems, _ = dr.baseline_problems(c, {"tests/test_new.py"}, tmp_path, {}, validate=_counting(15), red=red)
-    assert [p for p in problems if "min_tests" in p or "tests ran" in p or "must pass on the baseline" in p] == [], problems
+    mine = [p for p in problems if "min_tests is" in p]
+    assert len(mine) == 1 and mine[0].startswith("validation second:") and "min_tests is 40" in mine[0], problems
 
 
 def test_the_check_refuses_a_draft_whose_min_tests_cannot_be_met_and_the_problem_reaches_the_report(root, tmp_path, scfg):

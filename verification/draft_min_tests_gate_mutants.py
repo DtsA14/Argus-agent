@@ -1,4 +1,6 @@
 """Mutants for SPEC_DRAFT_MIN_TESTS_GATE (H14). Applied alone; killed = a test FAILED. Throwaway worktree.
+Equivalent when removed ONE AT A TIME (each guard is covered by another: `len(problems) == mark` already holds after an errors or an
+inconsistent-output problem): "fires even when other problems exist", "ignores errors", "ignores inconsistent output". The combined mutant kills.
 Usage: <this> <worktree> <python> [name-part ...]"""
 import os
 import subprocess
@@ -24,6 +26,7 @@ M = [
     ("the red check still runs after a gate problem", A, T, [("        if len(problems) == mark:     # the red nodes are known to FAIL; now why", "        if True:     # the red nodes are known to FAIL; now why")]),
     ("the message has no validation id", A, T, [("f\"validation {spec['id']}: min_tests is {need} but", "f\"validation: min_tests is {need} but")]),
     ("the message has no advice number", A, T, [("f\"Set min_tests to at most {run} (the number of tests the validation really runs)\")", "\"Set min_tests lower\")")]),
+    ("all three guards are removed together (other problems, errors, inconsistent output)", A, T, [(COND, "        if all(isinstance(x, int) and not isinstance(x, bool) for x in (run, need)) and need > run:")]),
     ("only the first validation is checked", A, T, [("        run, need = e.get(\"tests_run\"), spec.get(\"min_tests\")\n", "        run, need = e.get(\"tests_run\"), spec.get(\"min_tests\")\n        if spec is not contract[\"validation\"][0]:\n            need = 0\n")]),
 ]
 killed = ran = 0
