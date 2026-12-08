@@ -384,7 +384,10 @@ router:
                            # (Atha 2026-11-07)
   agent_max_usd: {default: 0.50, large_usd: 0.75}   # by the profile the drafter chose (drafter.agent_profiles)
   overrides:
-    budget.max_tokens: 3000000         # 1,200,000 until router pilot #1 on DeepSeek: tokens re-sent at every step
+    budget.max_tokens: 6000000         # 3,000,000 until 2026-12-08 (Atha: "Ok naikan"), 1,200,000 before router pilot #1 on DeepSeek: tokens re-sent at every step.
+                                       # An attempt is admitted only if tokens used + attempt_tokens <= this. With attempt_tokens 2,500,000 (large_usd) and 3,000,000 a run
+                                       # allowed ONE attempt whenever the first used more than 500,000: pos-kafe issue 1 used 2,088,476 (60 steps) and stopped `max_tokens`
+                                       # at $0.048 with no second attempt. USD caps (agent_max_usd, $1.00 per job) still bind: 2 attempts cost about $0.10. Rollback: 3000000.
     drafter.attempt_tokens: 2000000    # (cache hits included) ran out at $0.018 of $0.70; the USD caps bind
     code_task.auto_validate: true
     code_task.max_steps: 60            # 30 until 2026-12-07 (12 ended sympy-24562 and -21379 before any write); USD caps bind. SPEC_AGENT_STEPS_60: item 1 of the pos-kafe queue (data + routes + screens, 5 files)
