@@ -579,7 +579,7 @@ def test_a_drafter_stage_is_bounded_by_dollars_not_by_re_sent_tokens():
     """Router pilot #1 on DeepSeek: the token ceiling (re-sent and cached inputs counted) ran out at $0.018 of $0.70."""
     s = rj.stage_config(load_config(), 0.75)
     lim = cdr.drafter_settings(s)
-    assert lim["attempt_tokens"] == 2000000 and s["budget"]["max_tokens"] == 3000000 and lim["attempt_usd"] == 0.7
+    assert lim["attempt_tokens"] == 2000000 and s["budget"]["max_tokens"] == 6000000 and lim["attempt_usd"] == 0.7
 
 
 
