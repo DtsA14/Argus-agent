@@ -1,0 +1,18 @@
+killed  the gate is removed
+killed  the gate fires when min equals the number run
+killed  the gate fires when min is below the number run
+SURVIVED the gate fires even when other problems exist
+SURVIVED the gate ignores errors
+SURVIVED the gate ignores inconsistent output
+killed  a bool is accepted as a number
+killed  a missing count is read as zero
+killed  the failures count is compared instead of tests_run
+killed  the red check still runs after a gate problem
+killed  the message has no validation id
+killed  the message has no advice number
+SURVIVED only the first validation is checked
+9/13 killed
+killed  only the first validation is checked
+1/1 killed
+killed  all three guards are removed together (other problems, errors, inconsistent output)
+1/1 killed

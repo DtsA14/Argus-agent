@@ -330,6 +330,76 @@ def test_a_baseline_whose_pytest_output_does_not_account_for_itself_is_refused(t
     assert problems == ["validation target: pytest output does not account for itself"]
 
 
+# ---- SPEC_DRAFT_MIN_TESTS_GATE (H14): min_tests above the number of tests the validation really runs ---------------------------------
+
+def _counting(tests_run, *, errors=0, consistent=True, blocked_for=()):
+    def validate(spec, ws, cfg, log=None):
+        must = {n: ("FAIL" if n == NEW_NODE else "ok") for n in spec.get("must_pass", [])}
+        red = NEW_NODE in must
+        if spec["id"] in blocked_for:
+            return {"id": f"validation:{spec['id']}", "status": "blocked", "reason": "no sandbox", "evidence": {}}
+        return {"id": f"validation:{spec['id']}", "status": "fail" if red else "pass", "reason": "x",
+                "evidence": {"must_pass": must, "failures": 1 if red else 0, "errors": errors, "consistent": consistent,
+                             "tests_run": tests_run}}
+    return validate
+
+
+def _gate(tmp_path, *, tests_run, min_tests, target_min=None, **kw):
+    d = copy.deepcopy(DRAFT)
+    d["contract"]["validation"][0]["min_tests"] = min_tests if target_min is None else target_min
+    c = dr.build_contract(d, task="t", workspace="fixtures/repos/t", issue="i", max_usd=0.5, max_iterations=2)
+    red = lambda nodes, ws, cfg, **k: ({n: {"outcome": "failed", "assertion": True, "path": "tests/test_new.py"} for n in nodes}, None)  # noqa: E731
+    return dr.baseline_problems(c, {"tests/test_new.py"}, tmp_path, {}, validate=_counting(tests_run, **kw), red=red)
+
+
+def test_a_min_tests_above_the_tests_the_validation_runs_is_refused_with_the_numbers(tmp_path):
+    problems, seen = _gate(tmp_path, tests_run=15, min_tests=18)
+    mine = [p for p in problems if "min_tests is 18" in p]
+    assert len(mine) == 1 and "validation target" in mine[0] and "only 15 tests" in mine[0] and "at most 15" in mine[0], problems
+    assert "red_check" not in seen["target"]                          # the red check is not run for a validation that is already wrong
+
+
+@pytest.mark.parametrize("run, need", [(15, 15), (15, 10), (15, 1)])
+def test_a_min_tests_that_is_met_is_not_a_problem(tmp_path, run, need):
+    problems, _ = _gate(tmp_path, tests_run=run, min_tests=need)
+    assert not any("min_tests" in p for p in problems), problems
+
+
+@pytest.mark.parametrize("run, need", [(None, 18), ("15", 18), (True, 18), (15.0, 18), (15, True), (0, True)])
+def test_the_min_tests_gate_needs_two_real_integers(tmp_path, run, need):
+    problems, _ = _gate(tmp_path, tests_run=run, min_tests=need)
+    assert not any("min_tests is" in p for p in problems), problems
+
+
+def test_the_min_tests_gate_stays_silent_when_the_count_cannot_be_trusted(tmp_path):
+    problems, _ = _gate(tmp_path, tests_run=15, min_tests=18, errors=1)               # a collection error or a setup error: the count is too low
+    assert not any("min_tests is" in p for p in problems) and any("errors on the baseline" in p for p in problems), problems
+    problems, _ = _gate(tmp_path, tests_run=15, min_tests=18, consistent=False)       # the output does not account for itself
+    assert not any("min_tests is" in p for p in problems) and any("does not account for itself" in p for p in problems), problems
+    problems, _ = _gate(tmp_path, tests_run=15, min_tests=18, blocked_for=("target",))
+    assert not any("min_tests is" in p for p in problems) and any("could not run" in p for p in problems), problems
+
+
+def test_only_the_validation_with_too_large_a_min_tests_is_named(tmp_path):
+    d = copy.deepcopy(DRAFT)
+    d["contract"]["validation"][0]["min_tests"] = 1
+    d["contract"]["validation"][1] = spec("second", "tests/test_new.py", [NEW_NODE])      # also holds the new test
+    d["contract"]["validation"][1]["min_tests"] = 40
+    c = dr.build_contract(d, task="t", workspace="fixtures/repos/t", issue="i", max_usd=0.5, max_iterations=2)
+    red = lambda nodes, ws, cfg, **k: ({n: {"outcome": "failed", "assertion": True, "path": "tests/test_new.py"} for n in nodes}, None)  # noqa: E731
+    problems, _ = dr.baseline_problems(c, {"tests/test_new.py"}, tmp_path, {}, validate=_counting(15), red=red)
+    mine = [p for p in problems if "min_tests is" in p]
+    assert len(mine) == 1 and mine[0].startswith("validation second:") and "min_tests is 40" in mine[0], problems
+
+
+def test_the_check_refuses_a_draft_whose_min_tests_cannot_be_met_and_the_problem_reaches_the_report(root, tmp_path, scfg):
+    d = copy.deepcopy(DRAFT)
+    d["contract"]["validation"][0]["min_tests"] = 500
+    r = run_check(root, patch(tmp_path, {"src/shop.py": FIXED}), scfg, draft=d)
+    assert not r["ok"] and any("validation target: min_tests is 500" in p for p in r["problems"]), r["problems"]
+    assert "reference" not in r                                                      # never tried on a bad baseline
+
+
 def test_a_regression_validation_that_fails_on_the_baseline_is_refused(root, tmp_path, scfg):
     d = copy.deepcopy(DRAFT)
     d["contract"]["validation"][1] = spec("regression", "tests", [OLD_NODE])        # also runs the red new test
