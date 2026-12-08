@@ -86,6 +86,7 @@ def test_a_passing_validation_and_a_boolean_min_tests_are_never_unmeetable(ws):
 
 def test_unittest_is_never_unmeetable(ws):
     assert stop([spec(args=["-m", "unittest", "discover", "-s", "tests"])], verdict(), ws) is None
+    assert stop([spec(args=["-c", "tests/test_db.py"])], verdict(), ws) is None         # not pytest, so no count to trust, whatever its paths are
 
 
 @pytest.mark.parametrize("path", ["tests/unit", "tests/missing.py", "tests/link.py", "src/x.py", "tests"])
