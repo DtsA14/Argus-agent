@@ -1,0 +1,20 @@
+killed  the rule is not applied
+killed  a count equal to min_tests is unmeetable
+killed  a count above min_tests is unmeetable
+SURVIVED unittest is accepted
+killed  the file check is dropped
+killed  deselected tests are accepted
+killed  collected is not compared with the count
+killed  the repository protection is ignored
+killed  vitest paths are read from the whole args
+killed  a passing validation is accepted
+killed  errors are accepted
+killed  inconsistent output is accepted
+killed  any path is enough
+killed  no path is enough
+killed  a boolean is a number
+killed  the reason has no validation id
+killed  the rule is checked after max_iterations and stagnation
+16/17 killed
+killed  unittest is accepted
+1/1 killed
