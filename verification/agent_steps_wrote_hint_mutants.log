@@ -1,0 +1,11 @@
+killed  the branch is removed
+killed  a missing field (wrote None) gets the hint
+killed  the kept text is given to a carried run and the reverse
+killed  the context_limit text is reused for max_steps after a write
+killed  the ranges sentence is missing
+killed  the ranges sentence is doubled
+killed  another end after a write gets the hint
+killed  the files it read are put into the hint
+killed  the kept sentence does not tell to start from the validations
+killed  the carried sentence says the changes are kept
+10/10 killed
