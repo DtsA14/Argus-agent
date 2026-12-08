@@ -32,7 +32,7 @@ from acceptance import conflict as conflict_mod
 from acceptance import contract as ct
 from acceptance import intake
 from acceptance import testdetect
-from acceptance.validation import red_check_ex, run_validation
+from acceptance.validation import kind as validation_kind, red_check_ex, run_validation
 from acceptance.verdict import evaluate
 from acceptance.workspace import digest, prepare
 from harness.crash import Crasher
@@ -187,6 +187,38 @@ def admission(log, lim):
         return "max_tokens"
     if math.isfinite(lim["max_usd"]) and totals["usd_nano"] + to_nano(lim["attempt_usd"]) > to_nano(lim["max_usd"]):
         return "max_usd"
+    return None
+
+
+def unmeetable_count(contract, verdict, ws, repo_protected=()):
+    """SPEC_UNMEETABLE_COUNT_STOP: the reason (text) when a failing validation of the verdict runs fewer tests than the contract's min_tests and no change of
+    the code can add tests, else None. Only when the count can be trusted: pytest or vitest, no errors, consistent output, nothing deselected, and every path
+    of the command a real, protected, regular file of the workspace. Any doubt: None, and the run goes on as it always did."""
+    protected = list(contract["scope"]["protected"]) + list(repo_protected)
+    crits = {c.get("id"): c for c in verdict.get("criteria") or []}
+    root = os.path.realpath(ws)
+    for spec in contract["validation"]:
+        k = validation_kind(spec)
+        c = crits.get(f"validation:{spec['id']}")
+        if k not in ("pytest", "vitest") or not c or c.get("status") == "pass":
+            continue
+        ev = c.get("evidence") or {}
+        run, need = ev.get("tests_run"), spec.get("min_tests")
+        if not all(isinstance(x, int) and not isinstance(x, bool) for x in (run, need)) or run >= need:
+            continue
+        if ev.get("errors") or ev.get("consistent") is not True:
+            continue
+        if k == "pytest" and (ev.get("deselected") or ev.get("collected") != run):      # a config in the writable scope could deselect tests: the agent could fix that
+            continue
+        args = spec.get("args") or []
+        paths = [a.split("::", 1)[0] for a in (args[2:] if k == "pytest" else args[1:])]
+        def protected_file(rel):
+            p = os.path.join(root, rel)
+            return (ct.matches(rel, protected) and os.path.isfile(p) and not os.path.islink(p)
+                    and os.path.realpath(p).startswith(root + os.sep))
+        if paths and all(protected_file(x) for x in paths):
+            return (f"unmeetable_contract: validation {spec['id']} runs {run} tests but the contract requires at least {need}; its test files are "
+                    "protected, so no change to the code can add tests. The draft's min_tests is wrong: redraft with a note, or abandon")
     return None
 
 
@@ -442,7 +474,10 @@ def build_graph(cfg, run_dir, log, checkpointer, *, crash_at=None, models=None, 
                                "judge the tests right), not run again on the same tests")
         lim = settings(cfg, contract)
         n = lim["stagnation_rounds"]
-        if i + 1 >= lim["max_iterations"]:
+        unmeetable = unmeetable_count(contract, v, ws, state.get("repo_protected") or ())     # SPEC_UNMEETABLE_COUNT_STOP
+        if unmeetable:
+            stop = unmeetable
+        elif i + 1 >= lim["max_iterations"]:
             stop = "max_iterations"
         elif len(history) >= n and all(h == failing for h in history[-n:]):
             stop = f"stagnant: the same criteria failed {n} attempts in a row"
