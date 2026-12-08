@@ -443,6 +443,16 @@ def baseline_problems(contract, new_paths, ws, sandbox_cfg, validate=run_validat
             problems.append(f"validation {spec['id']}: {e.get('failures')} failures and {e.get('errors')} errors on the "
                             f"baseline; exactly the {len(new)} new required tests may fail, and nothing may error"
                             + (f" (failing or erroring but not required: {', '.join(extra)})" if extra else ""))
+        # SPEC_DRAFT_MIN_TESTS_GATE (H14): a validation with new tests is red on the baseline on purpose, so the judge's "N tests ran,
+        # contract requires at least M" is not read as a problem there. Tests are protected: the number the validation runs now (the new
+        # tests included) is the number it will run at acceptance, so a larger min_tests can never be met. Only when nothing else is wrong
+        # with the validation (a collection error or inconsistent output would make the count too low and the advice wrong).
+        run, need = e.get("tests_run"), spec.get("min_tests")
+        if (len(problems) == mark and e.get("consistent") is not False and not e.get("errors")
+                and all(isinstance(x, int) and not isinstance(x, bool) for x in (run, need)) and need > run):
+            problems.append(f"validation {spec['id']}: min_tests is {need} but the validation runs only {run} tests on the baseline, "
+                            "the new tests included; tests are protected, so no change to the code can make it run more. "
+                            f"Set min_tests to at most {run} (the number of tests the validation really runs)")
         if len(problems) == mark:     # the red nodes are known to FAIL; now why (only when the rest of it holds)
             more, seen[spec["id"]]["red_check"] = red_by_assertion(spec, new, ws, sandbox_cfg, contract, new_paths, red)
             problems += more
