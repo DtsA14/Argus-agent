@@ -213,6 +213,15 @@ MAX_STEPS_HINT = ("It used all of its steps without changing any file: it kept s
                   "from their output.")
 
 
+# SPEC_AGENT_STEPS_WROTE_HINT: an attempt that used all of its steps AFTER changing files (job ffe1: the next attempt read the same whole
+# files again and made its first edit at call 42 of 44). No list of the files it read: those are the model's raw ReadFile arguments.
+MAX_STEPS_WROTE_KEPT = ("It used all of its steps after changing files. Its changes are kept in the workspace: start with "
+                        "RunValidation and read only the line ranges its output points to, not whole files again. Make "
+                        "each change as soon as you know where it goes.")
+MAX_STEPS_WROTE_FRESH = ("It used all of its steps after changing files. This run starts again from the original, without "
+                         "its changes: read only what the change needs, then write it in small EditFile steps.")
+
+
 RANGES = ("A large file read without a range shows only its outline (Python: classes and functions with their lines); "
           "read the line ranges you need with start_line/end_line.")
 
@@ -226,6 +235,8 @@ def _context_hint(s, scope, kept):
         return [TRUNCATED_HINT]
     if s.get("end") == "max_steps" and s.get("wrote") is False:      # SPEC_AGENT_BUDGET_GAPS 2.1
         return [MAX_STEPS_HINT + (" The workspace is kept between attempts." if kept else "")]
+    if s.get("end") == "max_steps" and s.get("wrote"):                # SPEC_AGENT_STEPS_WROTE_HINT (wrote is True here)
+        return [MAX_STEPS_WROTE_KEPT if kept else MAX_STEPS_WROTE_FRESH, RANGES]
     if s.get("end") != "context_limit":
         return []
     if s.get("wrote"):
