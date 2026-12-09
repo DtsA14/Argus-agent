@@ -502,11 +502,11 @@ def test_the_reason_rule_is_one_rule_for_apply_and_queue_go():
     assert ap._accepted_reason("a perfectly good reason") == r.check("a perfectly good reason", "x")
 
 
-def test_the_real_daily_cap_is_ten_dollars_and_holds_a_prd_job_two_of_them_and_a_queue():
-    """2026-12-07 (Atha): $7.00 -> $10.00. The exposure counts the caps of the jobs started in 24 hours (that day: $4.10 in use against about $0.90 spent): two PRD jobs and a queue must fit."""
+def test_the_real_daily_cap_is_fifteen_dollars_and_holds_a_prd_job_two_of_them_and_a_queue():
+    """2026-12-09 (Atha: "Naikin pagu bro"): $10.00 -> $15.00, to be rolled back to $10.00 once the two pos-kafe queues leave the 24 h window. Before: 2026-12-07 (Atha): $7.00 -> $10.00. The exposure counts the caps of the jobs started in 24 hours (that day: $4.10 in use against about $0.90 spent): two PRD jobs and a queue must fit."""
     from runner import load_config
     cfg = load_config(Path(__file__).resolve().parent.parent / "config.yaml")
-    assert cfg["chat"]["daily_cap_usd"] == 10.0
+    assert cfg["chat"]["daily_cap_usd"] == 15.0
     assert cfg["chat"]["daily_cap_usd"] >= 2 * float(cfg["prd_writer"]["max_usd"]) + rq.QUEUE_MAX_USD + 1.0
 
 
