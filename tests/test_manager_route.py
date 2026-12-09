@@ -183,7 +183,6 @@ def test_a_why_beside_propose_is_moved_inside_and_checked_like_any_other():
     (beside(why=5), "keys"),                                                          # a why that is not text
     (beside(why="y" * 501), "500"),                                                   # the same limit as a why inside
     (beside(why="ab\u0000cd"), "clean"),                                              # the same cleanliness rule
-    (json.dumps({"say": "ok", "propose": None, "why": "x"}), "keys"),                 # nothing to move it into
     (json.dumps({"say": "ok", "propose": {"route": "prd", "repo": "a", "text": "t", "why": "inside"}, "why": "beside"}), "keys"),     # two whys: no guessing
     (json.dumps({"say": "ok", "propose": {"route": "prd", "repo": "a"}, "why": "x"}), "exactly"),                                   # propose still incomplete after the move
     (json.dumps({"say": "ok", "propose": {"route": "prd", "repo": "a", "text": "t"}, "why": "x", "extra": 1}), "keys")])            # any other extra key is still refused
@@ -200,3 +199,35 @@ def test_a_route_that_is_not_in_the_menu_stays_refused_after_the_move():
 def test_the_refusals_tell_the_model_where_why_goes():
     assert "INSIDE propose" in mr.parse_turn('{"say": "a", "propose": null, "extra": 1}')[1]
     assert "INSIDE propose" in mr.parse_turn(turn({"route": "prd"}))[1]
+
+
+# ---- 2026-12-09 (foreman_talk_v0): the same slip with no proposal ----------------------------------------------------------------------
+
+def null_with_why(why="ngobrol aja", say="Halo!", **extra):
+    return json.dumps({"say": say, "propose": None, "why": why, **extra})
+
+
+def test_a_why_beside_a_null_proposal_is_dropped_and_the_turn_is_a_plain_talk_turn():
+    got, why = mr.parse_turn(null_with_why())
+    assert why is None and got == {"say": "Halo!", "propose": None}
+    got, why = mr.parse_turn(null_with_why(why="y" * 900))               # it is dropped, never stored or shown: its length does not matter
+    assert why is None and got == {"say": "Halo!", "propose": None}
+
+
+@pytest.mark.parametrize("text, frag", [
+    (null_with_why(why=5), "keys"),                                       # a why that is not text
+    (null_with_why(why=None), "keys"),
+    (null_with_why(why=["x"]), "keys"),
+    (null_with_why(extra=1), "keys"),                                     # any other extra key is still refused
+    (json.dumps({"say": "ok", "why": "x"}), "keys"),                      # no propose key at all
+    (null_with_why(say=""), "say"),                                       # the say rules still apply after the drop
+    (null_with_why(say="a" * 2001), "say"),
+    (null_with_why(say="x\u0000y"), "say")])
+def test_the_null_proposal_tolerance_is_no_way_around_the_other_rules(text, frag):
+    got, why = mr.parse_turn(text)
+    assert got is None and frag in why
+
+
+def test_a_null_proposal_with_a_why_never_becomes_a_proposal():
+    got, _ = mr.parse_turn(null_with_why(why="prd"))
+    assert got["propose"] is None and "why" not in got and set(got) == {"say", "propose"}

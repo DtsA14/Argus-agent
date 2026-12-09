@@ -265,6 +265,8 @@ def parse_turn(text):
     if (isinstance(d, dict) and set(d) == {"say", "propose", "why"} and isinstance(d["propose"], dict) and set(d["propose"]) == PROPOSAL_KEYS - {"why"}
             and isinstance(d["why"], str)):
         d = {"say": d["say"], "propose": {**d["propose"], "why": d["why"]}}          # the one slip the model makes (2026-12-07): `why` beside `propose` instead of inside it; everything is checked below as if it had been written right
+    if isinstance(d, dict) and set(d) == {"say", "propose", "why"} and d["propose"] is None and isinstance(d["why"], str):
+        d = {"say": d["say"], "propose": None}                  # the same slip with no proposal (2026-12-09, foreman_talk_v0: 4 of 30 replies): a `why` beside `propose: null` explains nothing and carries no authority; it is dropped
     if not isinstance(d, dict) or set(d) != {"say", "propose"}:
         return None, "the object must have exactly the keys say and propose; `why` goes INSIDE propose, never beside it"
     if not isinstance(d["say"], str) or not d["say"].strip() or len(d["say"]) > SAY_MAX or not _clean(d["say"]):
