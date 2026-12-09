@@ -390,7 +390,7 @@ router:
                                        # at $0.048 with no second attempt. USD caps (agent_max_usd, $1.00 per job) still bind: 2 attempts cost about $0.10. Rollback: 3000000.
     drafter.attempt_tokens: 2000000    # (cache hits included) ran out at $0.018 of $0.70; the USD caps bind
     code_task.auto_validate: true
-    code_task.max_steps: 60            # 30 until 2026-12-07 (12 ended sympy-24562 and -21379 before any write); USD caps bind. SPEC_AGENT_STEPS_60: item 1 of the pos-kafe queue (data + routes + screens, 5 files)
+    code_task.max_steps: 90            # 60 until 2026-12-09 (Atha: "Ok 1"): pos-kafe issue 3 (void and refund, 15 tests, 5 files) passed every validation in its second attempt but used all 60 steps before Finish, so SUMMARY.json was missing; issues 1 and 2 took 51 and 40. Rollback: 60. 30 until 2026-12-07 (12 ended sympy-24562 and -21379 before any write); USD caps bind. SPEC_AGENT_STEPS_60: item 1 of the pos-kafe queue (data + routes + screens, 5 files)
                                        # ended `max_steps` 30 of 30 in BOTH attempts at about 80 percent done: 34 of 41 tool calls read before the first edit, and the second attempt read it all again
     # SPEC_ESTIMATE_REASONING: the heuristic counter did not count the reasoning_content sent back to DeepSeek, so calls
     # were billed up to 1.91x the estimate even at margin 2.5 (SPEC_HEURISTIC_INPUT_MARGIN's 2.5 covered that gap).
