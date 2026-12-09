@@ -113,7 +113,7 @@ def test_the_issue_bound_is_8000_characters():
 def test_router_jobs_give_the_agent_30_steps_and_config_yaml_keeps_12_for_the_evals():
     from runner import load_config
     cfg = load_config()
-    assert cfg["code_task"]["max_steps"] == 12 and cfg["router"]["overrides"]["code_task.max_steps"] == 60
+    assert cfg["code_task"]["max_steps"] == 12 and cfg["router"]["overrides"]["code_task.max_steps"] == 90
 
 
 def test_router_jobs_draft_validations_with_a_120_second_timeout():
