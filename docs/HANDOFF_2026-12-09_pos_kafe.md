@@ -45,4 +45,13 @@ PR #896-#906: gerbang draft `min_tests` (H14, #901), penghentian dini bila `min_
 
 ## Uji effort low untuk drafter dan coder (mulai 2026-12-09, Atha: "uji dulu drafter dan coder default vs low")
 
-Ukur issue 5-6: model 79-97% waktu (drafter 471 dari 575 detik, agen 283 dari 356 detik), sandbox 1-3 detik per run; reasoning 69% (drafter) dan 80% (agen) dari token output. Peran `coder` dan `drafter` belum memakai effort low (yang low: penulis PRD, penulis issue, e1). Uji: 4 kombinasi (drafter default/low x coder default/low) x 2 ulangan pada issue 6 yang sama di commit `d6b107b`, config tiruan di `~/argus-experiments/effort_v0/` (config live tidak disentuh), job di `~/argus-experiments/effort_v0/jobs`. Patokan netral: 17 tes `tests/test_shift.py` dari drafter asli dan suite penuh. Hasil belum ada; tulis di sini dan di `PENDING_PRIORITAS.md` setelah selesai. Perubahan config nyata tetap PR strict-lane atas kata Atha.
+Ukur issue 5-6: model 79-97% waktu (drafter 471 dari 575 detik, agen 283 dari 356 detik), sandbox 1-3 detik per run; reasoning 69% (drafter) dan 80% (agen) dari token output. Peran `coder` dan `drafter` belum memakai effort low (yang low: penulis PRD, penulis issue, e1). Uji: 4 kombinasi (drafter default/low x coder default/low) x 2 ulangan pada issue 6 yang sama di commit `d6b107b`, config tiruan di `~/argus-experiments/effort_v0/` (config live tidak disentuh), job di `~/argus-experiments/effort_v0/jobs`. Patokan netral: 17 tes `tests/test_shift.py` dari drafter asli dan suite penuh. **Hasil (8 job, issue 6, 2 ulangan per kombinasi; biaya seluruh uji sekitar $0.48):**
+
+| | rata-rata waktu | rata-rata biaya | patokan (17 tes asli + suite) | reasoning |
+|---|---|---|---|---|
+| coder default (4 job) | 507 dtk, 53-79 panggilan | $0.046 | 2 dari 4 gagal (DD2: 1 tes; LD1: 2 tes, menerima teks `'100000'` sebagai kas) | 38-67 rb token |
+| coder low (4 job) | 178 dtk, 23-47 panggilan | $0.016 | 0 dari 4 gagal | 4-11 rb token |
+| drafter default (4 job) | 343 dtk | $0.031 | - | 19-50 rb token |
+| drafter low (4 job) | 310 dtk | $0.026 | - | 15-47 rb token (turun sebagian saja) |
+
+Bacaan: coder low sekitar 3x lebih cepat dan 3x lebih murah, dan tidak terlihat lebih buruk di 4 job ini; drafter low tidak terbukti lebih cepat (reasoning hanya turun sebagian, satu job 544 dtk). Batas bacaan: satu issue, 4 job per sisi, patokan ditulis oleh drafter default (condong ke gaya itu), tidak ada pembaca patch yang dijalankan, kegagalan patokan muncul di sisi default saja. Bukan dasar cukup untuk ubah config; langkah berikut bila Atha mau: ulang di 1-2 issue lain, lalu PR config `roles.coder.params` (strict, kata Atha). Data mentah: `~/argus-experiments/effort_v0/` (`evaluate.py`, `jobs/`). Perubahan config nyata tetap PR strict-lane atas kata Atha.
