@@ -195,7 +195,7 @@ def test_a_range_wider_than_the_quote_needs_is_narrowed_not_refused(tmp_path):
     r, model = run(tmp_path, [read(), report([finding(start_line=2, end_line=3)])])
     f = r["written"]["findings"][0]
     assert r["status"] == pr.REPORTED and (f["start_line"], f["end_line"]) == (3, 3) and r["written"]["narrowed"] == 1 and len(model.calls) == 2
-    rec = pr.gate({"answer": "ok answer", "findings": [finding(start_line=2, end_line=3)], "unknown": []}, 1, False,
+    rec = pr.gate({"answer": "the total is a plain sum", "findings": [finding(start_line=2, end_line=3)], "unknown": []}, 1, False,
                   source=make_source(tmp_path / "g"), covered={"src/shop.py": {1, 2, 3}}, max_submits=3)
     assert rec["finished"] and "1 range(s) narrowed" in rec["content"] and rec["result"]["narrowed"] == 1
 
@@ -323,7 +323,7 @@ def _script(name, args, id):
 def test_a_resume_keeps_the_coverage_of_committed_reads(tmp_path, point):
     src = make_source(tmp_path / "src")
     script = [_script("ReadFile", {"path": "src/shop.py"}, "r"),
-              _script("SubmitReport", {"answer": "Total dijumlahkan.", "findings": [finding()], "unknown": []}, "s")]
+              _script("SubmitReport", {"answer": "Total dijumlahkan dari harga.", "findings": [finding()], "unknown": []}, "s")]
     (tmp_path / "script.json").write_text(json.dumps(script))
     env = {**os.environ, "ARGUS_FAKE_SCRIPT": str(tmp_path / "script.json")}
 
@@ -547,8 +547,8 @@ def test_a_degenerate_last_submit_falls_back_to_the_best_earlier_report_with_its
 
 
 def test_on_a_tie_the_later_earlier_report_wins(tmp_path):
-    r, _ = run(tmp_path, [read(), report([finding(), BAD], id="s1", answer="first answer"), report([finding(), BAD], id="s2", answer="second answer"), degenerate()])
-    assert r["written"]["salvaged"] == 2 and r["written"]["answer"] == "second answer"
+    r, _ = run(tmp_path, [read(), report([finding(), BAD], id="s1", answer="the first answer of the reader"), report([finding(), BAD], id="s2", answer="the second answer of the reader"), degenerate()])
+    assert r["written"]["salvaged"] == 2 and r["written"]["answer"] == "the second answer of the reader"
 
 
 def test_a_last_submit_that_drops_everything_with_no_unknown_also_falls_back(tmp_path):
@@ -599,8 +599,8 @@ def test_a_crash_between_submits_does_not_lose_the_earlier_reports_the_fallback_
     src = make_source(tmp_path / "src")
     bad = dict(finding(), quote="not in the file at all")
     script = [_script("ReadFile", {"path": "src/shop.py"}, "r"),
-              _script("SubmitReport", {"answer": "first", "findings": [finding(), bad], "unknown": []}, "s1"),
-              _script("SubmitReport", {"answer": "second", "findings": [finding(), bad], "unknown": []}, "s2"),
+              _script("SubmitReport", {"answer": "first answer of the reader", "findings": [finding(), bad], "unknown": []}, "s1"),
+              _script("SubmitReport", {"answer": "second answer of the reader", "findings": [finding(), bad], "unknown": []}, "s2"),
               _script("SubmitReport", {"answer": "x", "findings": [], "unknown": []}, "s3")]
     (tmp_path / "script.json").write_text(json.dumps(script))
     env = {**os.environ, "ARGUS_FAKE_SCRIPT": str(tmp_path / "script.json")}
@@ -612,4 +612,87 @@ def test_a_crash_between_submits_does_not_lose_the_earlier_reports_the_fallback_
     r2 = go("-", "1")
     assert r2.returncode == 0, (r2.stdout[-1500:], r2.stderr[-1500:])
     w = json.loads((tmp_path / "runs" / "pc" / "result.json").read_text())["written"]
-    assert w["salvaged"] == 2 and w["answer"] == "second" and len(w["findings"]) == 1 and w["dropped"] == 1
+    assert w["salvaged"] == 2 and w["answer"] == "second answer of the reader" and len(w["findings"]) == 1 and w["dropped"] == 1
+
+
+# ---- 2026-12-09, second step (job j20261209_164518_e877): a placeholder is no answer, and an accepted report with no finding does not replace an earlier one that had some ------------------
+
+def test_a_placeholder_answer_or_unknown_is_a_shape_problem():
+    assert any("fewer than 20" in p for p in pr.shape_problems({"answer": "placeholder", "findings": [], "unknown": ["a real open question here"]}))
+    assert any("fewer than 20" in p for p in pr.shape_problems({"answer": "x", "findings": [finding()], "unknown": []}))
+    assert any("unknown[0] has 1 characters, fewer than 8" in p for p in pr.shape_problems({"answer": "A real answer of the reader.", "findings": [], "unknown": ["x"]}))
+    assert pr.shape_problems({"answer": "A real answer of the reader.", "findings": [finding()], "unknown": []}) == []
+    assert pr.shape_problems({"answer": " " * 30 + "short", "findings": [finding()], "unknown": []})            # padding with blanks does not make an answer
+
+
+def placeholder(id="s3"):
+    return call("SubmitReport", {"answer": "placeholder", "findings": [], "unknown": ["x"]}, id)
+
+
+def test_a_placeholder_report_is_rejected_and_the_reader_may_submit_again(tmp_path):
+    r, model = run(tmp_path, [read(), placeholder("s1"), report(id="s2")])
+    assert r["status"] == pr.REPORTED and len(r["written"]["findings"]) == 1 and "fewer than 20" in answers(model, 1)[0]
+
+
+def test_the_job_j20261209_164518_e877_ends_in_the_earlier_report_not_in_the_placeholder(tmp_path):
+    """Real sequence: submit 1 had one problem, submit 2 had failing quotes, the last gave up with a placeholder (max_submits 3 here)."""
+    bad = dict(finding(), quote="not in the file at all")
+    r, _ = run(tmp_path, [read(), report([finding(), bad], id="s1"), report([finding(), bad], id="s2"), placeholder()])
+    assert r["status"] == pr.REPORTED and r["written"]["salvaged"] == 2 and len(r["written"]["findings"]) == 1 and r["written"]["answer"] != "placeholder"
+
+
+def test_an_accepted_report_with_no_finding_replaces_nothing_when_no_earlier_report_kept_one(tmp_path):
+    r, _ = run(tmp_path, [read(), report([], unknown=["the code does not say anything"], id="s1")])
+    assert r["status"] == pr.REPORTED and r["written"]["findings"] == [] and "salvaged" not in r["written"]
+    bad = dict(finding(), quote="not in the file at all")
+    r2, _ = run(tmp_path, [read(), report([bad], unknown=["the code does not say anything"], id="s1"), report([], unknown=["the code does not say anything"], id="s2")], run_id="p2")
+    assert r2["status"] == pr.REPORTED and r2["written"]["findings"] == [] and "salvaged" not in r2["written"]          # the earlier report kept nothing either
+
+
+def test_an_accepted_report_with_no_finding_falls_back_when_an_earlier_report_kept_some(tmp_path):
+    bad = dict(finding(), quote="not in the file at all")
+    r, _ = run(tmp_path, [read(), report([finding(), bad], id="s1"), report([], unknown=["the code does not say anything"], id="s2")], max_submits=5)
+    assert r["status"] == pr.REPORTED and r["written"]["salvaged"] == 1 and len(r["written"]["findings"]) == 1
+
+
+def test_the_salvaged_key_reaches_the_report_events(tmp_path):
+    bad = dict(finding(), quote="not in the file at all")
+    run(tmp_path, [read(), report([finding(), bad], id="s1"), report([finding(), bad], id="s2"), placeholder()])
+    events = [json.loads(x) for x in (tmp_path / "runs" / "p1" / "events.jsonl").read_text().splitlines()]
+    assert [e["salvaged"] for e in events if e["event"] == "report_checked"] == [None, None, 2]
+
+
+PROC_DIE_AT_THIRD_SUBMIT = (
+    "import sys, os; sys.path[:0] = [sys.argv[1], sys.argv[1] + '/tests']; import harness.crash as hc\n"
+    "seen = [0]; orig = hc.Crasher.point\n"
+    "def pt(self, name, **m):\n"
+    "    if name == 'project_reader@after_tool:SubmitReport':\n"
+    "        seen[0] += 1\n"
+    "        if seen[0] == 3 and sys.argv[5] == '0': os._exit(42)\n"
+    "    return orig(self, name, **m)\n"
+    "hc.Crasher.point = pt\n"
+    "import test_project_reader as t; sys.exit(t._proc(sys.argv[2], sys.argv[3], '-', sys.argv[5]))")
+
+
+def test_a_resume_replays_two_committed_submits_and_still_salvages_at_the_third(tmp_path):
+    """The process dies while the third submit (a placeholder) is being committed; the resume replays submits 1 and 2 from the memo WITHOUT gating them again and gates the third once more: the
+    earlier reports can only come from the memo, not from a variable of the first process (review of b9fe823, point 3: a per-process dict would fail this test)."""
+    src = make_source(tmp_path / "src")
+    bad = dict(finding(), quote="not in the file at all")
+    script = [_script("ReadFile", {"path": "src/shop.py"}, "r"),
+              _script("SubmitReport", {"answer": "first answer of the reader", "findings": [finding(), bad], "unknown": []}, "s1"),
+              _script("SubmitReport", {"answer": "second answer of the reader", "findings": [finding(), bad], "unknown": []}, "s2"),
+              _script("SubmitReport", {"answer": "placeholder", "findings": [], "unknown": ["x"]}, "s3")]
+    (tmp_path / "script.json").write_text(json.dumps(script))
+    env = {**os.environ, "ARGUS_FAKE_SCRIPT": str(tmp_path / "script.json")}
+
+    def go(resume):
+        return subprocess.run([sys.executable, "-c", PROC_DIE_AT_THIRD_SUBMIT, str(ROOT), str(tmp_path / "runs"), str(src), "-", resume],
+                              cwd=ROOT, capture_output=True, text=True, env=env, timeout=300)
+    assert go("0").returncode == 42
+    r2 = go("1")
+    assert r2.returncode == 0, (r2.stdout[-1500:], r2.stderr[-1500:])
+    w = json.loads((tmp_path / "runs" / "pc" / "result.json").read_text())["written"]
+    assert w["salvaged"] == 2 and w["answer"] == "second answer of the reader" and len(w["findings"]) == 1
+    evs = [json.loads(line) for line in (tmp_path / "runs" / "pc" / "events.jsonl").read_text().splitlines()]
+    assert [e["submit"] for e in evs if e["event"] == "report_checked"] == [1, 2, 3, 3]         # submits 1 and 2 were gated once each and replayed on the resume; the third was gated before the crash and again after it

@@ -511,7 +511,7 @@ class Actions:
                                "quote": self._text_field(f.get("quote"), 600), "note": self._text_field(f.get("note"), 300)})
             report = {"answer": self._text_field(raw.get("answer"), 3000), "findings": fs,
                       "unknown": [self._text_field(u, 200) for u in (raw.get("unknown") if isinstance(raw.get("unknown"), list) else [])[:5]],
-                      "dropped": self._int_field(raw.get("dropped")), "narrowed": self._int_field(raw.get("narrowed")), "files_read": self._int_field(raw.get("files_read"))}
+                      "dropped": self._int_field(raw.get("dropped")), "narrowed": self._int_field(raw.get("narrowed")), "salvaged": self._int_field(raw.get("salvaged")), "files_read": self._int_field(raw.get("files_read"))}
         try:                                                       # an unreadable config.yaml must not crash a read: the button is off then
             pr_ok = d.get("state") == ppr.REPORT_READY and (i.get("repo_name") in ((self.cfg.get("issue_writer") or {}).get("repos") or {}) or i.get("repo_name") in k2.text_only_repos(self.cfg))
         except (Refusal, AttributeError, TypeError):
