@@ -52,7 +52,7 @@ def d_card_rules(svc):
     return sp.RULES_SHA
 
 
-def make_job(jobs, job_id=PID, state="REPORT_READY", via="ui", max_usd=0.30, report=True, kind="project_research", repo="demo", findings=None):
+def make_job(jobs, job_id=PID, state="REPORT_READY", via="ui", max_usd=0.30, report=True, kind="project_research", repo="demo", findings=None, salvaged=None):
     d = jobs / job_id
     d.mkdir(parents=True)
     data = {"job": job_id, "kind": kind, "state": state, "max_usd": max_usd, "created_at": t.iso(t.NOW - 100),
@@ -63,7 +63,7 @@ def make_job(jobs, job_id=PID, state="REPORT_READY", via="ui", max_usd=0.30, rep
     if report:
         (d / "report.json").write_text(json.dumps({"answer": "Total dijumlahkan.", "findings": findings if findings is not None else [
             {"file": "src/shop.py", "start_line": 3, "end_line": 3, "quote": "return sum(i.price for i in items)", "note": "the total"}],
-            "unknown": ["pajak tidak dibaca"], "dropped": 0, "narrowed": 1, "files_read": 1}))
+            "unknown": ["pajak tidak dibaca"], "dropped": 0, "narrowed": 1, "files_read": 1, **({"salvaged": salvaged} if salvaged else {})}))
     return d
 
 
@@ -232,6 +232,17 @@ def test_the_thread_of_a_finished_job_shows_the_report_field_by_field(svc):
     assert r["answer"] == "Total dijumlahkan." and r["unknown"] == ["pajak tidak dibaca"] and r["narrowed"] == 1 and r["files_read"] == 1
     assert r["findings"][0] == {"file": "src/shop.py", "start_line": 3, "end_line": 3, "quote": "return sum(i.price for i in items)", "note": "the total"}
     assert "bukan bukti" in d["banner"] and d["counts"]["kept"] == 2
+    assert r["salvaged"] is None                                              # a normal report is not marked
+
+
+def test_a_salvaged_report_shows_which_submit_it_is_from(svc):
+    """2026-12-09 (review of b9fe823): the reader's last submit was unusable and an earlier report was used; the phone must be able to say so."""
+    make_job(svc.jobs, salvaged=2)
+    s, d = svc.request("GET", f"/api/pread/{PID}")
+    assert s == 200 and d["report"]["salvaged"] == 2
+    make_job(svc.jobs, job_id="j20261117_100001_bbbb", salvaged=True)           # a damaged value is no number
+    s, d = svc.request("GET", "/api/pread/j20261117_100001_bbbb")
+    assert s == 200 and d["report"]["salvaged"] is None
 
 
 def test_one_key_like_quote_is_withheld_alone_and_the_rest_stays(svc):

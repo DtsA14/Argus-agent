@@ -30,6 +30,7 @@ READ_ONLY = iw.READ_ONLY
 REPORTED, FAILED, BLOCKED, FAILED_BUDGET = "REPORTED", "READ_FAILED", iw.BLOCKED, iw.FAILED_BUDGET
 VERSIONS = {"ListFiles": "2", "SearchFiles": "2", "ReadFile": "3", "SubmitReport": "2"}      # 2: the gate narrows a range, findings are required in the schema
 ANSWER_MAX, NOTE_MAX, UNKNOWN_MAX, QUOTE_MAX = 3000, 300, 200, 600
+ANSWER_MIN, UNKNOWN_MIN = 20, 8                  # 2026-12-09 (jobs j20261209_163310_10f0 and _164518_e877: a reader that gave up submitted {"answer": "x"} and "placeholder" / unknown ["x"], and the second was accepted as a report): a placeholder is not an answer
 FINDINGS_MAX, UNKNOWN_COUNT, SPAN_MAX, QUOTE_MIN = 12, 5, 40, 8
 TOP_KEYS = {"answer", "findings", "unknown"}
 FINDING_KEYS = {"file", "start_line", "end_line", "quote", "note"}
@@ -166,6 +167,8 @@ def shape_problems(args):
     why = iw.text_problem(args.get("answer"), "answer", ANSWER_MAX)
     if why:
         out.append(why)
+    elif isinstance(args.get("answer"), str) and len(args["answer"].strip()) < ANSWER_MIN:
+        out.append(f"answer has {len(args['answer'].strip())} characters, fewer than {ANSWER_MIN}: write the answer to the question, not a placeholder")
     findings, unknown = args.get("findings"), args.get("unknown", [])
     if "findings" in args and (not isinstance(findings, list) or len(findings) > FINDINGS_MAX):
         out.append(f"findings must be a list of at most {FINDINGS_MAX}")
@@ -178,6 +181,8 @@ def shape_problems(args):
         why = iw.text_problem(u, f"unknown[{i}]", UNKNOWN_MAX, newlines=False)
         if why:
             out.append(why)
+        elif isinstance(u, str) and len(u.strip()) < UNKNOWN_MIN:
+            out.append(f"unknown[{i}] has {len(u.strip())} characters, fewer than {UNKNOWN_MIN}: say what the code does not settle, in a sentence")
     for i, f in enumerate(findings):
         if not isinstance(f, dict) or set(f) != FINDING_KEYS:
             out.append(f"finding {i + 1}: it takes exactly {sorted(FINDING_KEYS)}")
@@ -194,10 +199,11 @@ def shape_problems(args):
     return out
 
 
-def salvage(tried, n, *, source, covered, max_submits):
+def salvage(tried, n, *, source, covered, max_submits, min_kept=0):
     """SPEC (2026-12-09, job j20261209_163310_10f0): the LAST submit failed (malformed, or nothing passed and unknown is empty) but an EARLIER submit of the same run had a well-formed
     report. `tried` is {submit number: args}. Each earlier one is run through the gate as the last submit (its failing findings are dropped and counted, exactly as for a last submit that
-    is its own); the one that keeps the most findings wins (a later one on a tie). Returns the record to store, or None when no earlier submit is usable (nothing kept and nothing in unknown)."""
+    is its own); the one that keeps the most findings wins (a later one on a tie). Returns the record to store, or None when no earlier submit is usable (nothing kept and nothing in unknown, or
+    fewer than `min_kept` findings kept: the case of a last submit that was accepted but holds no finding at all while an earlier report held some)."""
     best = None
     for k in sorted(tried):
         if k >= n or not isinstance(tried[k], dict) or shape_problems(tried[k]):
@@ -209,7 +215,7 @@ def salvage(tried, n, *, source, covered, max_submits):
         score = len(res.get("findings") or [])
         if best is None or score >= best[0]:
             best = (score, k, rec)
-    if best is None:
+    if best is None or best[0] < min_kept:
         return None
     score, k, rec = best
     res = dict(rec["result"], salvaged=k)
@@ -371,15 +377,18 @@ def run_reader(*, run_id, runs_dir, cfg, inputs=None, resume=False, models=None,
         def gate_submit(args, n, last_step=False):
             memo.put(f"submit:{n}", args if isinstance(args, dict) else {})          # kept in the memo (it survives a resume) so that a failed last submit can fall back to an earlier report
             record = gate(args, n, last_step, source=source, covered=memo.lines(), max_submits=lim["max_submits"])
-            if record.get("finished") and "failed" in (record.get("result") or {}):
+            res = record.get("result") or {}
+            failed = bool(record.get("finished") and "failed" in res)
+            empty = bool(record.get("finished") and not failed and not res.get("findings"))          # accepted, but with no finding at all: a reader that gave up after a rejection ({"answer": "...", "unknown": ["..."]})
+            if failed or empty:
                 tried = {k: memo.get(f"submit:{k}") for k in range(1, n)}
-                better = salvage(tried, n, source=source, covered=memo.lines(), max_submits=lim["max_submits"])
+                better = salvage(tried, n, source=source, covered=memo.lines(), max_submits=lim["max_submits"], min_kept=1 if empty else 0)
                 if better is not None:
                     log.emit("report_salvaged", submit=n, used=better["result"]["salvaged"], kept=len(better["result"]["findings"]), dropped=better["result"]["dropped"])
                     record = better
             record["content"] = clean_reply(record["content"])
             log.emit("report_checked", submit=n, ok=bool(record.get("finished") and "failed" not in record.get("result", {})),
-                     dropped=(record.get("result") or {}).get("dropped"))
+                     dropped=(record.get("result") or {}).get("dropped"), salvaged=(record.get("result") or {}).get("salvaged"))
             return record
 
         def loop(caller):
