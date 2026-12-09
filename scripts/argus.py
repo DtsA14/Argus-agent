@@ -592,7 +592,7 @@ def main(argv=None, deps=None):
                 return 0
             if o.status:
                 kind, rec = ers.status(o.jobs_dir, o.job, o.item)
-                print(f"examples-read note for {o.job} item {o.item}: {kind}" + (f" by {rec['reader']['kind']} {rec['reader'].get('id') or ''}, sources {', '.join(rec['sources']) or 'none'}: {rec['note']} ({ers.ARGUS_LABEL if rec['reader']['kind'] == 'argus' else ers.LABEL})" if rec else ""))
+                print(f"examples-read note for {o.job} item {o.item}: {kind}" + (f" by {rec['reader']['kind']} {rec['reader'].get('id') or ''}, sources {', '.join(rec['sources']) or 'none'}: {rec['note']} ({ers.ARGUS_LABEL if ers.reader_kinds(rec) == {'argus'} else ers.LABEL})" if rec else ""))
                 return 0
             if not (o.bundle_sha and o.reader_id and o.note):
                 ap.error("a note needs --bundle-sha, --reader-id and --note")

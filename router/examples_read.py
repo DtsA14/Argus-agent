@@ -364,7 +364,8 @@ def status(jobs_dir, job_id, item):
         return "stale", None
     for e in found:
         if e["verdict"] == "concerns":
-            return "concerns", e
+            other = next((x for x in found if x is not e), None)           # the other reading's note and sources are shown beside the concerns
+            return "concerns", dict(e, reader2=other["reader"], note2=other["note"], sources2=other["sources"]) if other else e
     if first is None or second is None:
         return "one", found[0]
     ids = [_rid(first), _rid(second)]
@@ -373,7 +374,7 @@ def status(jobs_dir, job_id, item):
     return "ok", dict(first, reader2=second["reader"], note2=second["note"], sources2=second["sources"])
 
 
-def record(job_id, item, verdict, bundle_sha, reader_id, sources, note, *, deps, jobs_dir=rj.JOBS, second=False, overwrite_concerns=False, kind="claude", instruction_sha256=None, trial=False):
+def record(job_id, item, verdict, bundle_sha, reader_id, sources, note, *, deps, jobs_dir=rj.JOBS, second=False, overwrite_concerns=False, kind="claude", instruction_sha256=None):
     """Write the note of one item: Refused for anything that is not exactly the bundle as it is now, with nothing written. `second` is the second reading
     (rev 3): it needs a first one for the same bundle by another reader id, and is kept under its own key."""
     if verdict not in VERDICTS:
@@ -388,7 +389,7 @@ def record(job_id, item, verdict, bundle_sha, reader_id, sources, note, *, deps,
         _refuse(job_id, "the reader kind is claude or argus")
     if kind == "argus" and (rid not in ARGUS_IDS or instruction_sha256 != INSTRUCTION_SHA256):
         _refuse(job_id, "a reader of kind argus is one of the two models of Argus under today's instruction")
-    if kind == "claude" and not trial and rid.strip().casefold().startswith("argus:"):
+    if kind == "claude" and rid.strip().casefold().startswith("argus:"):
         _refuse(job_id, "a Claude session cannot sign as a model of Argus (an id that starts with 'argus:')")
     if not isinstance(bundle_sha, str) or not HEX64.fullmatch(bundle_sha):
         _refuse(job_id, "the bundle sha is the 64 hexadecimal characters `--bundle` prints")
@@ -487,13 +488,25 @@ def _accept_ok(e, item):
     return isinstance(e.get("at"), str) and bool(AT.fullmatch(e["at"])) and isinstance(r, str) and bool(r) and ex.clean(r, REASON_MAX) == r
 
 
+def reader_kinds(rec):
+    """The kinds of the readers of a status entry (its own and `reader2`): {"claude"}, {"argus"} or both; {"claude"} when there is nothing to tell."""
+    out = set()
+    if isinstance(rec, dict):
+        for r in (rec.get("reader"), rec.get("reader2")):
+            if isinstance(r, dict) and r.get("kind") in ("claude", "argus"):
+                out.add(r["kind"])
+    return out or {"claude"}
+
+
 def card_text(res):
     """The words of condition (i) of the install card for an `ok` chain result."""
     if res.get("kind") == "accepted":
         return "keberatan pembaca angka diterima secara tertulis (bukan ok dari pembaca): " + res["accepted"]["reason"]
-    rec = res.get("rec")
-    if isinstance(rec, dict) and isinstance(rec.get("reader"), dict) and rec["reader"].get("kind") == "argus":
+    kinds = reader_kinds(res.get("rec"))
+    if kinds == {"argus"}:
         return "angka domain dibaca (dua model Argus, bukan sesi Claude, bukan manusia)"
+    if kinds == {"argus", "claude"}:
+        return "angka domain dibaca (satu sesi Claude dan satu model Argus, bukan manusia)"
     return "angka domain dibaca (Claude, bukan manusia)"
 
 

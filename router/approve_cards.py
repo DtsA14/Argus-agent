@@ -40,6 +40,8 @@ DOMAIN_LABEL = ("Ini pernyataan sesi Claude (model), bukan bukti angkanya benar,
                 "di permintaan, PRD dan dokumen repo.")
 DOMAIN_LABEL_ARGUS = ("Ini pernyataan dua model Argus, bukan sesi Claude, bukan bukti angkanya benar, dan bukan manusia; model tidak tahu aturan yang tidak tertulis "
                       "di permintaan, PRD dan dokumen repo.")
+DOMAIN_LABEL_MIXED = ("Ini pernyataan satu sesi Claude dan satu model Argus, bukan bukti angkanya benar, dan bukan manusia; keduanya tidak tahu aturan yang tidak tertulis "
+                      "di permintaan, PRD dan dokumen repo.")
 DOMAIN_UNREAD = "belum dibaca: angka domain belum dinilai siapa pun"
 DOMAIN_STALE = "pembacaan basi: bahan yang dibacanya berubah sejak itu (folder, contoh, dokumen atau templat); dianggap belum dibaca"
 DOMAIN_ONE = "baru satu bacaan: angka domain butuh dua bacaan independen yang sama-sama ok"
@@ -300,8 +302,12 @@ class Approve:
             out.update(verdict=rec["verdict"], reader=rec["reader"], reader2=rec.get("reader2"), at=rec["at"], sources=rec["sources"], note=rec["note"])
             if rec.get("note2") is not None:
                 out.update(note2=rec["note2"], sources2=rec.get("sources2"))
-            if rec["reader"].get("kind") == "argus":
+            kinds = er.reader_kinds(rec)
+            out["reader_kinds"] = sorted(kinds)
+            if kinds == {"argus"}:
                 out["label"] = DOMAIN_LABEL_ARGUS
+            elif kinds == {"argus", "claude"}:
+                out["label"] = DOMAIN_LABEL_MIXED
         else:
             out["why"] = {"none": DOMAIN_UNREAD, "stale": DOMAIN_STALE, "error": DOMAIN_ERROR, "one": DOMAIN_ONE}.get(kind, DOMAIN_UNREAD)
         return out

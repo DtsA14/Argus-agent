@@ -53,6 +53,9 @@ def parse(text):
             i += 1
             continue
         i = end
+        if isinstance(d, dict) and "verdict" in d and not (d.get("verdict") in er.VERDICTS and isinstance(d.get("sources"), list) and all(isinstance(s, str) for s in d["sources"])
+                                                           and isinstance(d.get("note"), str) and d["note"].strip()):
+            return None                                           # an object that claims a verdict in the wrong shape voids the reply: a full `ok` quoted from the data cannot take its place
         if isinstance(d, dict) and d.get("verdict") in er.VERDICTS and isinstance(d.get("sources"), list) and all(isinstance(s, str) for s in d["sources"]) \
                 and isinstance(d.get("note"), str) and d["note"].strip():
             found.append((d["verdict"], tuple(sorted(set(d["sources"]))), d["note"]))
@@ -77,9 +80,12 @@ def _one_run_at_a_time(job_id, jobs_dir):
 
 
 def _slots(jobs_dir, job_id, item):
-    """(first entry or None, second entry or None, both fresh?) read from the file as it is now; an entry that is damaged or stale counts as empty (it is overwritten when the pair is re-asked)."""
+    """(first entry or None, second entry or None, bundle info): the entries that are valid and fresh as the file is now; stale or damaged entries count as empty. A note file that is
+    damaged or too large as a whole is Refused BEFORE any money is spent (`record` would refuse every write into it)."""
     _, info = er.bundle(jobs_dir, job_id, item)
-    raw, _kind = er._read_file(rj.open_job(job_id, jobs_dir).dir, f"examples_read_{info['turn']}.json")
+    raw, kind = er._read_file(rj.open_job(job_id, jobs_dir).dir, f"examples_read_{info['turn']}.json")
+    if kind == "error" or (raw is not None and (len(raw) > er.FILE_MAX or er._entries(raw) is None)):
+        raise rj.Refused(f"job {job_id}: the note file of this turn is damaged or too large: move it away first; nothing was read")
     entries = er._entries(raw) if raw is not None else None
     out = []
     for key in (str(item), er.second_key(item)):
@@ -89,16 +95,22 @@ def _slots(jobs_dir, job_id, item):
 
 
 def decide(first, second, name_first, name_second):
-    """Which readers to ask for one item, before paying: [] (both slots fresh), [second] (a fresh first slot by the first model, or by another reader whose id differs) or both."""
+    """(readers to ask, why): [] when both slots are fresh; [second] when a fresh first slot is by the first model or by another reader whose id differs; otherwise both.
+    A slot that would be written while it holds a fresh `concerns` is refused here, before paying: `record` never overwrites one (it closes the numbers until the bundle changes)."""
     if first is not None and second is not None:
         return [], "both slots are fresh: nothing is read again"
+    ask, why = [name_first, name_second], ""
     if first is not None:
         rid_first = er._rid(first)
         if first["reader"]["kind"] == "argus" and rid_first == reader_id(name_first).casefold():
-            return [name_second], "the first reading stands: only the second reader is asked"
-        if first["reader"]["kind"] == "claude" and rid_first not in (None, reader_id(name_second).casefold()):
-            return [name_second], f"the first reading is by {first['reader'].get('id')}: only the second model is asked"
-    return [name_first, name_second], ""
+            ask, why = [name_second], "the first reading stands: only the second reader is asked"
+        elif first["reader"]["kind"] == "claude" and rid_first not in (None, reader_id(name_second).casefold()):
+            ask, why = [name_second], f"the first reading is by {first['reader'].get('id')}: only the second model is asked"
+    written = [first, second] if len(ask) == 2 else [second]
+    for slot in written:
+        if slot is not None and slot["verdict"] == "concerns":
+            raise rj.Refused("a fresh `concerns` of this very bundle is not written over: it closes the numbers until the bundle changes (fix the issue, then read again); nothing was read")
+    return ask, why
 
 
 def run(job_id, *, item=None, all_items=False, cfg, deps, jobs_dir=rj.JOBS, cap_usd=CAP_USD, max_output=MAX_OUTPUT, first=FIRST, second=SECOND, models=None, via=None):
@@ -125,7 +137,7 @@ def run(job_id, *, item=None, all_items=False, cfg, deps, jobs_dir=rj.JOBS, cap_
                 out.append({"job": job_id, "item": n, "skipped": str(e), "readings": [], "final": None, "billed_usd": 0.0, "stopped": None})
                 continue
             out.append(s)
-            if s["stopped"] and str(s["stopped"]).startswith(("cost cap", "the ledger")):        # --all goes on after nothing that is a stop of money
+            if s["stopped"] and not str(s["stopped"]).startswith("both slots"):        # --all stops at any stop but "already read": a cap, a failed call, a refusal, an unusable reply
                 break
         return out[0] if item is not None else {"job": job_id, "items": out}
 
@@ -144,7 +156,7 @@ def _run(job_id, *, item, cfg, deps, jobs_dir, cap_usd, max_output, first, secon
     job = rj.open_job(job_id, jobs_dir)
     summary = {"job": job_id, "item": item, "readings": [], "final": None, "billed_usd": 0.0, "stopped": None, "instruction_sha256": er.INSTRUCTION_SHA256,
                "template_sha256": er.TEMPLATE_SHA256,
-               "note": "this ledger is not in the PRD card's cost and a terminal run is not in the chat's daily cap"}
+               "note": "billed_usd is the total of this turn's ledger, not only this run; this ledger is not in the PRD card's cost and a terminal run is not in the chat's daily cap"}
     slot1, slot2, info = _slots(jobs_dir, job_id, item)
     ask, why = decide(slot1, slot2, first, second)
     if not ask:
@@ -158,7 +170,7 @@ def _run(job_id, *, item, cfg, deps, jobs_dir, cap_usd, max_output, first, secon
     for name in ask:
         cfg_n, ref = pt._prepare(cfg, name, cap_usd, max_output, None)
         plan.append((name, cfg_n, ref, tr.worst_usd(cfg_n, ref, len(er.READ_INSTRUCTION) + len(text), max_output)))
-    msg = "\n".join([f"number reading of {job_id} item {item} by {', then '.join(reader_id(n) for n in ask)} (both read, whatever the first says); the readings are notes of the PRD job (examples_read_{binfo['turn']}.json)",
+    msg = "\n".join([f"number reading of {job_id} item {item} by {', then '.join(reader_id(n) for n in ask)}" + (" (both read, whatever the first says)" if len(ask) == 2 else " (the other slot stands)") + f"; the readings are notes of the PRD job (examples_read_{binfo['turn']}.json)",
                      f"worst case per call up to ${max(p[3] for p in plan):.4f}; cap TOTAL for this turn's readings ${cap_usd:.2f}",
                      f"what leaves the machine: the request verbatim, the PRD, the issue and the repo documents ({', '.join(binfo['docs']) or 'none'}) go to the upstreams of the two models, private repositories included",
                      f"template {er.TEMPLATE_SHA256[:12]}; instruction {er.INSTRUCTION_SHA256[:12]}; ledger {job.dir / ledger_name(binfo['turn'])}"])
@@ -185,6 +197,7 @@ def _run(job_id, *, item, cfg, deps, jobs_dir, cap_usd, max_output, first, secon
                                         meta={"node": "examples_reader", "task": f"{job_id}-{item}", "iteration": 1 if name == first else 2, "step": step})
                 except (LLMCallFailed, ReservationExhausted) as e:
                     summary["readings"].append({"reader": reader_id(name), "usable": False, "why": f"call failed: {type(e).__name__}"})
+                    summary["stopped"] = f"a call failed ({type(e).__name__}): stopped"
                     stop = True
                     break
                 got = None
@@ -197,6 +210,7 @@ def _run(job_id, *, item, cfg, deps, jobs_dir, cap_usd, max_output, first, secon
                     summary["readings"].append({"reader": reader_id(name), "usable": False, "why": why_not, **({"retried": True} if step == 0 else {})})
                     if step == 0:
                         continue
+                    summary["stopped"] = f"no usable reply from {reader_id(name)}: stopped"
                     stop = True
                     break
                 verdict, sources, note = got
@@ -205,6 +219,7 @@ def _run(job_id, *, item, cfg, deps, jobs_dir, cap_usd, max_output, first, secon
                               second=(name == second), kind="argus", instruction_sha256=er.INSTRUCTION_SHA256)
                 except rj.Refused as e:                               # stale bundle, a source the bundle does not hold, an ok on the writer's text alone: the reading is not written
                     summary["readings"].append({"reader": reader_id(name), "usable": False, "why": f"not written: {str(e).split(': ', 1)[-1].split('; nothing')[0]}"})
+                    summary["stopped"] = "a reading was refused by the note path: stopped"
                     stop = True
                     break
                 summary["readings"].append({"reader": reader_id(name), "usable": True, "verdict": verdict})

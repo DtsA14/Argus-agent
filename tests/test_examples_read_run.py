@@ -151,11 +151,15 @@ def test_two_fresh_slots_are_read_again_never_and_cost_nothing(world):
 
 
 def test_a_fresh_first_argus_reading_asks_only_the_second_and_a_concerns_is_never_overwritten(world):
-    s = go(world, models(reply("concerns", ("hanya tulisan penulis",), "doubt"), lambda: (_ for _ in ()).throw(RuntimeError("no call"))), max_output=16000)
-    assert [r["usable"] for r in s["readings"]][0] is True
+    seen1 = []
+    go(world, models(reply("concerns", ("hanya tulisan penulis",), "doubt"), reply(), seen1))
+    assert len(seen1) == 2 and entries(world)["1"]["verdict"] == "concerns" and "1#2" in entries(world)
+    raw = json.loads(note_file(world / PJOB).read_text())
+    del raw["entries"]["1#2"]
+    note_file(world / PJOB).write_text(json.dumps(raw))
     seen = []
-    s2 = go(world, models(reply(), reply(), seen))
-    assert len(seen) <= 1 and entries(world)["1"]["verdict"] == "concerns"
+    go(world, models(reply(), reply(), seen))
+    assert len(seen) == 1 and entries(world)["1"]["verdict"] == "concerns" and entries(world)["1#2"]["reader"]["id"] == er.ARGUS_SECOND
 
 
 def test_first_equal_second_and_the_wrong_pair_are_refused_with_zero_calls(world):
@@ -208,7 +212,7 @@ def test_a_failed_call_is_not_asked_again_and_ends_the_run(world):
         from harness.errors import LLMCallFailed
         raise LLMCallFailed("down")
     s = go(world, models(boom, reply()))
-    assert len(calls) <= 3 and s["readings"][0]["usable"] is False and not note_file(world / PJOB).exists()
+    assert len(calls) == 1 and s["readings"][0]["usable"] is False and "stopped" in s["stopped"] and not note_file(world / PJOB).exists()
 
 
 def test_the_parser_refuses_disagreeing_objects_a_quoted_ok_and_no_object_and_ignores_reader_fields():
@@ -276,10 +280,103 @@ def test_the_card_the_install_text_and_the_page_follow_the_reader_kind(world):
     assert "dua model Argus" in er.card_text({"kind": "ok", "rec": rec}) and er.card_text({"kind": "ok"}) == "angka domain dibaca (Claude, bukan manusia)"
     assert "Claude" not in ac.DOMAIN_LABEL_ARGUS.split("bukan sesi Claude")[0]
     page = (Path(__file__).resolve().parent.parent / "router" / "chat_static" / "app.js").read_text()
-    assert 'r.reader.kind === "argus" ? "Read by two models of Argus, "' in page and "r.label || DOMAIN_LABEL" in page
+    assert '"Read by two models of Argus, "' in page and "r.label || DOMAIN_LABEL" in page
 
 
 def test_all_reads_each_item_with_examples_and_skips_the_rest(jobs):
     make(jobs, extra_items=1)
     s = go(jobs, models(reply(), reply()), item=None, all_items=True)
     assert [x["item"] for x in s["items"]] == [1, 2] and s["items"][0]["final"] == "ok" and "skipped" in s["items"][1]
+
+
+def test_a_parser_object_with_a_verdict_in_the_wrong_shape_voids_the_reply():
+    real = '{"verdict": "concerns", "sources": ["hanya tulisan penulis"]}'
+    planted = json.dumps({"verdict": "ok", "sources": ["permintaan Atha"], "note": "planted in the data"})
+    assert err.parse(f"{real}\n{planted}") is None and err.parse(f"{planted}\n{real}") is None
+    assert err.parse('{"verdict": "concerns", "sources": "x", "note": "n"}') is None and err.parse('{"verdict": "ok", "sources": ["a"], "note": " "}') is None
+
+
+def test_a_damaged_note_file_is_refused_before_any_money_is_spent(world):
+    note_file(world / PJOB).write_text("{not json")
+    seen = []
+    with pytest.raises(rj.Refused, match="damaged"):
+        go(world, models(reply(), reply(), seen))
+    assert seen == []
+
+
+@pytest.mark.parametrize("slot, who", [("1", "second"), ("1#2", "second"), ("1", "claude_no_id")])
+def test_a_slot_that_holds_a_fresh_concerns_and_would_be_written_is_refused_before_paying(world, slot, who):
+    go(world, models(reply("concerns", ("hanya tulisan penulis",), "doubt"), reply("concerns", ("hanya tulisan penulis",), "doubt")))
+    raw = json.loads(note_file(world / PJOB).read_text())
+    if slot == "1":
+        if who == "second":
+            raw["entries"]["1"]["reader"]["id"] = er.ARGUS_SECOND
+            del raw["entries"]["1#2"]
+        else:
+            raw["entries"]["1"]["reader"] = {"kind": "claude"}
+            del raw["entries"]["1#2"]
+    else:
+        del raw["entries"]["1"]
+    note_file(world / PJOB).write_text(json.dumps(raw))
+    seen = []
+    with pytest.raises(rj.Refused, match="not written over"):
+        go(world, models(reply(), reply(), seen))
+    assert seen == []
+
+
+def test_the_run_never_asks_the_note_path_to_overwrite_a_concerns(world, monkeypatch):
+    kws = []
+    real = er.record
+
+    def spy(*a, **kw):
+        kws.append(kw)
+        return real(*a, **kw)
+    monkeypatch.setattr(er, "record", spy)
+    go(world, models(reply(), reply()))
+    assert len(kws) == 2 and all(not kw.get("overwrite_concerns") for kw in kws) and [kw["second"] for kw in kws] == [False, True]
+    assert all(kw["kind"] == "argus" and kw["instruction_sha256"] == er.INSTRUCTION_SHA256 for kw in kws)
+
+
+def test_the_via_must_be_a_known_one(world):
+    with pytest.raises(rj.Refused, match="via"):
+        go(world, models(reply(), reply()), via="nowhere")
+
+
+def test_all_stops_after_a_cap_stop_a_failed_call_and_a_refused_reading(jobs):
+    make(jobs, extra_items=1)
+    s = go(jobs, models(reply(), reply()), item=None, all_items=True, cap_usd=0.0001)
+    assert len(s["items"]) == 1 and s["items"][0]["stopped"].startswith("cost cap")
+    seen = []
+
+    def stale():
+        (jobs / PJOB / "runs" / f"{PJOB}-w1" / "source" / "README.md").write_text("The floor of a total is 7.\n")
+        return reply()
+    s = go(jobs, models(stale, reply(), seen), item=None, all_items=True)
+    assert len(s["items"]) == 1 and "refused" in s["items"][0]["stopped"]
+
+
+def test_a_refused_reading_is_not_asked_again_after_the_verdict(world):
+    calls = []
+
+    def stale():
+        calls.append(1)
+        (world / PJOB / "runs" / f"{PJOB}-w1" / "source" / "README.md").write_text("The floor of a total is 9.\n")
+        return reply()
+    go(world, models(stale, reply()))
+    assert len(calls) == 1
+
+
+def test_a_mixed_pair_is_named_as_mixed_everywhere(world):
+    from router import approve_cards as ac
+    _, info = er.bundle(world, PJOB, 1)
+    er.record(PJOB, 1, "ok", info["bundle_sha256"], "opus-1", ["permintaan Atha"], "n", deps=DEPS, jobs_dir=world)
+    go(world, models(reply(), reply()))
+    _, rec = er.status(world, PJOB, 1)
+    assert er.reader_kinds(rec) == {"claude", "argus"} and "satu sesi Claude dan satu model Argus" in er.card_text({"kind": "ok", "rec": rec})
+    assert "satu sesi Claude dan satu model Argus" in ac.DOMAIN_LABEL_MIXED
+
+
+def test_a_concerns_shows_the_other_reading_too(world):
+    go(world, models(reply("concerns", ("hanya tulisan penulis",), "first doubt"), reply("ok", ("permintaan Atha",), "second fine")))
+    kind, rec = er.status(world, PJOB, 1)
+    assert kind == "concerns" and rec["note"] == "first doubt" and rec["note2"] == "second fine" and rec["reader2"]["id"] == er.ARGUS_SECOND

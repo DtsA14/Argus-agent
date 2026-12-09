@@ -11,7 +11,7 @@ bounded by a heuristic, not absolute (AGENTS.md); the run also stops when the le
 reply is parsed as one JSON object {verdict, sources, note} and nothing else is done with its text. A reply that is not usable, or that the `examples-read` path
 refuses (an `ok` that rests on the writer's text alone), is written to the errors file and is not a reading: `score` then says the set has no second reading.
 
-The readings are recorded under the reader id `argus:<model>`; the note files keep the kind `claude` (that is what the path writes), so they are for this test
+The readings are recorded in the reads file under the reader id `argus:<model>`; the note files keep the kind `claude` with the id `trial:<model>` (`argus:` is the id of the pair of `examples-read-run` only), so they are for this test
 and never for a card: the approval card reads only the notes of the PRD jobs of the live jobs directory.
 """
 import copy
