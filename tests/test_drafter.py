@@ -1051,3 +1051,9 @@ def test_a_partial_always_tools_list_keeps_what_the_draft_named_and_adds_only_it
     assert _contract_tools(d) == ["edit_file", "search_files"]                              # its own edit_file stays, the harness adds search_files
     r2, _, d2 = run(root, tmp_path, [SUBMIT], config=cfg(always_tools=["search_files"]), run_id="d2")
     assert _contract_tools(d2) == ["search_files"]
+
+
+def test_the_drafter_prompt_asks_for_a_write_through_the_real_entry_point_and_a_new_connection():
+    text = dt.SYSTEM
+    assert "FILE database" in text and "NEW connection" in text
+    assert "real entry point" in text
