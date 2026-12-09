@@ -152,8 +152,8 @@ def test_router_margin_and_input_limits():
     o = base["router"]["overrides"]
     assert o["llm.input_margin_by_model"] == {DEEPSEEK: 1.5, "deepseek:deepseek-v4-pro": 1.5,
                                                          "openrouter:deepseek/deepseek-v4.1-flash-1017": 1.5}
-    assert o["code_task.max_input_tokens_by_model"] == {DEEPSEEK: 150_000, "deepseek:deepseek-v4-pro": 150_000,
-                                                                "openrouter:deepseek/deepseek-v4.1-flash-1017": 150_000}
+    assert o["code_task.max_input_tokens_by_model"] == {DEEPSEEK: 250_000, "deepseek:deepseek-v4-pro": 250_000,
+                                                                "openrouter:deepseek/deepseek-v4.1-flash-1017": 250_000}      # 150,000 until 2026-12-09 (pos-kafe issue 8: context_limit at a real input of 78,000)
     assert o["drafter.max_input_tokens"] == 250_000
     assert cfg["llm"]["input_margin_by_model"][DEEPSEEK] == 1.5
     assert "input_margin_by_model" not in base["llm"] and base["llm"]["input_margin"] == 1.2       # evals unchanged

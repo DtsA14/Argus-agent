@@ -401,7 +401,10 @@ router:
     # tokens x 1.5: agent 100,000 and drafter ~166,000 raw, the context the uncounted reasoning already allowed (largest
     # billed 108,065 and 127,856); DeepSeek's context is above 393,216 (its max_tokens bound), so 100,000 + 32,000 fits.
     llm.input_margin_by_model: {"deepseek:deepseek-flash": 1.5, "deepseek:deepseek-v4-pro": 1.5, "openrouter:deepseek/deepseek-v4.1-flash-1017": 1.5}
-    code_task.max_input_tokens_by_model: {"deepseek:deepseek-flash": 150000, "deepseek:deepseek-v4-pro": 150000, "openrouter:deepseek/deepseek-v4.1-flash-1017": 150000}
+    # 2026-12-09 (Atha: "perbaiki dulu akar masalahnya", pos-kafe issue 8): 250,000, was 150,000, the drafter's own limit (same model). The input limit is estimated tokens (raw x 1.5, see above), so 150,000 was about 100,000 raw: issue 8 (pages.py 4,218 lines,
+    # test_pages.py and test_web.py about 1,200 lines each) hit `context_limit` at step 30 and 33 with a real input of 78,000 (estimate 141,000) and one whole-file read lifted the estimate to 190,635; the second attempt read it all again (H45) and stopped `stagnant`.
+    # 250,000 estimated is about 167,000 raw, inside DeepSeek's context (above 393,216) and near the 166,000 raw the drafter already runs at; cached input costs $0.003 per million, so the USD caps (attempt_usd 0.45, agent_max_usd 0.75, the job cap) still bind. Rollback: 150000.
+    code_task.max_input_tokens_by_model: {"deepseek:deepseek-flash": 250000, "deepseek:deepseek-v4-pro": 250000, "openrouter:deepseek/deepseek-v4.1-flash-1017": 250000}
     drafter.max_input_tokens: 250000
     # H2: large_usd's token ceiling bound before its USD (sympy-24562: 400,000 tokens at $0.036 of $0.45)
     # 2026-12-09 (Atha: "Ok"): 5,000,000, was 2,500,000. pos-kafe issue 3: two attempts ended `reservation_exhausted` at 2,445,082 and 2,401,325 tokens (steps 51 and 61), real spend $0.067 and $0.084,
