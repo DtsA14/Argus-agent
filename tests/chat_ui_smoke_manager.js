@@ -52,11 +52,13 @@ function drawTopics() {}
 var queued = [];
 function setTimeout(f, ms) { timers.push(ms); queued.push(f); return queued.length; }
 function clearTimeout() {}
+function setInterval(f, ms) { timers.push(ms); queued.push(f); return queued.length; }
+function clearInterval() {}
 var mgr = { job: null, data: null, seq: 0, epoch: 0, sending: false, stuck: false, timer: null, left: 0, before: 0, expect: 0, retry: null, topic: null, want: null, newTopic: false };
 `;
-const listItem = src.match(/  var LIST_ITEM = .*;\n/)[0];
+const listItem = src.match(/  var LIST_ITEM = .*;\n/)[0] + src.match(/  var autoState = .*;.*\n/)[0] + src.match(/  var AUTO_SECONDS = .*;\n/)[0] + src.match(/  var AFFIRM_WORDS = .*;\n/)[0];
 const stepVars = src.slice(src.indexOf("  var stepSeen = {};"), src.indexOf("  function topicStepsBox("));      // the real state, the three bodies, stepKey and showStepCard
-const code = helpers + listItem + stepVars + ["topicStepsBox", "stepsAfterRender", "changeView", "showIssue", "loadIssues", "proposalBody", "issueReplyBox", "fastReload", "formatText", "inlineFmt", "cardOnScreen", "proposalEditor", "scheduleProgress", "progressSig", "updateProgress", "anyProgress"].map((n) => { try { return grab(n); } catch (e) { return "function " + n + "() {}"; } }).join("\n") + ["timeLeft", "proposalBox", "nextStepsBox", "continueCard", "newTopicCard", "renderManager", "sendTurn", "pollManager", "loadManager"].map(grab).join("\n");
+const code = helpers + listItem + stepVars + ["topicStepsBox", "stepsAfterRender", "changeView", "showIssue", "loadIssues", "proposalBody", "issueReplyBox", "fastReload", "formatText", "inlineFmt", "cardOnScreen", "proposalEditor", "scheduleProgress", "progressSig", "updateProgress", "anyProgress"].map((n) => { try { return grab(n); } catch (e) { return "function " + n + "() {}"; } }).join("\n") + ["timeLeft", "isAffirmation", "autoLine", "autoKey", "newestEntry", "startAuto", "autoCountdown", "typedYes", "proposalBox", "nextStepsBox", "continueCard", "newTopicCard", "renderManager", "sendTurn", "pollManager", "loadManager"].map(grab).join("\n");
 const ctx = vm.createContext({ Math, String, Array, JSON, Object, Promise });
 vm.runInContext(code, ctx);
 const run = (s) => vm.runInContext(s, ctx);

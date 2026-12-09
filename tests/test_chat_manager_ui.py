@@ -40,7 +40,7 @@ def test_nothing_of_a_proposal_goes_to_confirm_and_the_proposal_text_is_only_eve
     assert box.count("var pb = proposalBody(e);") == 2 and box.count("prepare(") == 2 and box.count("{ oneTap: true }") == 2                      # F48/F56: both buttons send the one body; a writer's is one tap
     body = JS.split("function proposalBody")[1].split("function proposalEditor")[0]
     assert re.findall(r'\{ action: "(\w+)"', body) == ["issue_new", "prd_new", "research_new", "project_research_new"]
-    assert "body.source_job = mgr.job" in body and "body.source_turn = String(e.n)" in body and 'p.route === "issue" && repo' in body and 'p.route === "prd" && repo' in body and "over.repo" in body
+    assert "body.source_job = mgr.data && mgr.data.job ? mgr.data.job : mgr.job" in body and "body.source_turn = String(e.n)" in body and 'p.route === "issue" && repo' in body and 'p.route === "prd" && repo' in body and "over.repo" in body
 
 
 def test_the_source_is_added_to_a_form_only_from_a_proposal_and_every_move_clears_it():
@@ -213,7 +213,7 @@ def test_the_issue_proposal_code_is_text_only_and_never_moves_to_another_view():
     issue = box.split('if (p.route === "issue") {')[1].split("return b;")[0]
     assert "innerHTML" not in issue and issue.count('el("button"') == 2 and 'igo.disabled = !p.repo' in issue and 'setMode(' not in issue and "fromProposal" not in issue
     assert "var pb = proposalBody(e); if (pb) { prepare(pb, { oneTap: true }); }" in issue and "ied.hidden = !ied.hidden" in issue
-    editor = JS.split("function proposalEditor")[1].split("function proposalBox")[0]
+    editor = JS.split("function proposalEditor")[1].split("var autoState")[0]
     assert "innerHTML" not in editor and editor.count("prepare(") == 1 and "proposalBody(e, { repo: sel ? sel.value : null, message: area.value })" in editor and "setMode" not in editor
     show = JS.split("function showIssue")[1].split("get(")[0]
     assert "if (!keep) { fromProposal = null; }" in show
@@ -366,7 +366,7 @@ def test_the_reply_box_sends_exactly_the_reply_body_and_a_blank_reply_sends_noth
 @needs_node
 def test_the_newest_unused_proposal_gets_its_card_by_itself_once_and_only_when_shown_and_free(out):         # F48
     assert out["pAuto"] == [1, 1]                                                                              # F56: only research still gets its card by itself
-    assert [json.loads(x) for x in out["pBody"]] == [{"action": "research_new", "message": "Bandingkan dua pustaka", "source_job": "jM", "source_turn": "1"}]
+    assert [json.loads(x) for x in out["pBody"]] == [{"action": "research_new", "message": "Bandingkan dua pustaka", "source_job": "j20261126_023857_708b", "source_turn": "1"}]          # the session the entry was read from (mgr.data.job), not mgr.job
     for k in ("pHidden", "pPending", "pBusy", "pSessionBusy", "pUsed", "pNoRepo", "pNotLast", "pResearch", "pPrd"):
         assert out[k] == 0, k                                                                                  # an issue or a PRD proposal gets no card by itself: it starts by the tap on Start
     assert out["pAsk"] == out["pPrd"]
@@ -378,8 +378,8 @@ def test_after_a_confirm_the_steps_are_read_now_and_three_more_times_while_the_j
 
 
 def test_the_proposal_auto_prepare_and_the_steps_never_derive_a_body_in_the_page():
-    body = JS.split("function proposalBody")[1].split("function proposalBox")[0]
-    assert "innerHTML" not in body and body.count("body.source_job = mgr.job;") == 1
+    body = JS.split("function proposalBody")[1].split("function proposalEditor")[0]
+    assert "innerHTML" not in body and body.count("body.source_job = mgr.data && mgr.data.job ? mgr.data.job : mgr.job;") == 1
     tail = JS.split("var lastE =")[1].split("\n  }\n")[0]
     assert "proposalSeen[mgr.job + \":\" + lastE.n]" in tail and "!document.hidden" in tail and "!cardOnScreen() && !busy && !d.busy" in tail
 

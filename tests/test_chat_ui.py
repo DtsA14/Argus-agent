@@ -378,7 +378,7 @@ def test_the_form_does_not_submit_in_decisions():
 def test_the_poll_does_not_redraw_the_decision_list_while_a_reason_is_typed_or_focused():
     body = JS.split("function reasonTyped")[1].split("function renderDecisions")[0]
     assert 'querySelectorAll("#stream input.reason, #stream input.accept-in")' in body and 'i.value.trim() !== ""' in body and "i === document.activeElement" in body
-    assert "reasonTyped()" in JS.split("setInterval")[1]
+    assert "reasonTyped()" in JS.split("setInterval(function () {\n    if (document.hidden) { return; }")[1]          # the page's own poll (the countdown of an automatic reading has a setInterval of its own)
 
 
 def test_the_empty_hint_of_a_decision_card_is_a_status_region():
