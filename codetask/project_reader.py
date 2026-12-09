@@ -194,6 +194,29 @@ def shape_problems(args):
     return out
 
 
+def salvage(tried, n, *, source, covered, max_submits):
+    """SPEC (2026-12-09, job j20261209_163310_10f0): the LAST submit failed (malformed, or nothing passed and unknown is empty) but an EARLIER submit of the same run had a well-formed
+    report. `tried` is {submit number: args}. Each earlier one is run through the gate as the last submit (its failing findings are dropped and counted, exactly as for a last submit that
+    is its own); the one that keeps the most findings wins (a later one on a tie). Returns the record to store, or None when no earlier submit is usable (nothing kept and nothing in unknown)."""
+    best = None
+    for k in sorted(tried):
+        if k >= n or not isinstance(tried[k], dict) or shape_problems(tried[k]):
+            continue
+        rec = gate(tried[k], max_submits, True, source=source, covered=covered, max_submits=max_submits)
+        res = rec.get("result") or {}
+        if "failed" in res or not rec.get("finished"):
+            continue
+        score = len(res.get("findings") or [])
+        if best is None or score >= best[0]:
+            best = (score, k, rec)
+    if best is None:
+        return None
+    score, k, rec = best
+    res = dict(rec["result"], salvaged=k)
+    return {"content": f"Accepted: submit {n} was not usable, so the report of submit {k} was used ({score} finding(s) passed; {res['dropped']} failed and were dropped).",
+            "finished": True, "result": res}
+
+
 def finding_problem(f, covered, jail):
     """Why one (well-shaped) finding does not pass, or None."""
     path = norm_path(jail, f["file"])
@@ -346,7 +369,14 @@ def run_reader(*, run_id, runs_dir, cfg, inputs=None, resume=False, models=None,
             return content
 
         def gate_submit(args, n, last_step=False):
+            memo.put(f"submit:{n}", args if isinstance(args, dict) else {})          # kept in the memo (it survives a resume) so that a failed last submit can fall back to an earlier report
             record = gate(args, n, last_step, source=source, covered=memo.lines(), max_submits=lim["max_submits"])
+            if record.get("finished") and "failed" in (record.get("result") or {}):
+                tried = {k: memo.get(f"submit:{k}") for k in range(1, n)}
+                better = salvage(tried, n, source=source, covered=memo.lines(), max_submits=lim["max_submits"])
+                if better is not None:
+                    log.emit("report_salvaged", submit=n, used=better["result"]["salvaged"], kept=len(better["result"]["findings"]), dropped=better["result"]["dropped"])
+                    record = better
             record["content"] = clean_reply(record["content"])
             log.emit("report_checked", submit=n, ok=bool(record.get("finished") and "failed" not in record.get("result", {})),
                      dropped=(record.get("result") or {}).get("dropped"))
@@ -390,6 +420,8 @@ def render_report(written, meta):
             out += [f"{i}. `{f['file']}` lines {f['start_line']}-{f['end_line']}: {f['note']}", "", fence(f["quote"]), ""]
     if written["unknown"]:
         out += ["## Not settled by the code", ""] + [f"- {u}" for u in written["unknown"]] + [""]
+    if written.get("salvaged"):
+        out += [f"The last submit of the reader was not usable; this is the report of its submit {written['salvaged']}.", ""]
     if written.get("dropped"):
         out += [f"{written['dropped']} finding(s) were dropped: they failed the harness check (lines not read, quote not in the lines, or a range or quote out of bounds).", ""]
     return "\n".join(out)

@@ -527,3 +527,89 @@ def test_a_missing_findings_is_one_message_not_two(tmp_path):
     _, model = run(tmp_path, [read(), call("SubmitReport", {"answer": "Jawaban yang cukup panjang."}, "a"), report(id="s2")])
     got = answers(model)[0]
     assert "`findings` is missing" in got and "must be a list of at most" not in got
+
+
+# ---- 2026-12-09: a failed last submit falls back to the best earlier report (job j20261209_163310_10f0: 12 findings, then 8, then {"answer": "x", "findings": [], "unknown": []}) ----------
+
+BAD = {"file": "src/shop.py", "start_line": 3, "end_line": 3, "quote": "not in the file at all", "note": "invented"}
+
+
+def degenerate(id="s3"):
+    return call("SubmitReport", {"answer": "x", "findings": [], "unknown": []}, id)
+
+
+def test_a_degenerate_last_submit_falls_back_to_the_best_earlier_report_with_its_failing_findings_dropped(tmp_path):
+    r, _ = run(tmp_path, [read(), report([finding(), BAD, finding(note="again")], id="s1"), report([finding(), BAD], id="s2"), degenerate()])
+    assert r["status"] == pr.REPORTED and r["written"]["salvaged"] == 1                     # submit 1 keeps two findings, submit 2 keeps one
+    assert len(r["written"]["findings"]) == 2 and r["written"]["dropped"] == 1
+    events = [json.loads(x) for x in (tmp_path / "runs" / "p1" / "events.jsonl").read_text().splitlines()]
+    assert [(e["submit"], e["used"], e["kept"], e["dropped"]) for e in events if e["event"] == "report_salvaged"] == [(3, 1, 2, 1)]
+
+
+def test_on_a_tie_the_later_earlier_report_wins(tmp_path):
+    r, _ = run(tmp_path, [read(), report([finding(), BAD], id="s1", answer="first answer"), report([finding(), BAD], id="s2", answer="second answer"), degenerate()])
+    assert r["written"]["salvaged"] == 2 and r["written"]["answer"] == "second answer"
+
+
+def test_a_last_submit_that_drops_everything_with_no_unknown_also_falls_back(tmp_path):
+    r, _ = run(tmp_path, [read(), report([finding(), BAD], id="s1"), report([BAD], id="s2"), report([BAD], id="s3")])
+    assert r["status"] == pr.REPORTED and r["written"]["salvaged"] == 1 and len(r["written"]["findings"]) == 1
+
+
+def test_no_earlier_report_to_fall_back_to_still_fails(tmp_path):
+    r, _ = run(tmp_path, [read(), degenerate("s1"), degenerate("s2"), degenerate("s3")])
+    assert r["status"] == pr.FAILED and "malformed" in r["stop_reason"]
+    r2, _ = run(tmp_path, [read(), report([BAD], id="s1"), report([BAD], id="s2"), degenerate()], run_id="p2")
+    assert r2["status"] == pr.FAILED                                                       # earlier reports kept nothing and said nothing in unknown: nothing to salvage
+
+
+def test_an_earlier_report_with_nothing_kept_but_an_unknown_is_a_report_of_no_evidence(tmp_path):
+    r, _ = run(tmp_path, [read(), report([BAD], unknown=["the code does not say"], id="s1"), degenerate("s2"), degenerate("s3")])
+    assert r["status"] == pr.REPORTED and r["written"]["salvaged"] == 1 and r["written"]["findings"] == [] and r["written"]["unknown"] == ["the code does not say"]
+
+
+def test_a_malformed_earlier_report_is_never_the_fallback(tmp_path):
+    r, _ = run(tmp_path, [read(), call("SubmitReport", {"answer": "", "findings": [finding()]}, "s1"), degenerate("s2"), degenerate("s3")])
+    assert r["status"] == pr.FAILED
+
+
+def test_a_good_last_submit_is_not_replaced_by_an_earlier_one(tmp_path):
+    r, _ = run(tmp_path, [read(), report([finding(), finding(note="b"), BAD], id="s1"), report([finding()], id="s2")])
+    assert r["status"] == pr.REPORTED and "salvaged" not in r["written"] and len(r["written"]["findings"]) == 1 and r["written"]["dropped"] == 0
+
+
+def test_the_salvaged_report_says_so_in_the_markdown_and_not_otherwise(tmp_path):
+    meta = {"repo_name": "demo", "commit": "c" * 40, "counts": {"kept": 3}}
+    plain = pr.render_report({"answer": "a", "findings": [], "unknown": ["u"], "dropped": 0}, meta)
+    salv = pr.render_report({"answer": "a", "findings": [], "unknown": ["u"], "dropped": 1, "salvaged": 2}, meta)
+    assert "not usable" not in plain and "this is the report of its submit 2" in salv
+
+
+def test_a_resume_after_the_fallback_candidates_were_written_still_salvages(tmp_path):
+    src = make_source(tmp_path / "p1")
+    script = [read(), report([finding(), BAD], id="s1"), report([finding(), BAD], id="s2"), degenerate()]
+    r, _ = run(tmp_path, script, source=src)
+    assert r["status"] == pr.REPORTED and r["written"]["salvaged"] == 2
+    r2, model2 = run(tmp_path, [], source=src, resume=True)                               # nothing is called again: the stored result stands
+    assert r2["status"] == pr.REPORTED and model2.calls == []
+
+
+def test_a_crash_between_submits_does_not_lose_the_earlier_reports_the_fallback_needs(tmp_path):
+    """The earlier submits are kept in the memo, not in a variable of the process: a resume after submit 1 still salvages at the degenerate submit 3."""
+    src = make_source(tmp_path / "src")
+    bad = dict(finding(), quote="not in the file at all")
+    script = [_script("ReadFile", {"path": "src/shop.py"}, "r"),
+              _script("SubmitReport", {"answer": "first", "findings": [finding(), bad], "unknown": []}, "s1"),
+              _script("SubmitReport", {"answer": "second", "findings": [finding(), bad], "unknown": []}, "s2"),
+              _script("SubmitReport", {"answer": "x", "findings": [], "unknown": []}, "s3")]
+    (tmp_path / "script.json").write_text(json.dumps(script))
+    env = {**os.environ, "ARGUS_FAKE_SCRIPT": str(tmp_path / "script.json")}
+
+    def go(crash, resume):
+        return subprocess.run([sys.executable, "-c", PROC, str(ROOT), str(tmp_path / "runs"), str(src), crash, resume],
+                              cwd=ROOT, capture_output=True, text=True, env=env, timeout=300)
+    assert go("project_reader@after_tool:SubmitReport", "0").returncode == 42
+    r2 = go("-", "1")
+    assert r2.returncode == 0, (r2.stdout[-1500:], r2.stderr[-1500:])
+    w = json.loads((tmp_path / "runs" / "pc" / "result.json").read_text())["written"]
+    assert w["salvaged"] == 2 and w["answer"] == "second" and len(w["findings"]) == 1 and w["dropped"] == 1
