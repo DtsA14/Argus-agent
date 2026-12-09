@@ -2,6 +2,12 @@
 
 Untuk sesi baru yang pendek. Baca ini dulu; jangan baca ulang seluruh riwayat.
 
+## Tugas sesi baru
+
+1. **Lanjutkan issue 5 sampai 8** antrean `q20261208T182021Z-8b70` (urutan di bagian "Cara menjalankan satu issue"). Batas dari Atha (berikan ulang di sesi baru, satu kalimat): setujui draft dan apply hanya bila bersih; berhenti dan lapor bila ada keraguan, kegagalan kedua pada satu issue, atau biaya satu issue mendekati $1.00; tidak push atau merge pos-kafe; berhenti di issue 8.
+2. **Catat setiap temuan pembaca patch yang `concerns` ke dokumen ini**, di bagian "Temuan yang belum dibenerin": nomor issue, job, kutipan keberatan pembaca (dari `jobs/<job>/patch_read_*.json`), hasil pengujian Claude atas klaim itu, dan keputusan Atha (diterima atau tidak, dengan kata eksplisit). Catat juga temuan Claude sendiri dari membaca patch dan nit yang tidak memblokir. Commit dokumen lewat PR docs.
+3. Setelah issue 8: tulis serah-terima berikutnya dengan pola yang sama.
+
 ## Posisi
 
 - Antrean `q20261208T182021Z-8b70` (dari PRD w5, sha `2aed2115c52c`, repo `pos-kafe`, 8 issue, maks $5.00, $1.00 per job): **issue 1-4 APPLIED**, status antrean WAITING, **issue 5 berikutnya**. Uang sudah dilepas Atha (`queue go`); `queue step` memulai drafter item berikutnya.
