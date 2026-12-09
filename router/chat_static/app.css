@@ -260,3 +260,4 @@ progress.pbar.warn::-webkit-progress-value{background:var(--warn)}progress.pbar.
 .ans details{margin-top:.5rem;font-size:.9rem;color:var(--muted)}
 .ans summary{cursor:pointer}
 .ans .actions button{min-height:2.2rem;font-size:.9rem}
+.autocount{font-weight:600;color:var(--text)}

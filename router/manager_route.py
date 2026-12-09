@@ -202,6 +202,63 @@ def _line(part):
     return frame_safe(json.dumps(part, ensure_ascii=False, sort_keys=True))
 
 
+# ---- SPEC_FOREMAN_AUTO_READ: a reading starts by itself only when the HUMAN's own words ask for it ---------------------------------------------------------------
+AUTO_READS_PER_SESSION = 3
+EXPLICIT_MAX_CHARS = 200
+READ_VERBS = frozenset({"cek", "cekin", "baca", "bacain", "lihat", "lihatin", "periksa", "buka", "telusuri", "review", "scan"})
+READ_OBJECTS = frozenset({"repo", "repos", "repositori", "repository", "kode", "code", "source", "berkas", "file", "project", "proyek"})
+NEGATIONS = ("jangan", "ga usah", "gak usah", "nggak usah", "tidak usah", "ga perlu", "gak perlu", "nggak perlu", "tidak perlu", "belum perlu", "tanpa", "nggak jadi", "gak jadi", "ga jadi")
+CAPABILITY_ASK = frozenset({"bisa", "dapat", "mampu", "boleh"})
+AFFIRMATIONS = frozenset({"ya", "iya", "yup", "yap", "gas", "oke", "ok", "okay", "boleh", "lanjut", "mulai", "baca"})
+_PUNCT = re.compile(r"[^0-9a-z\u00c0-\u024f]+")
+
+
+def _norm(text):
+    return " ".join(_PUNCT.sub(" ", str(text).casefold()).split())
+
+
+def affirmation(message):
+    """True when the message is exactly one short word of consent (case and punctuation ignored): 'ya', 'iya!', 'Gas.'. Anything longer is an ordinary message."""
+    n = _norm(message)
+    return n in AFFIRMATIONS and len(str(message)) <= 20
+
+
+def explicit_read(message, repo_names):
+    """(explicit, repo): whether the human's own message asks the foreman to LOOK at a repository ('cek repo pos kafe bro', 'bacain kode pos-kafe'): one verb of looking and one object (or a
+    registered repository's name), no negation ('jangan cek repo dulu'), no question about what the foreman can do ('lu bisa baca repo?'), at most EXPLICIT_MAX_CHARS characters. repo: the one
+    registered repository the message names, or None. The code decides this from the human's words alone: a model never sets it."""
+    if not isinstance(message, str) or len(message) > EXPLICIT_MAX_CHARS:
+        return False, None
+    n = _norm(message)
+    tokens = n.split()
+    if not tokens or any(f" {x} " in f" {n} " for x in NEGATIONS):
+        return False, None
+    if "?" in message and any(t in CAPABILITY_ASK for t in tokens):
+        return False, None
+    named = [r for r in repo_names if isinstance(r, str) and f" {_norm(r)} " in f" {n} "]
+    if len(named) > 1:
+        return False, None
+    verb = any(t in READ_VERBS for t in tokens)
+    obj = any(t in READ_OBJECTS for t in tokens) or bool(named)
+    return (verb and obj), (named[0] if named else None)
+
+
+def auto_flag(message, proposal, allowed, earlier_auto):
+    """\"explicit\" when this foreman proposal may start by itself, else None: a `read` of a repository the session may read (`allowed`: the frozen whitelist now), the human's message asked to
+    look (explicit_read), the repository is the one the message names (or the message names none and exactly one repository is allowed), fewer than AUTO_READS_PER_SESSION earlier ones."""
+    if not isinstance(proposal, dict) or proposal.get("route") != "read" or earlier_auto >= AUTO_READS_PER_SESSION:
+        return None
+    allowed = sorted(allowed or [])
+    if proposal.get("repo") not in allowed:
+        return None
+    ok, named = explicit_read(message, allowed)
+    if not ok:
+        return None
+    if named is not None:
+        return "explicit" if proposal["repo"] == named else None
+    return "explicit" if len(allowed) == 1 else None
+
+
 def read_block(parts):
     """The label and one JSON line per reading (newest first), or an empty string. A newline in a field cannot start a fake line (it is escaped), and no frame tag survives."""
     parts = list(parts or [])[:READ_PARTS_MAX]
