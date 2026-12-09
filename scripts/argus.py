@@ -299,6 +299,26 @@ def main(argv=None, deps=None):
                        ("monitor", "refresh, then the smoke test of the live release; recorded; changes no container"),
                        ("report", "the live release's summary and jobs as an escaped HTML page in ~/argus-staging/reports")):
         gs.add_parser(name, help=text)
+    fnp = sub.add_parser("findings", help="the findings inbox: the concerns of the patch readers that landed with a patch (SPEC_FINDINGS_INBOX); files only, no model")
+    fns = fnp.add_subparsers(dest="findings_cmd", required=True)
+    for name in ("sync", "list", "show", "mark", "add"):
+        fp = fns.add_parser(name)
+        fp.add_argument("--repo", required=True, help="a name of issue_writer.repos in the config")
+        fp.add_argument("--findings-dir", help="default: `findings` beside the jobs directory")
+        if name == "list":
+            fp.add_argument("--all", action="store_true", help="also the done and skipped findings")
+        if name in ("show", "mark"):
+            fp.add_argument("id")
+        if name == "mark":
+            fm = fp.add_mutually_exclusive_group(required=True)
+            fm.add_argument("--skip", action="store_true", help="not worth doing: needs --reason-file, your own words")
+            fm.add_argument("--done", action="store_true", help="fixed by hand: needs --commit")
+            fp.add_argument("--reason-file")
+            fp.add_argument("--commit")
+        if name == "add":
+            fp.add_argument("--text-file", required=True)
+            fp.add_argument("--label", required=True, help="who noticed it, e.g. 'Claude reader, issue 5'")
+        fp.add_argument("--via", choices=rj.VIA)
     isp = sub.add_parser("issue", help="the issue writer: a conversation that writes an issue (SPEC_ISSUE_WRITER)")
     isub = isp.add_subparsers(dest="issue_cmd", required=True)
     for name in ("new", "reply"):
@@ -311,6 +331,8 @@ def main(argv=None, deps=None):
         im = ip.add_mutually_exclusive_group(required=True)
         im.add_argument("--message")
         im.add_argument("--message-file")
+        if name == "new":
+            im.add_argument("--from-findings", help="ids of open findings of the repository (f ids of `argus findings list`, comma separated, at most 5): the first message is built from their texts")
         ip.add_argument("--via", choices=rj.VIA, help="where the message was written (SPEC_CONTROL_UI F4)")
         ip.add_argument("--key-file", action="append",
                         help="read the API key from this 0600 file instead of typing it")
@@ -729,14 +751,53 @@ def main(argv=None, deps=None):
                 job, code = ri.start(o.job, sha=o.sha, cfg=cfg, deps=deps, jobs_dir=o.jobs_dir, via=o.via)
                 print(rj.status(code.id, jobs_dir=o.jobs_dir, cfg=cfg))
                 return 0 if code.data["state"] == rj.AWAITING_APPROVAL else 1
-            message = o.message if o.message is not None else Path(o.message_file).read_text(encoding="utf-8")
+            message = o.message if o.message is not None else (Path(o.message_file).read_text(encoding="utf-8") if o.message_file else None)
             if o.issue_cmd == "new":
                 job = ri.new(repo=o.repo, message=message, cfg=cfg, deps=deps, jobs_dir=o.jobs_dir, via=o.via,
-                             job_id=o.job_id)
+                             job_id=o.job_id, from_findings=[x.strip() for x in o.from_findings.split(",") if x.strip()] if o.from_findings else None)
+                if o.from_findings:
+                    print("built from findings: if the writer says a note is wrong, mark it skip (`argus findings mark ID --skip --reason-file F`) BEFORE you start the issue; "
+                          "a finding still open when the code job is applied is marked done")
             else:
                 job = ri.reply(o.job, message, cfg=cfg, deps=deps, jobs_dir=o.jobs_dir, via=o.via)
             print(rj.status(job.id, jobs_dir=o.jobs_dir, cfg=cfg))
             return 0 if job.data["state"] == ri.AWAITING_HUMAN else 1
+        elif o.cmd == "findings":
+            from router import findings as fnd
+            from router import issue as ri
+            try:
+                path, _env = ri.repo_of(cfg, o.repo)
+                fdir = o.findings_dir or fnd.default_dir(o.jobs_dir)
+                if o.findings_cmd == "sync":
+                    print(json.dumps(fnd.sync(path, o.repo, jobs_dir=o.jobs_dir, findings_dir=fdir, deps=deps, via=o.via)))
+                    return 0
+                if o.findings_cmd in ("list", "show"):
+                    try:
+                        fnd.sync(path, o.repo, jobs_dir=o.jobs_dir, findings_dir=fdir, deps=deps, via=o.via)
+                    except rj.Refused as e:
+                        print(f"(not brought up to date: {e})", file=sys.stderr)
+                with fnd.Store(fdir, path, o.repo) as st:
+                    if o.findings_cmd == "list":
+                        print(fnd.list_text(st.doc, all_=o.all))
+                    elif o.findings_cmd == "show":
+                        print(fnd._line(st.find(o.id)))
+                    elif o.findings_cmd == "mark":
+                        if o.skip:
+                            if not o.reason_file:
+                                ap.error("--skip needs --reason-file")
+                            f = fnd.mark_skip(st, o.id, Path(o.reason_file).read_text(encoding="utf-8"), deps=deps, via=o.via)
+                        else:
+                            if not o.commit:
+                                ap.error("--done needs --commit")
+                            f = fnd.mark_done(st, o.id, o.commit, deps=deps, via=o.via)
+                        print(f"finding {f['id']}: {f['status']}")
+                    else:
+                        f = fnd.add_manual(st, Path(o.text_file).read_text(encoding="utf-8"), o.label, deps=deps, via=o.via)
+                        print(f"finding {f['id']}: open")
+                return 0
+            except rj.Refused as e:
+                print(f"refused: {e}", file=sys.stderr)
+                return 2
         elif o.cmd == "pread":
             from router import project_research as ppr
             if o.pread_cmd == "report":

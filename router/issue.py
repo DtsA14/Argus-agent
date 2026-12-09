@@ -119,10 +119,20 @@ def _pin_environment(job, cfg):
         raise rj.Refused(f"job {job.id}: {why}; nothing was started")
 
 
-def new(*, repo, message, cfg, deps, jobs_dir=rj.JOBS, job_id=None, via=None):
-    """A new issue job with the human's first message, then the writer's first turn. Returns the job."""
+def new(*, repo, message=None, cfg, deps, jobs_dir=rj.JOBS, job_id=None, via=None, from_findings=None, findings_dir=None):
+    """A new issue job with the human's first message, then the writer's first turn. Returns the job. from_findings: ids of open findings of the repository
+    (SPEC_FINDINGS_INBOX): the first message is then built by the harness from their texts (never together with a message)."""
     s = _settings(cfg)
     path, env = repo_of(cfg, repo)
+    built = None
+    if from_findings is not None:
+        if message is not None:
+            raise rj.Refused("--from-findings and a message cannot be used together; nothing was started")
+        from router import findings as fnd
+        fdir = findings_dir or fnd.default_dir(jobs_dir)
+        fnd.sync(path, repo, jobs_dir=jobs_dir, findings_dir=fdir, deps=deps, via=via)
+        with fnd.Store(fdir, path, repo) as st:
+            message, built = fnd.request_from(st, from_findings)
     why = message_problem(cfg, message, first=True)
     if why:
         raise rj.Refused(f"{why}; nothing was started")
@@ -144,8 +154,8 @@ def new(*, repo, message, cfg, deps, jobs_dir=rj.JOBS, job_id=None, via=None):
         if job.data is not None:                       # the same id won the lock after a quick refusal of the first start
             raise rj.Refused(f"job {job_id} already exists")
         job.data = {"job": job_id, "kind": "issue", "state": NEW, "created_at": deps.clock(), "max_usd": cap,
-                    "inputs": {"repo": path, "repo_name": repo, "commit": commit, "environment": env},
-                    "conversation": [{"from": "human", "at": deps.clock(), "text": message.strip()}],
+                    "inputs": {"repo": path, "repo_name": repo, "commit": commit, "environment": env, **({"from_findings": built} if built else {})},
+                    "conversation": [{"from": "human", "at": deps.clock(), "text": message.strip(), **({"built": "from_findings"} if built else {})}],
                     "stages": {}, "log": []}
         job.note(deps, "created", by=os.environ.get("USER"), **({"via": via} if via else {}))
         try:
@@ -344,7 +354,7 @@ def start(job_id, *, sha, cfg, deps, jobs_dir=rj.JOBS, via=None):
         i = job.data["inputs"]
         try:
             rj.start_code(repo=i["repo"], commit=i["commit"], issue=text, cfg=cfg, deps=deps, max_usd=cap,
-                          jobs_dir=jobs_dir, job_id=code_id, environment=i["environment"])
+                          jobs_dir=jobs_dir, job_id=code_id, environment=i["environment"], from_findings=i.get("from_findings"))
         except rj.Refused:
             _settle(job, jobs_dir, deps)            # made and then refused: handed off; made nothing (or nothing ran): forgot
             raise

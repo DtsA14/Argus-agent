@@ -511,7 +511,7 @@ def new_job_id():
 
 
 def start_code(*, repo, commit, issue, cfg, deps, exclude=(), max_usd=None, jobs_dir=JOBS, job_id=None,
-               environment=None, research=False, from_research=None, research_items=None, note=None, note_by=None, via=None):
+               environment=None, research=False, from_research=None, research_items=None, note=None, note_by=None, via=None, from_findings=None):
     """A new job: intake, then the first drafter stage. Returns the job. via: where the start was decided (recorded with the actor on `created`). environment: the sandbox environment its
     validations run in, with the image it resolves to now pinned for the whole job; None is the job as before
     (the drafter's configured environment, nothing pinned). research: the human grants the research stage r1 and its
@@ -523,6 +523,9 @@ def start_code(*, repo, commit, issue, cfg, deps, exclude=(), max_usd=None, jobs
         raise Refused(f"via {via!r} is not one of {', '.join(VIA)}; nothing was started")
     if not isinstance(issue, str) or not issue.strip():
         raise Refused("the issue is empty")
+    if from_findings is not None and not (isinstance(from_findings, list) and 0 < len(from_findings) <= 5 and all(
+            isinstance(x, dict) and isinstance(x.get("id"), str) and isinstance(x.get("sha256"), str) and re.fullmatch(r"[0-9a-f]{64}", x["sha256"]) for x in from_findings)):
+        raise Refused("from_findings is a list of 1 to 5 {id, sha256}; no job was created")           # SPEC_FINDINGS_INBOX: the findings this issue was made from, frozen with the job
     context = None
     if from_research is not None:
         from research.context import ContextError, build
@@ -578,7 +581,7 @@ def start_code(*, repo, commit, issue, cfg, deps, exclude=(), max_usd=None, jobs
         job.data = {"job": job_id, "kind": "code", "state": NEW, "created_at": deps.clock(), "max_usd": cap,
                     "inputs": {"repo": str(Path(repo).resolve()), "commit": commit, "issue": issue.strip(),
                                "exclude": list(exclude), **({"environment": environment} if environment else {}),
-                               **({"research": context[1]} if context else {})},
+                               **({"research": context[1]} if context else {}), **({"from_findings": from_findings} if from_findings else {})},
                     **({"environment_image": image} if environment else {}),
                     "stages": {}, "approval": None, "log": []}
         if context:                                 # SPEC_FROM_RESEARCH 3: frozen with the job, before any stage
