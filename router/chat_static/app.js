@@ -1073,7 +1073,7 @@
         why.type = "text";
         why.maxLength = 500;
         why.autocomplete = "off";
-        why.placeholder = "Reason for accepting this cost (10 to 500 characters)";
+        why.placeholder = "Your reason for what the flags above ask (10 to 500 characters)";
         why.setAttribute("aria-label", "Reason");
         box.appendChild(why);
       }
@@ -2349,7 +2349,7 @@
       why.type = "text";
       why.maxLength = 500;
       why.autocomplete = "off";
-      why.placeholder = "Reason for accepting this cost (10 to 500 characters)";
+      why.placeholder = "Your reason for what the flags above ask (10 to 500 characters)";
       why.setAttribute("aria-label", "Reason");
       panel.appendChild(why);
     }

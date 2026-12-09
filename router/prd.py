@@ -131,6 +131,9 @@ def check(files, *, cfg, queues_dir=rq.QUEUES, jobs_dir=rj.JOBS, text_only=False
     except (UnicodeDecodeError, ValueError, KeyError, TypeError, RecursionError) as e:
         add(BLOCK, f"the folder is not valid UTF-8 JSON and issue files ({type(e).__name__})")
         return f, None
+    loose = rq.clash_items(list(enumerate(texts, 1)))                    # SPEC_LOOSEN_GATE: early, and only a WARN (the money step asks for the human's reason)
+    if loose:
+        add(WARN, f"issue {', '.join(str(n) for n in loose)} lists existing tests that a human must loosen first; the money step will ask for your own reason")
     if not isinstance(spec, dict) or set(spec) != TOP_KEYS or not isinstance(spec["items"], list):
         add(BLOCK, f"issues.json must be an object with exactly the keys {sorted(TOP_KEYS)}")
         return f, None

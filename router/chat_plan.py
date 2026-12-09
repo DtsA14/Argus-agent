@@ -166,7 +166,8 @@ class Plan:
                 if acc is not None:
                     read, accepted = "accepted", a_scrub(str(acc.get("reason")))[:300]
             items.append({"n": it["n"], "title": it["title"], "calls": it["counts"]["calls"], "warning": bool(it.get("warning")),
-                          "read": read, **({"accepted": accepted} if accepted is not None else {})})
+                          "read": read, **({"accepted": accepted} if accepted is not None else {}),
+                          "clash": [a_scrub(x) for x in rq.clash_lines(it["n"], it.get("clash") or [])]})       # SPEC_LOOSEN_GATE: capped, cleaned, scrubbed
         req, req_cut = rb.excerpt(c["request"], REQUEST_SHOWN) if isinstance(c.get("request"), str) else (None, False)       # SPEC_CHAT_UI2: cut here, by code points; the page never slices
         return {"request": req, "request_cut": bool(req_cut or c.get("request_truncated")), "request_by": c.get("request_by"),
                 "request_count": c.get("request_count"), "refs": c.get("refs"),
@@ -239,15 +240,27 @@ class Plan:
             raise self._no(409, "read", "the numbers of issue " + ", ".join(map(str, bad)) + " have no two agreeing readings (`ok`) yet, or cannot be read; if both readers' concerns are fine with you, accept them in writing in the terminal (argus examples-accept)")
         need_ack = [i["n"] for i in cf["items"] if i["warning"]]
         each = float(q["max_usd"]) / len(q["items"])
-        ratio, ratio_text = self.ratio_of(each, cf["cost"].get("reference"))
-        need_reason = ratio is None or ratio >= RATIO_REASON
+        need_reason, ratio_text = self.reasons_needed(cf, each)
         return f, q, cf, need_ack, need_reason, ratio_text
+
+    def reasons_needed(self, cf, each):
+        """(need_reason, ratio_text): a reason of the human's own is needed for the cost (no reference, or a ratio from RATIO_REASON) or for a clash list (SPEC_LOOSEN_GATE). The ONE place
+        both branches (`go_facts`, the plan accept's first stage) ask; `cf["cost_reason"]` says which of the two the cost line may call for."""
+        ratio, ratio_text = self.ratio_of(each, cf["cost"].get("reference"))
+        cost_reason = ratio is None or ratio >= RATIO_REASON
+        cf["cost_reason"] = bool(cost_reason)
+        return bool(cost_reason or self.clash_of(cf)), ratio_text
+
+    @staticmethod
+    def clash_of(cf):
+        """[(n, lines)] of the items whose stored issue lists tests a human must loosen first."""
+        return [(i["n"], i["clash"]) for i in cf["items"] if i.get("clash")]
 
     def build_go(self, params):
         if set(params) - {"job", "ack", "reason"}:
             raise self._no(400, "form", "starting a queue takes the PRD job, the acknowledgement and a reason, and nothing else")
         f, q, cf, need_ack, need_reason, ratio_text = self.go_facts(params.get("job"))
-        ack, reason = self.human_inputs(params, need_ack, need_reason, ratio_text)
+        ack, reason = self.human_inputs(params, need_ack, need_reason, ratio_text, cf)
         card = {"action": "queue_go", "title": "Start the queue (the money)", "job": f["job"], "queue": q["id"], "repo": q["name"],
                 "commit": q["base_commit"][:12], "flags": self.flags(cf, ratio_text, need_ack, bool(need_reason)), **self.request_fields(cf),
                 "summary": cf["summary"], "issues": cf["items"], "queue_usd": float(q["max_usd"]), "job_cap_usd": float(q["job_cap_usd"]),
@@ -255,7 +268,7 @@ class Plan:
                 "reason": reason if need_reason else None, "money": "approves up to this much for the queue; nothing runs yet"}
         return card, {"job": f["job"], "queue": q["id"], "sha": rq.list_sha(q), "reason": reason if need_reason else None, "ack": ack or None}
 
-    def human_inputs(self, params, need_ack, need_reason, ratio_text):
+    def human_inputs(self, params, need_ack, need_reason, ratio_text, cf=None):
         """(ack, reason) the human gave, checked against what the machine's flags ask for (the same rules for `queue_go` and for `plan_accept`, SPEC_ACCEPT_PLAN)."""
         ack = params.get("ack")
         if need_ack:
@@ -266,7 +279,12 @@ class Plan:
         reason = params.get("reason")
         if need_reason:
             if reason is None:
-                raise self._no(409, "reason", "the cost is " + (ratio_text or "without a reference to compare with") + ": type why you accept it")
+                why = []
+                if cf is None or cf.get("cost_reason", True):
+                    why.append("the cost is " + (ratio_text or "without a reference to compare with"))
+                if cf is not None and self.clash_of(cf):
+                    why.append("issue " + ", ".join(str(n) for n, _ in self.clash_of(cf)) + " lists existing tests a human must loosen first")
+                raise self._no(409, "reason", "; ".join(why) + ": type why you accept it")
             try:
                 reason = reason_rule.check(reason, "the reason", "nothing was approved")
             except rj.Refused as e:
@@ -286,9 +304,13 @@ class Plan:
                 out.append(f"issue {i['n']}: the readers' concerns about the numbers were accepted in writing, they are not an ok: {i['accepted']}")
             elif i["read"] not in ("ok", "tidak_berlaku"):
                 out.append(f"issue {i['n']}: the numbers have no two agreeing readings, or cannot be read")
+        for i in cf["items"]:
+            if i.get("clash"):
+                out.append(f"issue {i['n']}: lists existing tests that a human must loosen first ({'; '.join(i['clash'])}): a reason of yours is needed to release the money")
+        cost_reason = cf.get("cost_reason", need_reason)
         if ratio_text:
-            out.append("cost: " + ratio_text + (" (a reason is required)" if need_reason else ""))
-        elif need_reason:
+            out.append("cost: " + ratio_text + (" (a reason is required)" if cost_reason else ""))
+        elif cost_reason:
             out.append("cost: no reference to compare with (a reason is required)")
         return out
 

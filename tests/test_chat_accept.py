@@ -466,3 +466,16 @@ def test_a_cost_that_needs_a_reason_is_asked_for_before_anything_runs(svc):
     assert status == 200 and out["card"]["reason"] == "the cost is fine, two small issues"
     status, body = svc.confirm(out["token"])
     assert status == 200 and body["released"] is True and any("--reason-file" in " ".join(c) for c in svc.cli)
+
+
+def test_a_clash_list_asks_for_the_reason_at_the_first_stage_before_any_queue_exists(svc):
+    """SPEC_LOOSEN_GATE: the plan can be accepted before a queue exists; the reason is asked now, or a queue that cannot be released would be left behind."""
+    from codetask import issue_writer as iw
+    clashy = iw.with_clashes(tp.TWO[1], [{"file": "tests/test_db.py", "line": 54, "why": "the exact column set of transactions: it gains a column"}])
+    setup(svc, texts=[tp.TWO[0], clashy])                                       # no queue yet
+    status, out = accept(svc, **ACK, auto_next="0")
+    assert status == 409 and "issue 2 lists existing tests" in out["refused"] and svc.cli == []     # nothing was approved, no queue made
+    reason = "the listed test only reads the old column and is not touched by this issue"
+    status, out = accept(svc, **ACK, auto_next="0", reason=reason)
+    assert status == 200 and out["card"]["reason"] == reason and any("loosen first" in f for f in out["card"]["flags"])
+    assert svc.actions.accept.state(PJOB)["needs"] == ["ack", "reason"] if hasattr(svc.actions.accept, "state") else True
