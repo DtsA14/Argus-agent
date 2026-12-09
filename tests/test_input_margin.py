@@ -41,6 +41,6 @@ def test_a_model_without_an_entry_keeps_input_margin(tmp_path):
 
 def test_large_usd_reserves_1_2_million_tokens_in_router_jobs_within_the_job_tokens():
     cfg = router_cfg()
-    assert cfg["code_task"]["profiles"]["large_usd"]["attempt_tokens"] == 2_500_000 <= cfg["budget"]["max_tokens"]
+    assert cfg["code_task"]["profiles"]["large_usd"]["attempt_tokens"] == 5_000_000 <= cfg["budget"]["max_tokens"]
     assert cfg["code_task"]["profiles"]["default"] == load_config()["code_task"]["profiles"]["default"]
     assert load_config()["code_task"]["profiles"]["large_usd"]["attempt_tokens"] == 400_000      # evals unchanged

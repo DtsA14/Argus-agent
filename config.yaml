@@ -384,7 +384,7 @@ router:
                            # (Atha 2026-11-07)
   agent_max_usd: {default: 0.50, large_usd: 0.75}   # by the profile the drafter chose (drafter.agent_profiles)
   overrides:
-    budget.max_tokens: 6000000         # 3,000,000 until 2026-12-08 (Atha: "Ok naikan"), 1,200,000 before router pilot #1 on DeepSeek: tokens re-sent at every step.
+    budget.max_tokens: 15000000        # 6,000,000 until 2026-12-09 (Atha: "Ok"; attempt_tokens 5,000,000: three attempts of about 3,000,000 to 5,000,000 fit), 3,000,000 until 2026-12-08 (Atha: "Ok naikan"), 1,200,000 before router pilot #1 on DeepSeek: tokens re-sent at every step.
                                        # An attempt is admitted only if tokens used + attempt_tokens <= this. With attempt_tokens 2,500,000 (large_usd) and 3,000,000 a run
                                        # allowed ONE attempt whenever the first used more than 500,000: pos-kafe issue 1 used 2,088,476 (60 steps) and stopped `max_tokens`
                                        # at $0.048 with no second attempt. USD caps (agent_max_usd, $1.00 per job) still bind: 2 attempts cost about $0.10. Rollback: 3000000.
@@ -401,11 +401,10 @@ router:
     code_task.max_input_tokens_by_model: {"deepseek:deepseek-flash": 150000, "deepseek:deepseek-v4-pro": 150000, "openrouter:deepseek/deepseek-v4.1-flash-1017": 150000}
     drafter.max_input_tokens: 250000
     # H2: large_usd's token ceiling bound before its USD (sympy-24562: 400,000 tokens at $0.036 of $0.45)
-    code_task.profiles.large_usd.attempt_tokens: 2500000   # 1,200,000 until 2026-12-07: 762,278 tokens were used in 30 steps and the sum grows with the context, so 60 steps would stop at about step 38 on this ceiling
-    # 0.45 until 2026-12-09 (Atha: "Ok"). attempt_usd is a RESERVATION (each call holds its worst case: the whole max output), not spend: pos-kafe issue 3 ended `reservation_exhausted` at
-    # step 51 and 61 (two runs) at about $0.07 of real spend, so max_steps never bound. An attempt is admitted only if real spend + attempt_usd <= agent_max_usd (large_usd 0.75): keep
-    # attempt_usd at most 0.75 minus the real spend of the attempts before it (0.60 leaves room for a third attempt after two of $0.07). 0.90 would refuse every attempt. Rollback: 0.45.
-    code_task.profiles.large_usd.attempt_usd: 0.60
+    # 2026-12-09 (Atha: "Ok"): 5,000,000, was 2,500,000. pos-kafe issue 3: two attempts ended `reservation_exhausted` at 2,445,082 and 2,401,325 tokens (steps 51 and 61), real spend $0.067 and $0.084,
+    # so THIS ceiling bound, not the USD reservation (0.45) and not max_steps. 90 steps x about 47,000 tokens per call is about 4,200,000. Real money still binds: agent_max_usd, the job cap.
+    # Rollback: 2500000 (and budget.max_tokens 6000000). The three limits must stay consistent: attempt_tokens <= budget.max_tokens, and a THIRD attempt needs tokens used + attempt_tokens <= budget.max_tokens.
+    code_task.profiles.large_usd.attempt_tokens: 5000000   # 2,500,000 until 2026-12-09; 1,200,000 until 2026-12-07: 762,278 tokens were used in 30 steps and the sum grows with the context, so 60 steps would stop at about step 38 on this ceiling
     drafter.validation_timeout_s: 120  # the drafted validations' timeout; 261 router validations: p99 59 s, max 66 s; a hang cost 300 s each
     llm.prompt_cache.enabled: true
 
