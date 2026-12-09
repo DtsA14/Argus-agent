@@ -14,7 +14,7 @@ dropped and counted (`dropped`), never kept as fact.
 """
 import re
 from pathlib import Path
-from typing import List
+from typing import List, Optional
 
 from pydantic import BaseModel, Field
 
@@ -30,9 +30,10 @@ READ_ONLY = iw.READ_ONLY
 REPORTED, FAILED, BLOCKED, FAILED_BUDGET = "REPORTED", "READ_FAILED", iw.BLOCKED, iw.FAILED_BUDGET
 VERSIONS = {"ListFiles": "2", "SearchFiles": "2", "ReadFile": "3", "SubmitReport": "2"}      # 2: the gate narrows a range, findings are required in the schema
 ANSWER_MAX, NOTE_MAX, UNKNOWN_MAX, QUOTE_MAX = 3000, 300, 200, 600
+SUMMARY_MIN, SUMMARY_MAX = 60, 1200            # SPEC_FOREMAN_AUTO_READ (Atha 2026-12-09, "Rangkuman ditulis pembaca: Ya"): an OPTIONAL chat-style summary of the answer, written by the reader in the same call
 ANSWER_MIN, UNKNOWN_MIN = 20, 8                  # 2026-12-09 (jobs j20261209_163310_10f0 and _164518_e877: a reader that gave up submitted {"answer": "x"} and "placeholder" / unknown ["x"], and the second was accepted as a report): a placeholder is not an answer
 FINDINGS_MAX, UNKNOWN_COUNT, SPAN_MAX, QUOTE_MIN = 12, 5, 40, 8
-TOP_KEYS = {"answer", "findings", "unknown"}
+TOP_KEYS = {"answer", "findings", "unknown", "summary"}
 FINDING_KEYS = {"file", "start_line", "end_line", "quote", "note"}
 TARGET_MAX = 200
 
@@ -53,6 +54,8 @@ class SubmitReport(BaseModel):
     findings: List[Finding] = Field(description=f"REQUIRED: 0 to {FINDINGS_MAX} findings, each with its evidence (an empty list only when you found none).")
     unknown: List[str] = Field(description=f"REQUIRED: 0 to {UNKNOWN_COUNT} things the question asks that the code does not settle "
                                            f"(at most {UNKNOWN_MAX} characters each); [] when nothing is open. Must not be empty when you give no finding.")
+    summary: Optional[str] = Field(default=None, description=f"OPTIONAL, wanted: the answer told to the user in a chat, casual, {SUMMARY_MIN} to {SUMMARY_MAX} characters, in the language of the question. "
+                                   "It must mention EVERY numbered point of your answer with its status (for example ADA, PARSIAL, BELUM ADA) and what is open; shorten the wording, never drop a point; add no claim your answer does not make.")
 
 
 # ---- what the model was shown ----------------------------------------------------------------------------------------
@@ -223,6 +226,52 @@ def salvage(tried, n, *, source, covered, max_submits, min_kept=0):
             "finished": True, "result": res}
 
 
+_POINT = re.compile(r"^\s*(\d{1,2})[.)]\s+(.+)$", re.M)
+_STOP = frozenset({"yang", "dengan", "untuk", "dari", "pada", "adalah", "tidak", "atau", "dalam", "this", "that", "with", "from", "have", "sudah", "belum", "bisa", "juga"})
+
+
+def answer_headings(answer):
+    """The heading of each numbered point of an answer ('1. **Alur bayar** (ADA). ...' gives 'Alur bayar'): the bold text, else the words before the first colon, period or parenthesis, at most five words."""
+    out = []
+    for m in _POINT.finditer(answer or ""):
+        line = m.group(2).strip()
+        b = re.match(r"\*\*(.+?)\*\*", line)
+        head = b.group(1) if b else re.split(r"[:.(]\s?|\s[-\u2014\u2192]\s", line)[0]
+        words = head.split()[:5]
+        if words:
+            out.append(" ".join(words))
+    return out
+
+
+def _key_words(heading):
+    words = [w for w in re.findall(r"[^\W\d_]{4,}", heading.casefold()) if w not in _STOP]
+    return words[:2]
+
+
+def summary_check(answer, summary):
+    """(text, missing): the summary as it will be kept, or (None, None) when it is dropped; `missing` the headings of the answer's numbered points that the summary does not mention (checked by the
+    first two significant words of each heading, casefolded, as substrings: one of them is enough, a paraphrase keeps at least one), [] when it mentions them all, None when the answer has no numbered point to check against. A summary that is not text,
+    is outside its length, holds a control character, or misses more than a third of the points is DROPPED, never a reason to reject the report."""
+    if not isinstance(summary, str):
+        return None, None
+    text = summary.strip()
+    if len(text) < SUMMARY_MIN or iw.text_problem(text, "summary", SUMMARY_MAX):
+        return None, None
+    heads = [h for h in answer_headings(answer) if _key_words(h)]
+    if not heads:
+        return text, None
+    low = text.casefold()
+    missing = [h for h in heads if not any(w in low for w in _key_words(h))]
+    if len(missing) * 3 > len(heads):
+        return None, None
+    return text, missing
+
+
+def with_summary(result, args):
+    text, missing = summary_check(result.get("answer"), args.get("summary"))
+    return {**result, "summary": text, "summary_missing": missing} if text else result
+
+
 def finding_problem(f, covered, jail):
     """Why one (well-shaped) finding does not pass, or None."""
     path = norm_path(jail, f["file"])
@@ -307,7 +356,7 @@ def gate(args, n, last, *, source, covered, max_submits):
         tight = [narrowed(f, jail) for f in findings]
         moved = sum(1 for a, b in zip(findings, tight) if a is not b)
         return {"content": "Accepted: the report passed the harness gate" + (f" ({moved} range(s) narrowed to the lines that hold the quote)." if moved else "."),
-                "finished": True, "result": {"answer": args["answer"], "findings": tight, "unknown": list(unknown), "dropped": 0, "narrowed": moved}}
+                "finished": True, "result": with_summary({"answer": args["answer"], "findings": tight, "unknown": list(unknown), "dropped": 0, "narrowed": moved}, args)}
     if not last:
         return _rejected([f"finding {i + 1}: {w}" for i, w in bad.items()], max_submits - n)
     kept = [f for i, f in enumerate(findings) if i not in bad]
@@ -318,7 +367,7 @@ def gate(args, n, last, *, source, covered, max_submits):
         return {"content": "Stopped: no finding passed and there is nothing in unknown.", "finished": True,
                 "result": {"failed": "no finding passed the gate and unknown is empty"}}
     return {"content": f"Accepted: {len(kept)} finding(s) passed" + (f" ({moved} range(s) narrowed)" if moved else "") + f"; {len(bad)} failed and were dropped.",
-            "finished": True, "result": {"answer": args["answer"], "findings": kept, "unknown": list(unknown), "dropped": len(bad), "narrowed": moved}}
+            "finished": True, "result": with_summary({"answer": args["answer"], "findings": kept, "unknown": list(unknown), "dropped": len(bad), "narrowed": moved}, args)}
 
 
 def _rejected(problems, left):
@@ -338,7 +387,8 @@ SYSTEM = (
     "you read the lines and that the quote is in them, and drops what fails. Prefer a few findings that settle the question over many that "
     "touch it. What the code does not settle goes in `unknown`, never in the answer as a fact. Answer in the language of the question, plainly, in at most 3000 characters (2000 is better: the report is for a person to read). "
     "Cite lines you have read, around the evidence; the harness narrows each range to the fewest lines that hold your quote (all of them when it occurs more than once). "
-    "Some files may be missing from the copy (withheld as secrets, binary or too large): say so in `unknown` if the answer depends on one.")
+    "Some files may be missing from the copy (withheld as secrets, binary or too large): say so in `unknown` if the answer depends on one. "
+    "Also give `summary`: the same answer as you would tell it in a chat, casual and short, that mentions EVERY numbered point of your answer with its status and what is open (the harness checks that each point is there); never drop a point to make it shorter.")
 
 
 def prompt(inputs, lim):

@@ -696,3 +696,96 @@ def test_a_resume_replays_two_committed_submits_and_still_salvages_at_the_third(
     assert w["salvaged"] == 2 and w["answer"] == "second answer of the reader" and len(w["findings"]) == 1
     evs = [json.loads(line) for line in (tmp_path / "runs" / "pc" / "events.jsonl").read_text().splitlines()]
     assert [e["submit"] for e in evs if e["event"] == "report_checked"] == [1, 2, 3, 3]         # submits 1 and 2 were gated once each and replayed on the resume; the third was gated before the crash and again after it
+
+
+# ---- 2026-12-09 (Atha: "Rangkuman ditulis pembaca: Ya"): an optional chat-style summary of the answer, checked by code for every numbered point ------------------------------------------
+
+ANSWER4 = ("Semua butir adalah saran pembaca.\n\n1. **Alur pesan dan bayar** (ADA). Ada kembalian.\n\n2. **Tutup kasir** (ADA).\n\n3. **Pajak dan service charge** (PARSIAL). Hanya PPN tetap.\n\n"
+           "4. **Split bill** (BELUM ADA). Tidak ditemukan.")
+SUMMARY_ALL = "Udah gue baca: alur bayar dan kembalian ada, tutup kasir ada, pajak ada tapi service charge belum, split bill belum ada. Yang paling mendesak: data jangan sampai hilang."
+
+
+def with_summary_report(summary, answer=ANSWER4, id="s", findings=None):
+    return call("SubmitReport", {"answer": answer, "findings": [finding()] if findings is None else findings, "unknown": [], "summary": summary}, id)
+
+
+def test_the_headings_of_the_numbered_points_are_the_bold_text_or_the_words_before_the_first_colon():
+    assert pr.answer_headings(ANSWER4) == ["Alur pesan dan bayar", "Tutup kasir", "Pajak dan service charge", "Split bill"]
+    assert pr.answer_headings("1) Stok bahan: ada.\n2. Cetak struk (ADA).\n3. Tanpa judul - kosong") == ["Stok bahan", "Cetak struk", "Tanpa judul"]
+    assert pr.answer_headings("tanpa poin bernomor") == [] and pr.answer_headings(None) == []
+
+
+def test_a_summary_that_mentions_every_point_is_kept_with_nothing_missing():
+    text, missing = pr.summary_check(ANSWER4, SUMMARY_ALL)
+    assert text == SUMMARY_ALL and missing == []
+
+
+def test_a_summary_that_misses_one_point_of_four_is_kept_and_names_it_and_one_that_misses_two_is_dropped():
+    one = "Udah gue baca: alur bayar ada, tutup kasir ada, pajak ada tapi service charge belum. Itu yang paling penting buat dipakai harian ya."
+    text, missing = pr.summary_check(ANSWER4, one)
+    assert text == one and missing == ["Split bill"]
+    two = "Udah gue baca: alur bayar ada dan tutup kasir ada. Sisanya belum sempat gue jelasin satu-satu di sini ya bro, nanti aja."
+    assert pr.summary_check(ANSWER4, two) == (None, None)
+
+
+@pytest.mark.parametrize("bad", [None, 5, ["x"], "", "   ", "pendek", "x" * (pr.SUMMARY_MAX + 1), "ringkasan yang cukup panjang tapi dengan karakter kontrol \x07 di dalamnya ya bro oke betul"])
+def test_a_summary_that_is_not_text_or_out_of_bounds_is_dropped_never_a_reason_to_reject_the_report(bad):
+    assert pr.summary_check(ANSWER4, bad) == (None, None)
+
+
+def test_an_answer_with_no_numbered_point_keeps_a_good_summary_unchecked():
+    text, missing = pr.summary_check("Jawaban tanpa daftar bernomor, cuma satu paragraf panjang.", SUMMARY_ALL)
+    assert text == SUMMARY_ALL and missing is None
+
+
+def test_the_report_carries_the_summary_and_a_bad_summary_still_gives_a_report(tmp_path):
+    r, _ = run(tmp_path, [read(), with_summary_report(SUMMARY_ALL)])
+    w = r["written"]
+    assert r["status"] == pr.REPORTED and w["summary"] == SUMMARY_ALL and w["summary_missing"] == [] and w["answer"] == ANSWER4
+    r2, model = run(tmp_path, [read(), with_summary_report("x")], run_id="p2")
+    assert r2["status"] == pr.REPORTED and "summary" not in r2["written"] and len(model.calls) == 2           # one call: the report was accepted, nothing was asked again
+    r3, _ = run(tmp_path, [read(), report(answer=ANSWER4)], run_id="p3")                                       # no summary at all (the field is optional)
+    assert r3["status"] == pr.REPORTED and "summary" not in r3["written"]
+
+
+def test_the_summary_is_part_of_the_tool_schema_as_an_optional_field_and_the_prompt_asks_for_it():
+    props = pr.SubmitReport.model_json_schema()["properties"]
+    assert "summary" in props and "summary" not in pr.SubmitReport.model_json_schema().get("required", [])
+    assert "EVERY numbered point" in props["summary"]["description"] and "Also give `summary`" in pr.SYSTEM and "summary" in pr.TOP_KEYS
+    assert pr.shape_problems({"answer": ANSWER4, "findings": [finding()], "unknown": [], "summary": SUMMARY_ALL}) == []
+    assert pr.shape_problems({"answer": ANSWER4, "findings": [finding()], "unknown": [], "extra": 1})            # any other extra key is still refused
+
+
+def test_a_salvaged_report_keeps_the_summary_of_the_submit_it_is_from(tmp_path):
+    bad = dict(finding(), quote="not in the file at all")
+    r, _ = run(tmp_path, [read(), with_summary_report(SUMMARY_ALL, findings=[finding(), bad], id="s1"), with_summary_report(SUMMARY_ALL, findings=[finding(), bad], id="s2"), placeholder()])
+    assert r["written"]["salvaged"] == 2 and r["written"]["summary"] == SUMMARY_ALL
+
+
+def test_the_length_and_text_rules_of_a_summary_hold_by_themselves_not_only_through_the_coverage_check():
+    plain = "Jawaban tanpa daftar bernomor, cuma satu paragraf panjang."                            # nothing to check coverage against: only the summary's own rules apply
+    assert pr.summary_check(plain, "pendek") == (None, None)
+    assert pr.summary_check(plain, "x" * (pr.SUMMARY_MIN - 1)) == (None, None)
+    assert pr.summary_check(plain, "y" * pr.SUMMARY_MIN)[0] == "y" * pr.SUMMARY_MIN
+    assert pr.summary_check(plain, "z" * (pr.SUMMARY_MAX + 1)) == (None, None) and pr.summary_check(plain, "z" * pr.SUMMARY_MAX)[0] == "z" * pr.SUMMARY_MAX
+    assert pr.summary_check(plain, "ringkasan yang cukup panjang tapi dengan karakter kontrol \x07 di dalamnya ya bro oke betul") == (None, None)
+
+
+def test_one_missing_point_of_three_is_kept_and_two_of_three_is_dropped():
+    answer = "1. **Alur bayar** (ADA).\n\n2. **Tutup kasir** (ADA).\n\n3. **Split bill** (BELUM ADA)."
+    one = "Gue baca repo-nya: alur bayar ada dan tutup kasir ada, itu yang paling penting buat dipakai harian di kafe ya."
+    assert pr.summary_check(answer, one) == (one, ["Split bill"])                                    # exactly a third missing: kept, with the line
+    two = "Gue baca repo-nya: alur bayar ada. Yang lain belum jelas buat gue, banyak yang belum ditelusuri tadi ya bro."
+    assert pr.summary_check(answer, two) == (None, None)
+
+
+def test_a_missing_heading_is_named_by_its_first_five_words():
+    answer = "1. **Alur bayar** (ADA).\n\n2. **Tutup kasir** (ADA).\n\n3. **Laporan penjualan harian per produk dan kategori lengkap** (ADA)."
+    s = "Gue baca repo-nya: alur bayar ada dan tutup kasir ada, itu yang paling penting buat dipakai harian di kafe ya."
+    assert pr.summary_check(answer, s)[1] == ["Laporan penjualan harian per produk"]
+
+
+def test_the_report_carries_the_missing_points_of_a_kept_summary(tmp_path):
+    one = "Udah gue baca: alur bayar ada, tutup kasir ada, pajak ada tapi service charge belum. Itu yang paling penting buat dipakai harian ya."
+    r, _ = run(tmp_path, [read(), with_summary_report(one)])
+    assert r["written"]["summary"] == one and r["written"]["summary_missing"] == ["Split bill"]

@@ -2474,7 +2474,19 @@
       if (!rp) { box.appendChild(el("p", "note", "Jawabannya belum bisa ditampilkan di sini.")); full(); return; }
       box.appendChild(el("p", "note", d.banner));
       if (rp.withheld) { box.appendChild(el("p", "note", rp.withheld)); full(); return; }
-      if (rp.answer) {
+      if (rp.summary) {                                     // Atha 2026-12-09: the reader's own chat-style summary leads; the code checked that it names every numbered point of the answer
+        var sp = el("p", "say");
+        sp.appendChild(who("model", "ringkasan pembaca (tulisan model; kutipan diperiksa mesin)"));
+        box.appendChild(sp);
+        formatText(box, rp.summary, "say");
+        if (rp.summary_missing && rp.summary_missing.length) { box.appendChild(el("p", "small", "Ringkasan ini mungkin melewatkan: " + rp.summary_missing.join(", ") + ". Jawaban lengkap ada di lipatan.")); }
+        if (rp.answer) {
+          var fa = el("details", "more");
+          fa.appendChild(el("summary", null, "Jawaban lengkap pembaca"));
+          formatText(fa, rp.answer, "say");
+          box.appendChild(fa);
+        }
+      } else if (rp.answer) {
         var lp = el("p", "say");
         lp.appendChild(who("model", "jawaban pembaca (tulisan model; bukan bukti)"));
         box.appendChild(lp);
