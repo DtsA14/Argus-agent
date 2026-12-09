@@ -14,3 +14,5 @@ jobs/
 !fixtures/staging/jobs/
 !fixtures/staging/jobs/**/runs/
 queues/
+
+findings/
