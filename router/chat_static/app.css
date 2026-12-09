@@ -158,6 +158,10 @@ progress.pbar::-moz-progress-bar{background:var(--ok);border-radius:.25rem}
 .say.foreman{border-left:3px solid var(--line);padding-left:.5rem}
 .proposal{border:1px dashed var(--line);border-radius:1rem;padding:.6rem .75rem;margin:.4rem 0}
 .proposal h3{font-size:.9rem;margin:0 0 .25rem}
+.proposal.inline{border:0;border-left:3px solid var(--accent);border-radius:0;padding:.15rem 0 .15rem .8rem;margin:.55rem 0 .2rem;font-family:system-ui,sans-serif;font-size:.98rem;line-height:1.5}
+.proposal.inline .what{font-weight:600}
+.proposal.inline .msg{margin:.2rem 0}
+.proposal.inline .actions button{min-height:2.4rem;font-size:.95rem}
 
 /* the box is one rounded line with the + inside it; it grows with the text. Your turns are bubbles on the right, the foreman answers on the left */
 #box{align-items:flex-end;gap:0;background:var(--card);border:1px solid var(--line);border-radius:1.5rem;padding:.3rem .35rem .3rem .3rem}
