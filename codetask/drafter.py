@@ -382,7 +382,8 @@ def task_prompt(inputs, files, policy):
         "The agent's tools: " + ", ".join(policy.get("agent_tools") or []) + ". WriteFile replaces a whole file, so "
         "without edit_file every change rewrites the whole file within one call's output. `tools` may add "
         + " and ".join(sorted(ct.CONTRACT_TOOLS)) + " (edit_file replaces one exact piece of text); a draft whose "
-        "writable files are too large to rewrite in one call is refused unless it adds edit_file.",
+        "writable files are too large to rewrite in one call is refused unless it adds edit_file."
+        + (f" The harness adds {' and '.join(policy['always_tools'])} to every draft; you need not." if policy.get("always_tools") else ""),
         *([f"for_human (asked for): one or two short sentences in {policy['for_human']}, written for a person who does "
            "not read code, saying what they will see change when the task is done (what appears, where, what it says), "
            f"without file names, test names or code; one line, at most {dr.FOR_HUMAN_MAX} characters. A human approves "
@@ -580,6 +581,11 @@ def draft_from_args(args, *, base, policy, base_files=None, intake_dir=None):
     if vitest and base_files is not None:
         specs += old_tests_validations(specs, base_files, policy)
     contract = {"scope": args.get("scope"), "validation": specs, "budget_profile": profile}
+    # SPEC_CODER_TOOLS_ALWAYS: the harness adds them, before the draft's sha is taken, for a profile priced in USD. A profile counted in tokens
+    # (`default`, 30,000 per attempt, already tight: 4 of 7 recorded attempts used more than 24,000) does not get the two schemas, about 500 tokens a call.
+    always = (policy.get("always_tools") or []) if (policy.get("profile_info") or {}).get(profile, {}).get("attempt_usd") is not None else []
+    if always:
+        tools = [n for n in sorted(ct.CONTRACT_TOOLS) if n in set(tools or []) | set(always)]
     if tools:
         contract["tools"] = list(tools)
     draft = {"draft_version": dr.VERSION, "base": base, "plan": args.get("plan"), "contract": contract,
@@ -971,6 +977,16 @@ def make_drafting(caller, memo, log, *, lim, tool_versions, submit, crasher, run
     return drafting
 
 
+def always_tools(cfg):
+    """SPEC_CODER_TOOLS_ALWAYS: the tools the harness adds to EVERY draft's contract (`drafter.always_tools`), in the fixed order of
+    CONTRACT_TOOLS' sorted names; [] when the key is absent or empty. ValueError for a name outside CONTRACT_TOOLS (read_docs stays the
+    human's grant) or a list with a repeat."""
+    names = (cfg.get("drafter") or {}).get("always_tools") or []
+    if not (isinstance(names, list) and len(set(names)) == len(names) and all(isinstance(n, str) and n in ct.CONTRACT_TOOLS for n in names)):
+        raise ValueError(f"drafter.always_tools must be a list of distinct names from {sorted(ct.CONTRACT_TOOLS)}, not {names!r}")
+    return [n for n in sorted(ct.CONTRACT_TOOLS) if n in names]
+
+
 def agent_profiles(cfg):
     """The budget profiles a drafter may give the agent: drafter.agent_profiles (those that exist), else every profile.
     Router pilot #1: the drafter chose `large` (45,000 tokens per attempt) and the agent spent it on reading."""
@@ -1289,6 +1305,10 @@ def build_graph(cfg, run_dir, log, checkpointer, inputs, *, root, crash_at=None,
                 return stop(BLOCKED, f"sandbox unavailable: {why}", "sandbox_unavailable")
         if lim["attempt_usd"] <= 0:
             return stop(FAILED_BUDGET, "the run cap leaves nothing for the drafter")
+        try:
+            always = always_tools(cfg)
+        except ValueError as e:
+            return stop(BLOCKED, str(e), "invalid_input")
         policy = {"max_steps": lim["max_steps"], "max_submits": int(cfg["drafter"]["max_submits"]), "environment": env,
                   **({"repo_protected": record["protected"]["globs"]} if record.get("protected") else {}),
                   "runner": ct.runner(scfg["environments"][env]),
@@ -1302,6 +1322,7 @@ def build_graph(cfg, run_dir, log, checkpointer, inputs, *, root, crash_at=None,
                   "agent_tools": [t for t in ("ListFiles", "SearchFiles", "ReadFile", "WriteFile", "EditFile",
                                               "RunValidation")
                                   if GATED[t] in ((cfg.get("tools") or {}).get((cfg.get("code_task") or {}).get("role", "coder")) or [])],
+                  **({"always_tools": always} if always else {}),
                   "tools": list((cfg.get("tools") or {}).get(role, []))}
         log.emit("drafter_policy", **policy)
         log.emit("status", new=RUNNING, reason=None, blocked_reason=None)

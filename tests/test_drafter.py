@@ -144,11 +144,11 @@ def fake_red(nodes, workspace, sandbox_cfg, **kw):
 
 
 def cfg(**drafter):
-    """The repository's config with the scripted model. drafter.red_question is off unless given: these scripts end with
+    """The repository's config with the scripted model. drafter.red_question and drafter.always_tools are off unless given: these scripts end with
     one SubmitDraft (test_drafter_red_question.py covers the question)."""
     c = load_config()
     c["roles"]["drafter"]["model"] = "fake:scripted"
-    c["drafter"].update({"red_question": False, **drafter})
+    c["drafter"].update({"red_question": False, "always_tools": [], **drafter})
     return c
 
 
@@ -973,3 +973,81 @@ def test_a_sentence_that_is_not_one_short_line_is_refused_and_a_revision_fixes_i
 
 def test_the_repository_config_asks_for_indonesian():
     assert load_config()["drafter"]["for_human_language"] == "Indonesian"
+
+
+# ---- SPEC_CODER_TOOLS_ALWAYS: the harness adds edit_file and search_files to every draft ------------------------------------------------
+
+ALWAYS = ["edit_file", "search_files"]
+
+
+def _contract_tools(d):
+    return json.loads((d / "draft.json").read_text())["contract"].get("tools")
+
+
+def test_the_harness_adds_the_always_tools_to_every_draft_once_each_in_a_fixed_order(root, tmp_path):
+    r, model, d = run(root, tmp_path, [SUBMIT], config=cfg(always_tools=ALWAYS), run_id="d1")
+    assert r["status"] == dt.DRAFTED and _contract_tools(d) == ALWAYS                       # a draft that named none gets both
+    only = call("SubmitDraft", dict(ARGS, tools=["search_files"]), "s1")
+    r2, _, d2 = run(root, tmp_path, [only], config=cfg(always_tools=ALWAYS), run_id="d2")
+    assert _contract_tools(d2) == ALWAYS                                                    # one it named is not doubled
+    both = call("SubmitDraft", dict(ARGS, tools=["search_files", "edit_file"]), "s1")
+    r3, _, d3 = run(root, tmp_path, [both], config=cfg(always_tools=ALWAYS), run_id="d3")
+    assert _contract_tools(d3) == ALWAYS                                                    # the order is the fixed one, not the model's
+    r4, _, d4 = run(root, tmp_path, [SUBMIT], config=cfg(), run_id="d4")                    # the key off: a draft as before
+    assert _contract_tools(d4) is None
+    small = call("SubmitDraft", dict(ARGS, budget_profile="default"), "s1")                 # a profile counted in tokens: not added (about 500 tokens a call)
+    r5, _, d5 = run(root, tmp_path, [small], config=cfg(always_tools=ALWAYS), run_id="d5")
+    assert r5["status"] == dt.DRAFTED and _contract_tools(d5) is None
+    own = call("SubmitDraft", dict(ARGS, budget_profile="default", tools=["search_files"]), "s1")
+    r6, _, d6 = run(root, tmp_path, [own], config=cfg(always_tools=ALWAYS), run_id="d6")
+    assert _contract_tools(d6) == ["search_files"]                                          # what the draft named stays, nothing is added to it
+
+
+def test_the_always_tools_are_what_the_draft_review_and_the_gate_see(root, tmp_path, vlog):
+    small = call("SubmitDraft", dict(ARGS, budget_profile="tiny"), "s0")               # tiny: 5 output tokens; refused without edit_file
+    c = tiny(always_tools=ALWAYS)
+    c["code_task"]["profiles"]["tiny"]["attempt_usd"] = 0.1                           # priced in USD: the harness adds the tools
+    c["code_task"]["max_output_tokens_by_model"] = {}                                 # and the profile's own 5 tokens of output stay
+    r, model, d = run(root, tmp_path, [small], config=c)
+    assert r["status"] == dt.DRAFTED and len(vlog()) == 2                               # accepted at the first submit: the gate saw edit_file in the contract
+    assert "Tools added for the agent: `edit_file`, `search_files`" in (d / "DRAFT_REVIEW.md").read_text()
+    assert _contract_tools(d) == ALWAYS
+
+
+def test_the_prompt_says_what_the_harness_adds_only_when_it_adds(root, tmp_path):
+    _, model, _ = run(root, tmp_path, [SUBMIT], config=cfg(always_tools=ALWAYS), run_id="d1")
+    on = model.calls[0]["messages"][1].content
+    _, model2, _ = run(root, tmp_path, [SUBMIT], config=cfg(), run_id="d2")
+    off = model2.calls[0]["messages"][1].content
+    sentence = " The harness adds edit_file and search_files to every draft; you need not."
+    assert sentence in on and sentence not in off
+    assert on.replace(sentence, "") == off                                                  # nothing else in the prompt moved
+    assert ("The agent's tools: ListFiles, ReadFile, WriteFile, RunValidation. WriteFile replaces a whole file, so without edit_file every change "
+            "rewrites the whole file within one call's output. `tools` may add edit_file and search_files (edit_file replaces one exact piece of text); "
+            "a draft whose writable files are too large to rewrite in one call is refused unless it adds edit_file.\n") in off    # today's paragraph, byte for byte, to its line end
+
+
+def test_a_name_outside_the_contract_tools_in_always_tools_blocks_the_run_and_the_list_is_logged(root, tmp_path):
+    r, model, d = run(root, tmp_path, [SUBMIT], config=cfg(always_tools=["read_docs"]))
+    assert r["status"] == dt.BLOCKED and "always_tools" in json.dumps(r) and model.calls == []
+    r2, _, d2 = run(root, tmp_path, [SUBMIT], config=cfg(always_tools=ALWAYS), run_id="d2")
+    assert [e["always_tools"] for e in events(d2) if e["event"] == "drafter_policy"] == [ALWAYS]
+
+
+def test_always_tools_reads_the_config_in_the_fixed_order_and_refuses_repeats_and_unknown_names():
+    c = {"drafter": {"always_tools": ["search_files", "edit_file"]}}
+    assert dt.always_tools(c) == ALWAYS
+    assert dt.always_tools({"drafter": {}}) == [] and dt.always_tools({"drafter": {"always_tools": None}}) == []
+    for bad in (["edit_file", "edit_file"], ["read_docs"], ["write_file"], "edit_file", [1]):
+        with pytest.raises(ValueError):
+            dt.always_tools({"drafter": {"always_tools": bad}})
+    cfg_live = load_config()["drafter"]["always_tools"]                                     # the live config says so (SPEC_CODER_TOOLS_ALWAYS)
+    assert cfg_live == ALWAYS
+
+
+def test_a_partial_always_tools_list_keeps_what_the_draft_named_and_adds_only_its_own(root, tmp_path):
+    named = call("SubmitDraft", dict(ARGS, tools=["edit_file"]), "s1")
+    r, _, d = run(root, tmp_path, [named], config=cfg(always_tools=["search_files"]), run_id="d1")
+    assert _contract_tools(d) == ["edit_file", "search_files"]                              # its own edit_file stays, the harness adds search_files
+    r2, _, d2 = run(root, tmp_path, [SUBMIT], config=cfg(always_tools=["search_files"]), run_id="d2")
+    assert _contract_tools(d2) == ["search_files"]
