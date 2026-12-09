@@ -402,6 +402,10 @@ router:
     drafter.max_input_tokens: 250000
     # H2: large_usd's token ceiling bound before its USD (sympy-24562: 400,000 tokens at $0.036 of $0.45)
     code_task.profiles.large_usd.attempt_tokens: 2500000   # 1,200,000 until 2026-12-07: 762,278 tokens were used in 30 steps and the sum grows with the context, so 60 steps would stop at about step 38 on this ceiling
+    # 0.45 until 2026-12-09 (Atha: "Ok"). attempt_usd is a RESERVATION (each call holds its worst case: the whole max output), not spend: pos-kafe issue 3 ended `reservation_exhausted` at
+    # step 51 and 61 (two runs) at about $0.07 of real spend, so max_steps never bound. An attempt is admitted only if real spend + attempt_usd <= agent_max_usd (large_usd 0.75): keep
+    # attempt_usd at most 0.75 minus the real spend of the attempts before it (0.60 leaves room for a third attempt after two of $0.07). 0.90 would refuse every attempt. Rollback: 0.45.
+    code_task.profiles.large_usd.attempt_usd: 0.60
     drafter.validation_timeout_s: 120  # the drafted validations' timeout; 261 router validations: p99 59 s, max 66 s; a hang cost 300 s each
     llm.prompt_cache.enabled: true
 
