@@ -23,3 +23,16 @@ Atha: "Foreman ga bisa dipake chat bebas ya bro?" then "Ok coba bro". Question: 
 - R6 as a second mode is not needed for what was tried: the foreman is already usable for light chat, and the three-sentence change gives a more natural voice at the price of reliability that a parser fix would restore.
 - The cheap build, if wanted: (1) accept `{say, propose: null, why}` in `parse_turn` (a `why` beside a null proposal carries no authority; drop it), (2) the three sentences, (3) a re-measurement on these cases and on the 36 route cases (the routes must not drop). Strict lane (chat code), small.
 - Not shown: n = 2 per case, one model, my own judgement of the replies, no long conversation (each case is one message with no history), no test of the per-session $0.20 limit under a long chat.
+
+## Follow-up the same day: should the three sentences go in with the parser fix? No.
+Measured with the same instruction text on the 36 route cases (`pilots/route_eval_v0/cases.json`, 2 rounds, `--instruction-file`), the parser fix in the tree:
+| | current instruction | looser instruction |
+|---|---|---|
+| route readings right (36 cases x 2) | **68 of 72** (94%) | **59 of 72** (82%) |
+| unusable replies, route cases | 0 | 2 |
+| unusable replies, 15 casual cases x 2 | 0 of 30 (round 1 and 2 earlier) | 6 of 30 |
+| cost | $0.015 | $0.021 |
+- Where the looser prompt loses: asked to "read the README of athena and summarise", the current prompt proposes a `read` card (a cited reading checked by the machine); the looser one answers the question itself from the context, i.e. a statement about a repository with no cited reading behind it (c13, c24); a casual opinion question (c11) twice unusable.
+- The unusable replies of the looser prompt are mostly NOT the `why` slip: with the raw text kept (`cases_slip.json`, 15 calls, 5 unusable) four were plain text with no JSON object at all (the model left the format when asked to talk), one was `why` beside a proposal. The parser fix (a `why` beside a null proposal is dropped, PR merged as d87fc32) covers the small part; accepting plain text as `say` would be a design change (R6 as two modes).
+- Decision: the parser fix is shipped, the instruction is NOT changed. A free-talk mode, if wanted, is R6 done properly (two modes), not three sentences in the routing prompt.
+- `route_eval` now keeps the raw text of a reply it could not parse (`raw`, up to 3,000 characters, only for failures).
