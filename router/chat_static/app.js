@@ -2173,13 +2173,13 @@
     if ((e.propose.route === "issue" || e.propose.route === "prd") && !e.propose.repo) {           // the foreman named no repository: choose one here
       sel = el("select", "repo-pick");
       sel.setAttribute("aria-label", "Repository");
-      var ph = el("option", null, "Choose the repository");
+      var ph = el("option", null, "Pilih repo");
       ph.value = "";
       sel.appendChild(ph);
       Array.prototype.forEach.call(repoSel.options, function (o) { var op = el("option", null, o.value); op.value = o.value; sel.appendChild(op); });
       box.appendChild(sel);
     }
-    var go = el("button", "go", e.propose.route === "research" ? "Prepare with my changes" : "Start with my changes");
+    var go = el("button", "go", e.propose.route === "research" ? "Siapkan dengan ubahan gue" : "Mulai dengan ubahan gue");
     go.type = "button";
     var ready = function () { go.disabled = area.value.trim().length === 0 || (sel !== null && !sel.value); };
     area.addEventListener("input", ready);
@@ -2196,26 +2196,27 @@
   }
   function proposalBox(e) {
     var p = e.propose;
-    var b = el("div", "proposal");
+    var b = el("div", "proposal inline");                // 2026-12-09 (Atha: "kartu dalam bentuk teks dalam chat ... biar terasa nyambung"): the proposal is the tail of the foreman's own message, in the foreman's language; the buttons are still the only way to start anything
     if (e.used) {                                       // D5: the server says this proposal was already confirmed; nothing is offered a second time
-      var what = e.used.action === "issue_new" ? "the issue writer" : e.used.action === "prd_new" ? "the PRD writer" : e.used.action === "project_research_new" ? "the project reader" : "the research";
-      b.appendChild(el("p", "note", "Started: " + what + " (job " + e.used.job + "). Its steps are below."));
+      var what = e.used.action === "issue_new" ? "penulis issue" : e.used.action === "prd_new" ? "penulis PRD" : e.used.action === "project_research_new" ? "pembaca proyek" : "riset";
+      b.appendChild(el("p", "note", "Sudah dimulai: " + what + " (job " + e.used.job + "). Langkahnya ada di bawah."));
       return b;
     }
-    if (p.route === "ask") { b.appendChild(el("p", "note", "The foreman is waiting for your answer.")); return b; }
-    if (p.route !== "research" && p.route !== "prd" && p.route !== "issue" && p.route !== "read") { b.appendChild(el("p", "note", "The foreman sees no route for this in Argus.")); return b; }
-    b.appendChild(el("h3", null, "The foreman proposes: " + (p.route === "prd" ? "a PRD" : p.route === "issue" ? "an issue" : p.route === "read" ? "a project question" : "research")));
-    if (p.route === "prd" || p.route === "issue" || p.route === "read") { fact(b, "Repo", p.repo || "none named: use Edit first"); }
-    b.appendChild(el("p", "msg", p.text));
-    say(b, "model", "reason (written by the model)", p.why, "say");
+    if (p.route === "ask") { b.appendChild(el("p", "note", "Foreman menunggu jawaban lu.")); return b; }
+    if (p.route !== "research" && p.route !== "prd" && p.route !== "issue" && p.route !== "read") { b.appendChild(el("p", "note", "Foreman nggak melihat jalur di Argus untuk ini.")); return b; }
+    var kind = p.route === "prd" ? "PRD" : p.route === "issue" ? "Issue" : p.route === "read" ? "Pertanyaan proyek" : "Riset";
+    var title = (p.route === "prd" || p.route === "issue" || p.route === "read") ? kind + (p.repo ? " di " + p.repo : " (repo belum disebut: pilih lewat Ubah dulu)") : kind;
+    b.appendChild(el("div", "what", title));
+    b.appendChild(el("p", "msg", "\u201c" + p.text + "\u201d"));
+    say(b, "model", "alasan (ditulis model)", p.why, "say");
     if (p.route === "issue") {                          // SPEC_FOREMAN_ISSUE_PREPARE: Prepare asks for the card of issue_new, with the source; the person reads it and confirms it
-      b.appendChild(el("p", "note", "Start begins the writer at once. A card to check comes up only when something needs your attention. Edit first lets you change the text here."));
+      b.appendChild(el("p", "note", "Mulai langsung menjalankan penulis issue. Kartu untuk dicek baru muncul kalau ada yang perlu perhatian lu. Ubah dulu = ubah teksnya di sini."));
       var irow = el("div", "actions");
-      var igo = el("button", "go", "Start");
+      var igo = el("button", "go", "Mulai");
       igo.type = "button";
       igo.disabled = !p.repo;
       igo.addEventListener("click", function () { var pb = proposalBody(e); if (pb) { prepare(pb, { oneTap: true }); } });
-      var fill = el("button", null, "Edit first");
+      var fill = el("button", null, "Ubah dulu");
       fill.type = "button";
       var ied = proposalEditor(e);
       fill.addEventListener("click", function () { ied.hidden = !ied.hidden; });
@@ -2225,14 +2226,14 @@
       b.appendChild(ied);
       return b;
     }
-    b.appendChild(el("p", "note", p.route === "research" ? "Nothing is started. Prepare shows a card; you read it and confirm it yourself." : p.route === "read" ? "Start reads a frozen, read-only copy of the repository (secret files left out; up to $0.30). A card to check comes up when a file was left out. The answer appears under Next steps." : "Start begins the writer at once. A card to check comes up only when something needs your attention."));
+    b.appendChild(el("p", "note", p.route === "research" ? "Belum ada yang dimulai. Siapkan menampilkan kartu; lu baca dan konfirmasi sendiri." : p.route === "read" ? "Mulai membaca salinan repo yang dibekukan, hanya baca (berkas rahasia dibuang; sampai $0,30). Kartu untuk dicek muncul kalau ada berkas yang dibuang. Jawabannya muncul di Langkah berikutnya." : "Mulai langsung menjalankan penulis. Kartu untuk dicek baru muncul kalau ada yang perlu perhatian lu."));
     var row = el("div", "actions");
     var ready = p.route === "research" || !!p.repo;
-    var go = el("button", "go", p.route === "research" ? "Prepare" : "Start");
+    var go = el("button", "go", p.route === "research" ? "Siapkan" : "Mulai");
     go.type = "button";
     go.disabled = !ready;
     go.addEventListener("click", function () { var pb = proposalBody(e); if (pb) { prepare(pb, p.route === "research" ? undefined : { oneTap: true }); } });
-    var edit = el("button", null, "Edit first");
+    var edit = el("button", null, "Ubah dulu");
     edit.type = "button";
     var red = proposalEditor(e);
     edit.addEventListener("click", function () { red.hidden = !red.hidden; });

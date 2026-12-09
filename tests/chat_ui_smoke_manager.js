@@ -77,18 +77,18 @@ run("mgr.data = " + JSON.stringify(D({ conversation: CONV })) + "; renderManager
 const found = [];
 (function walk(n) { if (n.tag === "button") found.push(n); n.children.forEach(walk); })(run("stream"));
 out.buttons = found.map((b) => b.text + (b.disabled ? "[off]" : ""));
-found.filter((b) => b.text === "Prepare" || b.text === "Start").forEach((b) => b.listeners.click());
+found.filter((b) => b.text === "Siapkan" || b.text === "Mulai").forEach((b) => b.listeners.click());
 out.prepared = run("prepared");
 out.preparedOpts = run("JSON.stringify(preparedOpts)");
 // F53: Edit first opens the editor inside the topic (no move to a form); the changed text goes in the same card body, with the source
 const walkPred = (root, pred) => { const a = []; (function w(n) { if (pred(n)) a.push(n); (n.children || []).forEach(w); })(root); return a; };
 const prepE = run("prepared.length"), modesE = run("modes.length");
-const editBtn = found.filter((b) => b.text === "Edit first")[0];
+const editBtn = found.filter((b) => b.text === "Ubah dulu")[0];
 const editorBox = () => walkPred(run("stream"), (n) => n.tag === "div" && n.className === "nav")[0];
 out.editClosed = editorBox().hidden;
 editBtn.listeners.click();
 out.editOpen = editorBox().hidden;
-const taE = walkPred(run("stream"), (n) => n.tag === "textarea")[0], goE = walkPred(run("stream"), (n) => n.tag === "button" && n.text === "Start with my changes")[0];
+const taE = walkPred(run("stream"), (n) => n.tag === "textarea")[0], goE = walkPred(run("stream"), (n) => n.tag === "button" && n.text === "Mulai dengan ubahan gue")[0];
 out.editStart = [taE.value, goE.disabled, taE.maxLength];
 taE.value = "  "; taE.listeners.input(); out.editBlank = goE.disabled; goE.listeners.click(); out.editBlankSent = run("prepared.length") - prepE;
 taE.value = "Teks <b>yang diubah</b>"; taE.listeners.input(); goE.listeners.click();
@@ -105,14 +105,14 @@ const prepBefore = run("prepared.length");
 run("modes.length = 0; notes.length = 0; message.value = ''; repoSel.value = ''; fromProposal = null;");
 let ib = issueView(ISSUE);
 out.issueButtons = ib.map((b) => b.text + (b.disabled ? "[off]" : "")); out.issueHtml = run("html(stream)");
-ib.filter((b) => b.text === "Start")[0].listeners.click();
+ib.filter((b) => b.text === "Mulai")[0].listeners.click();
 out.issueOpts = run("JSON.stringify(preparedOpts.slice(-1))");
 out.issueBodies = run("prepared.slice(" + prepBefore + ")");
 run("prepared.length = " + prepBefore + ";");
 run("modes.length = 0; notes.length = 0; message.value = ''; repoSel.value = ''; fromProposal = null;");
 ib = issueView(Object.assign({}, ISSUE, { repo: null })); out.issueNoRepo = ib.map((b) => b.text + (b.disabled ? "[off]" : "")); out.issueNoRepoHtml = run("html(stream)");
 // no repository named: the editor has a repository box; Prepare with my changes stays off until one is chosen and there is text
-const selE = walkPred(run("stream"), (n) => n.tag === "select")[0], goN = walkPred(run("stream"), (n) => n.tag === "button" && n.text === "Start with my changes")[0];
+const selE = walkPred(run("stream"), (n) => n.tag === "select")[0], goN = walkPred(run("stream"), (n) => n.tag === "button" && n.text === "Mulai dengan ubahan gue")[0];
 out.pickOptions = selE.children.map((o) => o.text); out.pickOff = goN.disabled;
 selE.value = "athena"; selE.listeners.change(); out.pickOn = goN.disabled;
 goN.listeners.click(); out.pickSent = run("prepared.slice(" + prepBefore + ")"); run("prepared.length = " + prepBefore + ";");
@@ -226,9 +226,9 @@ function stepScenarios() {
   out.usedHtml = run("html(stream)");
   run("stream.children = []; mgr.data = " + JSON.stringify(D({ can_take_turn: true, conversation: conv(null), topic_steps: [STEP()] })) + "; renderManager();");
   out.unusedHtml = run("html(stream)");
-  for (const [k, a2, w] of [["usedPrd", "prd_new", "the PRD writer"], ["usedResearch", "research_new", "the research"]]) {
+  for (const [k, a2, w] of [["usedPrd", "prd_new", "penulis PRD"], ["usedResearch", "research_new", "riset"]]) {
     run("stream.children = []; mgr.data = " + JSON.stringify(D({ can_take_turn: true, conversation: conv({ action: a2, job: "jX" }), topic_steps: [] })) + "; renderManager();");
-    out[k] = run("html(stream)").includes("Started: " + w + " (job jX)");
+    out[k] = run("html(stream)").includes("Sudah dimulai: " + w + " (job jX)");
   }
   run("stream.children = []; mgr.data = " + JSON.stringify(D({ can_take_turn: true, conversation: conv(null), topic_steps: [STEP(), STEP({ job: "jC3" })] })) + "; renderManager();");
   out.twoWait = run("html(stream)").includes("2 steps wait for you");

@@ -63,20 +63,20 @@ def test_the_foreman_view_is_text_with_its_speaker_and_the_budget_and_time_left(
     h = out["open"]
     assert "left $0.1996 of $0.2000" in h and "time left 11 h 59 min" in h
     assert "<p.msg human mine>ide <b>x</b></p>" in h                    # a tag in the text is text, not markup (the fake DOM prints text as it is)
-    assert "foreman (a model, not Argus)" not in h and h.count("<p.say foreman>") == 5 and "reason (written by the model)" in h
-    assert "The foreman is waiting for your answer." in h and "The foreman sees no route for this in Argus." in h
-    assert "This turn failed: unusable" in h and "Nothing is started." in h
+    assert "foreman (a model, not Argus)" not in h and h.count("<p.say foreman>") == 5 and "alasan (ditulis model)" in h
+    assert "Foreman menunggu jawaban lu." in h and "Foreman nggak melihat jalur di Argus untuk ini." in h
+    assert "This turn failed: unusable" in h and "Belum ada yang dimulai." in h
     assert "The foreman is answering." in out["busy"] and "left unknown" in out["blocked"]
     assert "New topic" in out["none"] and "Topic title (optional)" not in out["none"] and "New topic" not in out["starting"] and "The session is starting." in out["starting"]
 
 
 @needs_node
 def test_a_proposal_button_prepares_the_form_with_its_source_and_starts_nothing(out):
-    assert out["buttons"] == ["Start", "Edit first", "Start with my changes", "Prepare", "Edit first", "Prepare with my changes"]            # F56: writers start by one tap; research still prepares a card
+    assert out["buttons"] == ["Mulai", "Ubah dulu", "Mulai dengan ubahan gue", "Siapkan", "Ubah dulu", "Siapkan dengan ubahan gue"]            # F56: writers start by one tap; research still prepares a card
     assert [json.loads(x) for x in out["prepared"]] == [
         {"action": "prd_new", "repo": "ledger-cli", "message": "Tambah <b>ringkasan</b>", "source_job": "j20261126_023857_708b", "source_turn": "1"},
         {"action": "research_new", "message": "Bandingkan dua pustaka", "source_job": "j20261126_023857_708b", "source_turn": "4"}]
-    assert out["norepo"] == ["Start[off]", "Edit first", "Start with my changes[off]"]
+    assert out["norepo"] == ["Mulai[off]", "Ubah dulu", "Mulai dengan ubahan gue[off]"]
 
 
 @needs_node
@@ -89,7 +89,7 @@ def test_edit_first_opens_an_editor_in_the_topic_and_prepares_the_same_card_with
 
 @needs_node
 def test_a_proposal_without_a_repository_gets_a_repository_box_in_its_editor_and_stays_off_until_one_is_chosen(out):       # F53
-    assert out["pickOptions"] == ["Choose the repository", "ledger-cli", "athena"] and out["pickOff"] is True and out["pickOn"] is False
+    assert out["pickOptions"] == ["Pilih repo", "ledger-cli", "athena"] and out["pickOff"] is True and out["pickOn"] is False
     assert [json.loads(x) for x in out["pickSent"]] == [{"action": "issue_new", "repo": "athena", "message": "Tambah opsi --month <b>x</b>", "source_job": "j20261126_023857_708b", "source_turn": "1"}]
 
 
@@ -200,12 +200,12 @@ def test_a_next_steps_value_that_is_not_a_list_draws_no_box():
 
 @needs_node
 def test_an_issue_proposal_has_prepare_with_its_source_and_an_editor_in_the_topic(out):                 # F44: SPEC_FOREMAN_ISSUE_PREPARE
-    assert out["issueButtons"] == ["Start", "Edit first", "Start with my changes"] and out["issuePrepared"] == 0
-    assert "The foreman proposes: an issue" in out["issueHtml"] and "Repo: ledger-cli" in out["issueHtml"] and "Start begins the writer at once." in out["issueHtml"]
+    assert out["issueButtons"] == ["Mulai", "Ubah dulu", "Mulai dengan ubahan gue"] and out["issuePrepared"] == 0
+    assert "Issue di ledger-cli" in out["issueHtml"] and "The foreman proposes" not in out["issueHtml"] and "Mulai langsung menjalankan penulis issue." in out["issueHtml"]
     assert json.loads(out["issueOpts"]) == ['{"oneTap":true}'] and json.loads(out["preparedOpts"]) == ['{"oneTap":true}', None]          # the writers' Start is one tap; research is not
     assert [json.loads(x) for x in out["issueBodies"]] == [{"action": "issue_new", "repo": "ledger-cli", "message": "Tambah opsi --month <b>x</b>",
                                                              "source_job": "j20261126_023857_708b", "source_turn": "1"}]
-    assert out["issueNoRepo"] == ["Start[off]", "Edit first", "Start with my changes[off]"] and "Repo: none named: use Edit first" in out["issueNoRepoHtml"]
+    assert out["issueNoRepo"] == ["Mulai[off]", "Ubah dulu", "Mulai dengan ubahan gue[off]"] and "repo belum disebut: pilih lewat Ubah dulu" in out["issueNoRepoHtml"]
 
 
 def test_the_issue_proposal_code_is_text_only_and_never_moves_to_another_view():       # F53: Edit first is in the topic
@@ -231,7 +231,7 @@ def test_a_summary_is_a_closed_fold_of_text_never_a_foreman_turn_or_a_proposal(o
     h = out["summaryHtml"]
     assert "<details.fold><summary>Summary so far (written by a model, used as data)</summary><p.note>Fakta: repo <b>ledger-cli</b></p.note></details>" in h or \
         "<details.fold><summary>Summary so far (written by a model, used as data)</summary><p.note>Fakta: repo <b>ledger-cli</b></p></details>" in h
-    assert h.count("say foreman") == 1 and "Prepare" not in h and "Edit first" not in h and "<b>ledger-cli</b>" in h          # the <b> is text in the fake DOM: textContent only
+    assert h.count("say foreman") == 1 and "Siapkan" not in h and "Ubah dulu" not in h and "<b>ledger-cli</b>" in h          # the <b> is text in the fake DOM: textContent only
     assert "<details" not in JS and 'el("details", "fold")' in JS.split("function renderManager(")[1].split("function pollManager(")[0] and "innerHTML" not in JS
 
 
@@ -305,15 +305,15 @@ def test_the_card_shows_the_readers_line_and_money_as_facts_from_the_server_and_
 @needs_node
 def test_a_proposal_already_confirmed_shows_started_and_no_button_and_an_unused_one_keeps_its_buttons(out):
     u, n = out["usedHtml"], out["unusedHtml"]
-    assert "Started: the issue writer (job jI7). Its steps are below." in u and "The foreman proposes" not in u and "Start" not in u.split("Steps of this topic")[0].replace("Started", "")
-    assert "The foreman proposes: an issue" in n and "Start" in n and "Started:" not in n
+    assert "Sudah dimulai: penulis issue (job jI7). Langkahnya ada di bawah." in u and "Issue di" not in u and "Mulai" not in u.split("Steps of this topic")[0]
+    assert "Issue di" in n and "Mulai" in n and "Sudah dimulai:" not in n
     assert out["usedPrd"] is True and out["usedResearch"] is True
 
 
 @needs_node
 def test_the_steps_come_after_the_conversation_and_the_header_counts_the_steps_that_wait(out):
     u = out["usedHtml"]
-    assert u.index("halo") < u.index("Started:") < u.index("Steps of this topic")
+    assert u.index("halo") < u.index("Sudah dimulai:") < u.index("Steps of this topic")
     assert "1 step waits for you" in u and out["twoWait"] is True and out["noneWait"] is True
 
 
@@ -486,3 +486,19 @@ def test_finished_groups_are_folded_and_the_newest_live_group_is_last():        
     assert 'if (s0.kind === "queue" && s0.state === "DONE") { doneG[gi] = true; }' in box
     assert 'filter(function (k) { return !doneG[k]; }).reverse()' in box and 'el("details", "more finished")' in box and '"Finished (" + fin.length + ")"' in box
     assert "st.writer.can_reply && !doneG[gOf[idx]]" in box                      # a finished plan offers no reply box
+
+
+@needs_node
+def test_a_proposal_is_the_tail_of_the_foremans_message_in_the_foremans_language(out):
+    """2026-12-09 (Atha, form A): no framed box and no English heading; a title line, the request in quotes, the model's reason labelled, the notes in Indonesian; the buttons stay buttons."""
+    h = out["issueHtml"]
+    assert "<div.proposal inline>" in h and "<h3>" not in h and "<div.what>Issue di ledger-cli</div>" in h
+    assert "“Tambah opsi --month <b>x</b>”" in h                      # the request is text in quotes: a tag in it is text, not markup
+    assert "alasan (ditulis model)" in h and "Mulai langsung menjalankan penulis issue." in h
+    assert "Start" not in h and "Edit first" not in h and "The foreman proposes" not in h
+
+
+def test_the_inline_proposal_style_is_scoped_to_the_proposal_of_the_foreman():
+    css = (Path(__file__).resolve().parent.parent / "router" / "chat_static" / "app.css").read_text()
+    assert ".proposal.inline{" in css and "border:0;border-left:3px solid var(--accent)" in css
+    assert ".proposal{border:1px dashed var(--line)" in css                    # the other boxes of that class keep their frame
