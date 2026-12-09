@@ -192,6 +192,8 @@ def main(argv=None, deps=None):
     re_.add_argument("--limit", type=int, help="at most this many calls (a measuring call first)")
     re_.add_argument("--cap-usd", type=float, default=0.30, help="the TOTAL cap of the directory (all models share the ledger)")
     re_.add_argument("--max-output", type=int, default=3000)
+    re_.add_argument("--cases-file", help="another set of cases (the same shape as pilots/route_eval_v0/cases.json): a measurement, the chat is not changed")
+    re_.add_argument("--instruction-file", help="another foreman INSTRUCTION text for this run only (replaces manager_route.INSTRUCTION in the system prompt): a measurement, the chat is not changed")
     pt = sub.add_parser("patch-trial", help="a trial of one model as the PATCH reader on the planted patches (SPEC_KARTU_SETUJU 5; defects and good ones, SPEC_PATCH_READER_SEVERITY), outside the approval card: costs money, own cap, writes nothing to a job")
     pt.add_argument("root", help="the trial directory (created); ledger and readings of all models live here")
     pt.add_argument("--model", required=True, help="a name of router/patch_trial.MODELS")
@@ -592,8 +594,10 @@ def main(argv=None, deps=None):
         if o.cmd == "route-eval":
             from router import route_eval
             if o.model:
-                print(json.dumps(route_eval.run(o.root, o.model, cfg=load_config(o.config), deps=deps, rounds=o.rounds, cap_usd=o.cap_usd, max_output=o.max_output, limit=o.limit), indent=1))
-            print("\n".join(route_eval.score(o.root)[0]))
+                print(json.dumps(route_eval.run(o.root, o.model, cfg=load_config(o.config), deps=deps, rounds=o.rounds, cap_usd=o.cap_usd, max_output=o.max_output, limit=o.limit,
+                                                cases_path=o.cases_file, instruction=Path(o.instruction_file).read_text(encoding="utf-8") if o.instruction_file else None), indent=1))
+            if not (o.cases_file or o.instruction_file):
+                print("\n".join(route_eval.score(o.root)[0]))
             return 0
         if o.cmd == "t3b-run":
             from router import t3b_run
