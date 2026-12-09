@@ -173,7 +173,7 @@ def test_the_polls_and_the_session_search_are_bounded(out):
 def test_the_source_is_cleared_after_a_confirm_and_the_new_session_card_has_its_own_texts():
     cb = JS.split("var c = renderCard(prep, function (r) {")[1].split("mgr.expect = 12")[0]
     assert "fromProposal = null;" in cb
-    assert 'card.action === "manager_new" ? "The session is being made' in JS and 'card.action === "manager_new" ? "Foreman view"' in JS
+    assert 'if (card.action === "manager_new") { removeCard(c); done(r); return; }' in JS and "The session is being made" not in JS and 'card.action === "manager_new" ? "Foreman view"' in JS      # 2026-12-09: no Started card for a new session; the unknown-status text keeps its Foreman view
     assert 'p.route !== "research" && p.route !== "prd"' in JS
 
 
