@@ -1180,7 +1180,10 @@ def review_text(run_id, inputs, state, cost, source=None):
                     fence(t["content"], "python")]
         out += _changed_text(draft, report, source)
         out += _leaks_text(report)
-        out += _shapes_text([*draft["new_tests"], *appended])
+        try:
+            out += _shapes_text([*draft["new_tests"], *appended])
+        except Exception:                    # advisory (SPEC_DRAFT_EXACT_SHAPE): any failure is no finding
+            pass
         notes = draft["unverifiable"]
         out += ["", "## Not verified automatically", ""] + ([f"- {cell(n, 500)}" for n in notes] or ["Nothing."])
     else:

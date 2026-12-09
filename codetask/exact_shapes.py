@@ -8,6 +8,7 @@ Pure: it parses text with `ast`, runs nothing, reads nothing else, and never rai
 itself fixes is a fine exact assert, and a comparison it cannot see (a helper, a loop) is not listed."""
 import ast
 import re
+import textwrap
 
 MIN_NAMES = 3                  # a literal of fewer names is more often a fixed answer ({"id": 1, "ok": True}) than a shape that grows
 SHOWN_MAX = 10
@@ -31,7 +32,7 @@ def hits(code):
     """[(line, test name, description)] of the `==` comparisons of the test functions of `code` against an exact literal of names or a constant named like one
     (EXPECTED_*, *_KEYS, *_COLUMNS, *_FIELDS, *_TABLES); in line order, at most SHOWN_MAX; [] for text that does not parse or is not text."""
     try:
-        tree = ast.parse(code)
+        tree = ast.parse(textwrap.dedent(code))        # code a draft inserts into a class is still indented (drafter._appended)
         out, seen = [], set()
         for fn in ast.walk(tree):
             if not (isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)) and fn.name.startswith("test")):

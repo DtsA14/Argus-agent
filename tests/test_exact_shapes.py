@@ -51,3 +51,10 @@ def test_the_draft_review_section_names_the_file_and_stays_out_when_there_is_not
 def test_the_drafter_prompt_tells_the_drafter_not_to_assert_an_exact_shape():
     assert "must not assert an EXACT list, set or dict of keys, columns or fields" in dt.SYSTEM
     assert "must not assert an EXACT" not in dt.SYSTEM_VITEST                              # the vitest prompt is not changed
+
+
+def test_methods_a_draft_inserts_into_a_class_are_scanned_though_they_are_indented():
+    code = ('    def test_the_keys(self):\n        keys = list(row)\n        self.assertTrue(keys == ["a", "b", "c"])\n'
+            '    def test_other(self):\n        assert set(row) == {"id", "name", "role"}\n')
+    assert [(n, h.split(" (")[0]) for _, n, h in es.hits(code)] == [("test_the_keys", "an exact list, set or dict of 3 names"),
+                                                                       ("test_other", "an exact list, set or dict of 3 names")]
