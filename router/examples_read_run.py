@@ -26,6 +26,7 @@ from router.cards import ITEMS_MAX as ER_ITEMS_MAX
 
 FIRST, SECOND = "hy4flash", "ds1017"                  # names of router.patch_trial.MODELS: the patch reader's pair
 MAX_OUTPUT, CAP_USD = 16000, 0.20
+EFFORT = {"ds1017": "low"}              # the second reader reasons at effort low (trial 2026-12-09: 12 of 12 defects, 62 percent fewer reasoning tokens, no cut reply; Hy4 ignores the setting, so it stays at its default)
 ROLE = pt.ROLE
 
 
@@ -154,7 +155,7 @@ def _item_numbers(job_id, jobs_dir):
 
 def _run(job_id, *, item, cfg, deps, jobs_dir, cap_usd, max_output, first, second, models, via):
     job = rj.open_job(job_id, jobs_dir)
-    summary = {"job": job_id, "item": item, "readings": [], "final": None, "billed_usd": 0.0, "stopped": None, "instruction_sha256": er.INSTRUCTION_SHA256,
+    summary = {"job": job_id, "item": item, "readings": [], "final": None, "billed_usd": 0.0, "stopped": None, "instruction_sha256": er.INSTRUCTION_SHA256, "effort": {reader_id(n): EFFORT.get(n) or "provider default" for n in (first, second)},
                "template_sha256": er.TEMPLATE_SHA256,
                "note": "billed_usd is the total of this turn's ledger, not only this run; this ledger is not in the PRD card's cost and a terminal run is not in the chat's daily cap"}
     slot1, slot2, info = _slots(jobs_dir, job_id, item)
@@ -168,12 +169,12 @@ def _run(job_id, *, item, cfg, deps, jobs_dir, cap_usd, max_output, first, secon
     text, binfo = er.bundle(jobs_dir, job_id, item)
     plan = []
     for name in ask:
-        cfg_n, ref = pt._prepare(cfg, name, cap_usd, max_output, None)
+        cfg_n, ref = pt._prepare(cfg, name, cap_usd, max_output, EFFORT.get(name))
         plan.append((name, cfg_n, ref, tr.worst_usd(cfg_n, ref, len(er.READ_INSTRUCTION) + len(text), max_output)))
     msg = "\n".join([f"number reading of {job_id} item {item} by {', then '.join(reader_id(n) for n in ask)}" + (" (both read, whatever the first says)" if len(ask) == 2 else " (the other slot stands)") + f"; the readings are notes of the PRD job (examples_read_{binfo['turn']}.json)",
                      f"worst case per call up to ${max(p[3] for p in plan):.4f}; cap TOTAL for this turn's readings ${cap_usd:.2f}",
                      f"what leaves the machine: the request verbatim, the PRD, the issue and the repo documents ({', '.join(binfo['docs']) or 'none'}) go to the upstreams of the two models, private repositories included",
-                     f"template {er.TEMPLATE_SHA256[:12]}; instruction {er.INSTRUCTION_SHA256[:12]}; ledger {job.dir / ledger_name(binfo['turn'])}"])
+                     f"reasoning effort: " + ", ".join(f"{reader_id(n)} {EFFORT.get(n) or 'provider default'}" for n in ask) + f"; template {er.TEMPLATE_SHA256[:12]}; instruction {er.INSTRUCTION_SHA256[:12]}; ledger {job.dir / ledger_name(binfo['turn'])}"])
     with rj.live(deps, plan[0][1], [ROLE], msg):
         with job.lock():                                              # who started this reading, in the job log: written only once the run is confirmed
             job.note(deps, "examples_read_run", item=item, cap_usd=cap_usd, actor=rj.actor(via), **({"via": via} if via else {}))

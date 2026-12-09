@@ -380,3 +380,18 @@ def test_a_concerns_shows_the_other_reading_too(world):
     go(world, models(reply("concerns", ("hanya tulisan penulis",), "first doubt"), reply("ok", ("permintaan Atha",), "second fine")))
     kind, rec = er.status(world, PJOB, 1)
     assert kind == "concerns" and rec["note"] == "first doubt" and rec["note2"] == "second fine" and rec["reader2"]["id"] == er.ARGUS_SECOND
+
+
+def test_only_the_second_reader_reasons_at_effort_low_and_the_screen_says_so(world, monkeypatch):
+    seen, shown = {}, []
+    real = pt._prepare
+
+    def spy(cfg, name, cap, mx, effort):
+        seen[name] = effort
+        out = real(cfg, name, cap, mx, effort)
+        seen[name + "_cfg"] = out[0]["roles"][pt.ROLE].get("params", {}).get("extra_body", {}).get("reasoning")
+        return out
+    monkeypatch.setattr(pt, "_prepare", spy)
+    s = go(world, models(reply(), reply()), deps=deps(shown))
+    assert seen["hy4flash"] is None and seen["ds1017"] == "low" and seen["ds1017_cfg"] == {"effort": "low"} and seen["hy4flash_cfg"] is None
+    assert any("provider default" in t and "low" in t for t in shown) and s["effort"][er.ARGUS_SECOND] == "low"
