@@ -839,12 +839,68 @@ def test_the_drafter_is_told_the_profiles_as_the_coder_model_runs_them(tmp_path)
     c["roles"]["coder"]["model"] = "anthropic:claude-sonnet-5-5"
     eff_s = cdr.effective_profiles(c)
     assert (eff_s["large_usd"]["max_input_tokens"], eff_s["large_usd"]["max_output_tokens"]) == (40000, 8192)
-    # a 20,000-token file without edit_file: rewritable in one DeepSeek reply, not in one Sonnet reply
-    (tmp_path / "big.py").write_text("x" * (20000 * cdr.BYTES_PER_TOKEN))
+    # a 10,000-token file without edit_file: rewritable in one DeepSeek reply (32,000 x 40 percent = 12,800), not in one Sonnet reply (8,192 x 40 percent = 3,276)
+    (tmp_path / "big.py").write_text("x" * (10000 * cdr.BYTES_PER_TOKEN))
     draft = {"contract": {"tools": [], "budget_profile": "large_usd",
                           "scope": {"writable": ["big.py"], "protected": []}}}
     assert cdr.rewrite_problems(draft, {"profile_info": eff}, tmp_path) == []
     assert cdr.rewrite_problems(draft, {"profile_info": eff_s}, tmp_path)
+
+
+def _rewrite_draft(tools, profile="large_usd", writable=("big.py",), protected=()):
+    return {"contract": {"tools": tools, "budget_profile": profile, "scope": {"writable": list(writable), "protected": list(protected)}}}
+
+
+def test_a_file_that_nearly_fills_the_output_is_not_rewritable_whole(tmp_path):
+    """SPEC_REWRITE_GATE_MARGIN: pos-kafe issue 8's pages.py was 30,076 tokens under a 32,000 cap and passed the old check."""
+    from codetask import drafter as cdr
+    eff = cdr.effective_profiles(load_config())
+    cap = eff["large_usd"]["max_output_tokens"]
+    (tmp_path / "big.py").write_text("x" * (30076 * cdr.BYTES_PER_TOKEN))
+    problems = cdr.rewrite_problems(_rewrite_draft([]), {"profile_info": eff}, tmp_path)
+    assert cap == 32000 and cdr.REWRITE_PERCENT == 40
+    assert len(problems) == 1 and "big.py" in problems[0] and "12800" in problems[0] and "40 percent" in problems[0]
+
+
+def test_the_rewrite_margin_is_exact_at_the_limit(tmp_path):
+    from codetask import drafter as cdr
+    eff = cdr.effective_profiles(load_config())
+    assert eff["large_usd"]["max_output_tokens"] == 32000 and cdr.REWRITE_PERCENT == 40 and cdr.BYTES_PER_TOKEN == 4
+    limit = 12800                                                           # 32,000 x 40 percent, pinned as a literal
+    (tmp_path / "big.py").write_text("x" * (limit * cdr.BYTES_PER_TOKEN))
+    assert cdr.rewrite_problems(_rewrite_draft([]), {"profile_info": eff}, tmp_path) == []          # at the limit: fine
+    (tmp_path / "big.py").write_text("x" * ((limit + 1) * cdr.BYTES_PER_TOKEN))
+    assert cdr.rewrite_problems(_rewrite_draft([]), {"profile_info": eff}, tmp_path)               # one token over: a problem
+
+
+def test_edit_file_clears_the_rewrite_check_and_protected_files_are_not_counted(tmp_path):
+    from codetask import drafter as cdr
+    eff = cdr.effective_profiles(load_config())
+    (tmp_path / "big.py").write_text("x" * (30000 * cdr.BYTES_PER_TOKEN))
+    assert cdr.rewrite_problems(_rewrite_draft(["edit_file"]), {"profile_info": eff}, tmp_path) == []
+    assert cdr.rewrite_problems(_rewrite_draft([], protected=["big.py"]), {"profile_info": eff}, tmp_path) == []
+    assert cdr.rewrite_problems(_rewrite_draft([], writable=["other.py"]), {"profile_info": eff}, tmp_path) == []
+
+
+def test_every_file_too_large_to_rewrite_is_named_not_only_the_first(tmp_path):
+    from codetask import drafter as cdr
+    eff = cdr.effective_profiles(load_config())
+    for name in ("a.py", "b.py"):
+        (tmp_path / name).write_text("x" * (13000 * cdr.BYTES_PER_TOKEN))               # 13,000 > 12,800
+    (tmp_path / "c.py").write_text("x" * (1000 * cdr.BYTES_PER_TOKEN))                  # fits
+    problems = cdr.rewrite_problems(_rewrite_draft([], writable=["a.py", "b.py", "c.py"]), {"profile_info": eff}, tmp_path)
+    assert len(problems) == 2 and "a.py" in problems[0] and "b.py" in problems[1]
+
+
+def test_the_default_profile_uses_the_margin_of_its_own_cap(tmp_path):
+    from codetask import drafter as cdr
+    eff = cdr.effective_profiles(load_config())
+    assert eff["default"]["max_output_tokens"] == 4096                      # the DeepSeek coder
+    limit = 1638                                                            # 4,096 x 40 percent, pinned as a literal
+    (tmp_path / "mid.py").write_text("x" * ((limit + 1) * cdr.BYTES_PER_TOKEN))
+    assert cdr.rewrite_problems(_rewrite_draft([], profile="default", writable=["mid.py"]), {"profile_info": eff}, tmp_path)
+    (tmp_path / "mid.py").write_text("x" * (limit * cdr.BYTES_PER_TOKEN))
+    assert cdr.rewrite_problems(_rewrite_draft([], profile="default", writable=["mid.py"]), {"profile_info": eff}, tmp_path) == []
 
 
 # ---- SPEC_PWA_VIEWER V5: the runner of the drafter's environment is frozen in its policy and decides its prompt -----
