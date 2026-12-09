@@ -48,8 +48,8 @@ class PlanAccept:
                 raise self._no(409, "read", "the numbers of issue " + ", ".join(map(str, bad)) + " have no two agreeing readings (`ok`) yet, or cannot be read; if both readers' concerns are fine with you, accept them in writing in the terminal (argus examples-accept)")
             need_ack = [i["n"] for i in cf["items"] if i["warning"]]
             each = float(f["turn"]["max_usd"]) / f["n"]
-            ratio, ratio_text = plans.ratio_of(each, cf["cost"].get("reference"))
-            return f, None, STAGE_FULL, cf, need_ack, ratio is None or ratio >= plans_ratio(), ratio_text
+            need_reason, ratio_text = plans.reasons_needed(cf, each)       # the same call as `go_facts`: a clash list asks for a reason here too (SPEC_LOOSEN_GATE)
+            return f, None, STAGE_FULL, cf, need_ack, need_reason, ratio_text
         if q.get("approved"):
             raise self._no(409, "queue", f"queue {q['id']} is already approved: the next step is the queue's own card")
         f2, q2, cf, need_ack, need_reason, ratio_text = plans.go_facts(job_id)       # M8, ack, shape, list sha: the money step's own gates
@@ -89,7 +89,7 @@ class PlanAccept:
             raise self._no(400, "form", "auto_next is 1 or 0")
         f, q, stage, cf, need_ack, need_reason, ratio_text = self.facts(params["job"])
         a._need_key(False)                                              # the drafter of the third command
-        ack, reason = plans.human_inputs(params, need_ack, need_reason, ratio_text)
+        ack, reason = plans.human_inputs(params, need_ack, need_reason, ratio_text, cf)
         t = f["turn"]
         repo_name = f["data"]["inputs"].get("repo_name")
         if q is not None:                                               # the queue exists: bind what IT holds (a terminal `prd approve` may have made it under another config), as `queue_go` does

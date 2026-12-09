@@ -27,6 +27,7 @@ from pathlib import Path
 
 from acceptance import intake
 from acceptance.contract import MAX_ISSUE
+from codetask import examples as ex
 from codetask import issue_writer as iw
 from harness.llm import to_nano
 
@@ -245,6 +246,48 @@ def ack_items_ok(ack, n_items):
     return sorted(ack)
 
 
+CLASH_ISSUES_SHOWN, CLASH_LINES_SHOWN, CLASH_LINE_MAX, CLASH_TEXT_MAX = 3, 3, 160, 1500
+
+
+def clash_lines(n, clashes):
+    """SPEC_LOOSEN_GATE: the shown lines of one issue's clash list (`clashes` from `issue_writer.clash_list`): at most CLASH_LINES_SHOWN, each cut and cleaned, then `and <k> more`."""
+    out = []
+    for c in clashes[:CLASH_LINES_SHOWN]:
+        where = c["file"] + (f" line {c['line']}" if c["line"] else "")
+        out.append(ex.clean(f"issue {n}: {where + ': ' if where else ''}{c['why']}", CLASH_LINE_MAX))
+    if len(clashes) > CLASH_LINES_SHOWN:
+        out.append(f"issue {n}: and {len(clashes) - CLASH_LINES_SHOWN} more")
+    return out
+
+
+def clash_items(texts):
+    """SPEC_LOOSEN_GATE: the sorted numbers of the issues whose stored text carries a clash list (`texts`: `[(n, text)]`)."""
+    return sorted(n for n, text in texts if iw.clash_list(text))
+
+
+def clash_summary(texts):
+    """SPEC_LOOSEN_GATE: the one text the terminal and the chat show for the clash lists of `texts`: at most CLASH_ISSUES_SHOWN issues and CLASH_LINES_SHOWN lines each, every
+    line cut to CLASH_LINE_MAX characters with control characters turned into spaces (the `why` is model-written), the whole to CLASH_TEXT_MAX; "" when there is none."""
+    items = [(n, iw.clash_list(text)) for n, text in texts]
+    items = [(n, c) for n, c in items if c]
+    shown = []
+    for n, clashes in items[:CLASH_ISSUES_SHOWN]:
+        shown += clash_lines(n, clashes)
+    if len(items) > CLASH_ISSUES_SHOWN:
+        shown.append(f"and {len(items) - CLASH_ISSUES_SHOWN} more issue(s) with a clash list")
+    text = "; ".join(shown)
+    return text if len(text) <= CLASH_TEXT_MAX else text[:CLASH_TEXT_MAX - 3] + "..."
+
+
+def clash_refusal(texts, qid=None):
+    """SPEC_LOOSEN_GATE: why `go` wants a reason of the human's own for these issues, with both ways out (the terminal's wording)."""
+    which = ", ".join(str(n) for n in clash_items(texts))
+    close = f"argus queue close {qid} first, then " if qid else ""
+    return (f"issue {which} lists existing tests that a human must loosen first ({clash_summary(texts)}). Either loosen them in the repository (one commit), then rewrite the "
+            f"PRD at the new commit ({close}argus prd reply <job> --rebase, or a new PRD), or release the queue with your own reason (--reason-file) saying why the listed tests "
+            "do not really break; nothing was approved")
+
+
 def go(qid, *, sha, deps, queues_dir=QUEUES, via=None, reason=None, ack_items=None, auto_next=False):
     """The human approves the list and the money: sha is (12+ hex of) the list sha `new` printed. via: where it was decided (SPEC_CHAT_T4A 4: the chat's
     daily cap counts a queue approved via the UI); reason: the human's typed reason (SPEC_CHAT_T4A 3), stored with the approval; ack_items: the issues the human accepted
@@ -268,15 +311,17 @@ def go(qid, *, sha, deps, queues_dir=QUEUES, via=None, reason=None, ack_items=No
         sha = sha.strip().lower() if isinstance(sha, str) else sha
         if not isinstance(sha, str) or not rj.SHA_SEEN.fullmatch(sha) or not want.startswith(sha):
             raise Refused(f"the list is {want[:12]}, not the {sha!r} given; nothing was approved")
-        for item in q["items"]:
-            _issue_text(d, item)
+        texts = [(item["n"], _issue_text(d, item)) for item in q["items"]]
+        clash = clash_items(texts)
+        if clash and reason is None:                  # SPEC_LOOSEN_GATE: a clash list the human has not answered with a reason of their own
+            raise Refused(clash_refusal(texts, qid))
         acked = None
         if ack_items is not None:
             acked = ack_items_ok(ack_items, len(q["items"]))
             if acked is None:
                 raise Refused(f"--ack-items must be distinct issue numbers from 1 to {len(q['items'])}; nothing was approved")
         q["approved"] = {"sha": want, "at": deps.clock(), "by": os.environ.get("USER"), "actor": rj.actor(via), **({"via": via} if via else {}),
-                         **({"reason": reason} if reason else {}), **({"ack_items": acked} if acked else {}),
+                         **({"reason": reason} if reason else {}), **({"ack_items": acked} if acked else {}), **({"clash_items": clash} if clash else {}),
                          **({"auto_next": True} if auto_next else {})}
         _save(d, q)
         return q

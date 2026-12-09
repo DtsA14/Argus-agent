@@ -22,6 +22,7 @@ import re
 import statistics
 
 from codetask import examples as ex
+from codetask import issue_writer as iw
 from router import card_numbers as cn
 from router import example_gate as eg
 from router import job as rj
@@ -249,6 +250,7 @@ class Approve:
                 if stored is None and "examples" not in t:
                     stored = {"absent": True}
                 item = self._item(n, text, stored, bound, source_of, src_fd is not None)
+                item["clash"] = iw.clash_list(text)                       # SPEC_LOOSEN_GATE: the clash list of the stored issue ([] when there is none)
                 item["domain_read"] = self._domain_read(job_id, n, item)
                 card["items"].append(item)
                 if isinstance(item["examples"], list):

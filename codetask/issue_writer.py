@@ -164,6 +164,31 @@ def without_clash_list(issue):
     return "\n".join(out)
 
 
+CLASH_LINE = re.compile(r"- (?P<file>[^\s:]+)(?: line (?P<line>[0-9]{1,9}))?: (?P<why>.*)", re.S)      # at most 9 digits: a longer number is a line that does not parse (and still counts), never an error
+
+
+def clash_list(issue):
+    """SPEC_LOOSEN_GATE: the clash lines of a stored issue, `[{"file", "line", "why"}]`: the `- ` lines that follow a line EQUAL to LOOSEN (the rule of
+    `without_clash_list`, never decided by whether a line parses). A line that does not match the format `with_clashes` writes keeps its whole text as `why` with an
+    empty `file` and still counts. `why` may contain ": ". `[]` for any other text and for non-string input; never raises."""
+    try:
+        if not isinstance(issue, str):
+            return []
+        lines, out, i = issue.split("\n"), [], 0
+        while i < len(lines):
+            if lines[i] != LOOSEN:
+                i += 1
+                continue
+            i += 1
+            while i < len(lines) and lines[i].startswith("- "):
+                m = CLASH_LINE.fullmatch(lines[i])
+                out.append({"file": m["file"], "line": int(m["line"]) if m["line"] else 0, "why": m["why"]} if m else {"file": "", "line": 0, "why": lines[i][2:]})
+                i += 1
+        return out
+    except Exception:           # advisory parser: anything odd is "no clash list"
+        return []
+
+
 def with_clashes(issue, clashes):
     """The issue as stored: with clashes, a paragraph naming each (file, line, why) put before its last line (the
     Environment line), so the drafter, the agent and the human read the same list; without, the issue as it is."""

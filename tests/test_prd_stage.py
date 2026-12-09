@@ -442,3 +442,12 @@ def test_the_command_line_exits_1_on_a_block_and_0_on_a_sound_folder(fo, qe, mon
     assert "PENDING" in capsys.readouterr().out
     with_text(fo, "Add `GET /scoreboard/models`.")
     assert argus.main([*base, "check", str(fo.dir)], deps=qe.env.deps) == 1
+
+
+def test_a_clash_list_in_an_issue_is_a_warning_early_and_never_a_block(fo):
+    """SPEC_LOOSEN_GATE: `prd check` says it, `prd approve` still approves (the money step asks for the human's reason)."""
+    from codetask import issue_writer as iw
+    fo.write(texts=[iw.with_clashes(f"{td.ISSUE}\n\nitem 1", [{"file": "tests/test_db.py", "line": 54, "why": "the exact column set"}]), f"{td.ISSUE}\n\nitem 2"])
+    text, ok = fo.check()
+    assert ok and any(l.startswith("WARN") and "issue 1 lists existing tests" in l for l in text.splitlines()) and not any(l.startswith("BLOCK") for l in text.splitlines())
+    assert fo.approve()["id"]
