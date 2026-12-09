@@ -23,7 +23,7 @@ def test_the_block_reads_nothing_for_a_label_and_starts_nothing():
 
 def test_the_form_prepares_the_project_and_the_question_only():
     assert JS.count('prepare({ action: "project_research_new", repo: repoSel.value, message: message.value })') == 1
-    assert JS.count('"project_research_new"') == 10 and JS.count("action: \"project_research_new\"") == 2          # the form's own body, and the foreman proposal's body (SPEC_FOREMAN_READ_ROUTE)
+    assert JS.count('"project_research_new"') == 11 and JS.count("action: \"project_research_new\"") == 2          # the form's own body, and the foreman proposal's body (SPEC_FOREMAN_READ_ROUTE)
 
 
 def test_the_card_of_a_project_question_shows_the_copy_and_the_left_out_files_as_text():

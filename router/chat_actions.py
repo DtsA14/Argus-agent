@@ -65,7 +65,7 @@ UI_ID = re.compile(r"j[0-9]{8}_[0-9]{6}_[0-9a-f]{4}")
 SHA12 = re.compile(r"[0-9a-f]{12}")
 ACTIONS = ("issue_new", "issue_reply", "issue_start", "issue_abandon", "research_new", "project_research_new", "prd_new", "manager_new", "prd_approve", "queue_go", "plan_accept", "queue_step", "draft_approve", "job_approve", "draft_redraft", "job_reject", "job_abandon",
            "prd_reply", "patch_read_run", "code_apply")   # no retry of a code job from here, and a redraft only as draft_redraft (SPEC_CHAT_REDRAFT: a queue the chat approved, an AGENT_FAILED job, the human's own note); (job_reject and job_abandon are the control UI's); approvals: prd_approve and queue_go (SPEC_CHAT_T4A), plan_accept (SPEC_ACCEPT_PLAN: those two and the first queue_step in one card), queue_step and draft_approve for a queue the chat itself approved (SPEC_CHAT_T4B), and prd_reply, patch_read_run and code_apply (SPEC_CHAT_APPLY_REPLY: no push, no PR, no merge, no deploy)
-SOURCE_KEYS = {"source_job", "source_turn"}   # SPEC_CHAT_MANAGER_P2B: the foreman's proposal a form was filled from, as two text fields
+SOURCE_KEYS = {"source_job", "source_turn", "auto"}   # SPEC_CHAT_MANAGER_P2B: the foreman's proposal a form was filled from, as two text fields
 SOURCE_NOTE = "the text was first written by the foreman (a model): read it before you confirm"
 SOURCE_NOTE_EVIDENCE = ("the text was first written by the foreman (a model) after it had text derived from the files of a project in its context (a reading's answer and notes): "
                         "the text, the repository and the route may have been steered by that text; read all of it before you confirm")
@@ -76,7 +76,9 @@ def with_source(card, src):
     (the page never starts it by one tap; the server cannot tell a one-tap confirm from a human one, so this is the page's rule and the card says it)."""
     if not src:
         return card
-    return {**card, "source": src, "source_note": SOURCE_NOTE_EVIDENCE if src.get("evidence") else SOURCE_NOTE, **({"one_tap": False} if src.get("evidence") else {})}
+    return {**card, "source": src, "source_note": SOURCE_NOTE_EVIDENCE if src.get("evidence") else SOURCE_NOTE, **({"one_tap": False} if src.get("evidence") else {}),
+            **({"auto_ok": True} if src.get("auto") == "explicit" else {})}          # SPEC_FOREMAN_AUTO_READ: the server vouches that this card is the automatic start of a read the human asked for in words (the page counts down, then confirms)
+AUTO_MAX_AGE_S = 600              # SPEC_FOREMAN_AUTO_READ: an automatic start only within ten minutes of the foreman's turn (a reload hours later or a second device never starts it)
 ROUTE_ACTION = {"research": "research_new", "prd": "prd_new", "issue": "issue_new", "read": "project_research_new"}
 NEXT_MAX = mr.STEPS_MAX             # P4: the jobs a session started that the page lists (and, P4b, the foreman is told about)
 TOKEN_TTL = 300                    # 11.3: five minutes, not thirty
@@ -1070,6 +1072,7 @@ class Actions:
         rest = {k: v for k, v in params.items() if k not in SOURCE_KEYS}
         if not got:
             return None, rest
+        auto = got.pop("auto", None)
         job, turn = got.get("source_job"), got.get("source_turn")
         if not isinstance(job, str) or not isinstance(turn, str) or not re.fullmatch(r"0|[1-9][0-9]{0,2}", turn):
             raise Refusal(400, "form", "a form filled from the foreman names the session and the turn, and nothing else")
@@ -1083,7 +1086,41 @@ class Actions:
         same_route = ROUTE_ACTION.get(p.get("route")) == action
         edited = (not same_route or normalize(scrub(str(p.get("text") or ""))) != normalize(rest.get("message") or "")
                   or (action in ("prd_new", "issue_new", "project_research_new") and p.get("repo") != rest.get("repo")))
-        return {"from": "manager", "job": job, "turn": i, "edited": edited, **({"evidence": True} if e.get("evidence") is True else {})}, rest
+        if auto is not None:                                  # SPEC_FOREMAN_AUTO_READ: the page asks for the automatic start; every condition is checked HERE against the stored turn
+            if auto != "explicit" or action != "project_research_new" or p.get("route") != "read" or e.get("auto") != "explicit":
+                raise Refusal(409, "source", "this proposal was not marked to start by itself")
+            if edited:
+                raise Refusal(409, "source", "an automatic start takes the proposal as written: tap Start for an edited one")
+            if any(isinstance(x, dict) and x.get("from") == "human" for x in conv[i + 1:]):
+                raise Refusal(409, "source", "you wrote again after this proposal: it no longer starts by itself")
+            try:
+                if self.clock() - parse_time(e["at"]) > AUTO_MAX_AGE_S:
+                    raise Refusal(409, "source", "this proposal is too old to start by itself: tap Start")
+            except (KeyError, TypeError, ValueError):
+                raise Refusal(409, "source", "the time of this proposal cannot be read: tap Start") from None
+            if self._source_started(job, i):
+                raise Refusal(409, "source", "this proposal was already started")
+        return {"from": "manager", "job": job, "turn": i, "edited": edited, **({"evidence": True} if e.get("evidence") is True else {}), **({"auto": "explicit"} if auto is not None else {})}, rest
+
+    def _source_started(self, job, turn):
+        """True when the audit holds a confirm ATTEMPT or a confirm for this foreman proposal (a crash between the two counts): an automatic start happens at most once per proposal."""
+        try:
+            with open(self.audit_path, "rb") as f:
+                f.seek(0, os.SEEK_END)
+                f.seek(max(0, f.tell() - 262144))
+                raw = f.read()
+        except OSError:
+            return False
+        for line in raw.decode("utf-8", "replace").splitlines():
+            if job not in line:
+                continue
+            try:
+                r = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(r, dict) and r.get("source_job") == job and str(r.get("source_turn")) == str(turn) and (r.get("attempt") == "confirm" or r.get("ok") == "confirm"):
+                return True
+        return False
 
     def _evidenced(self, session_id):
         """True when the session holds text derived from a repository (the flag the turn sets): read from the job, never guessed."""
@@ -1703,7 +1740,7 @@ class Actions:
                             "covers": [x for x in c if isinstance(x, int) and not isinstance(x, bool)][:2] if isinstance(c, list) else None})
             else:
                 p = e.get("propose")
-                out.append({"from": "manager", "n": n, "source": "manager", **({"evidence": True} if e.get("evidence") is True else {}), "at": e.get("at"), "say": scrub(str(e.get("say") or "")), "calls": e.get("calls"), "usd": e.get("usd"),
+                out.append({"from": "manager", "n": n, "source": "manager", **({"evidence": True} if e.get("evidence") is True else {}), **({"auto": "explicit"} if e.get("auto") == "explicit" else {}), "at": e.get("at"), "say": scrub(str(e.get("say") or "")), "calls": e.get("calls"), "usd": e.get("usd"),
                             "error": e.get("error"), "propose": ({k: scrub(str(p.get(k) or "")) if k != "repo" else p.get(k) for k in ("route", "repo", "text", "why")} if isinstance(p, dict) else None),
                             "used": uses.get(str(n)) if isinstance(p, dict) else None})
         sessions = self.topic_sessions(job_id)                                  # SPEC_FOREMAN_TOPICS: the topic this session belongs to, and the server's own answer to "can a turn be sent"

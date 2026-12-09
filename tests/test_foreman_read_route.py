@@ -204,10 +204,12 @@ def test_a_secret_pattern_in_a_read_text_is_a_problem_even_if_the_parser_let_it_
     assert mr.proposal_problems(turn, [], (), ["pos-kafe"]) == []
 
 
-def test_the_next_steps_box_opens_the_answer_in_the_project_view():
+def test_the_next_steps_box_has_no_second_way_to_the_answer_now_that_the_step_draws_it():
+    """2026-12-09: the answer of a finished reading is drawn under its step (preadInline); the next-steps box keeps its label for the reading and no longer carries an 'Open the answer' button."""
     js = (Path(__file__).resolve().parent.parent / "router" / "chat_static" / "app.js").read_text()
     box = js.split("function nextStepsBox")[1].split("function continueCard")[0]
-    assert 'n.hint === "project"' in box and 'setMode("project"); showPread(n.job);' in box and 'n.kind === "project_research" ? "Project question"' in box and "innerHTML" not in box
+    assert 'n.hint === "project"' not in box and 'n.kind === "project_research" ? "Project question"' in box and "innerHTML" not in box
+    assert 'setMode("project"); showPread(st.job);' in js.split("function preadInline")[1].split("function topicStepsBox")[0]          # the full screen is still one button away
 
 
 def test_the_instruction_asks_a_question_that_lets_the_reader_say_what_a_project_needs_and_marks_it_as_a_suggestion():          # SPEC_READER_DEFAULT_FLASH 2.4

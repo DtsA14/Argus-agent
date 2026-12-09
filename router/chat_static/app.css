@@ -254,3 +254,10 @@ progress.pbar.warn::-webkit-progress-value{background:var(--warn)}progress.pbar.
 .side-foot{padding:.5rem 1rem 1rem}
 .pill{width:100%;min-height:3rem;border:0;border-radius:999px;background:var(--text);color:var(--bg);font:inherit;font-weight:600}
 .pill::before{content:"+ "}
+
+.ans{margin:.6rem 0 .3rem;padding:.15rem 0 .15rem .8rem;border-left:3px solid var(--accent2);font-family:system-ui,sans-serif;font-size:.97rem;line-height:1.5}
+.ans .say{margin:.35rem 0;white-space:pre-wrap}
+.ans details{margin-top:.5rem;font-size:.9rem;color:var(--muted)}
+.ans summary{cursor:pointer}
+.ans .actions button{min-height:2.2rem;font-size:.9rem}
+.autocount{font-weight:600;color:var(--text)}

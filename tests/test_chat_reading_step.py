@@ -96,9 +96,16 @@ def test_the_reading_does_not_count_as_a_step_that_waits_for_the_person(svc):
     assert not any(s.get("act") for s in steps(svc))
 
 
-def test_the_page_draws_the_reading_under_the_conversation_with_one_button_and_a_banner():
+def test_the_page_draws_the_answer_of_a_finished_reading_under_its_step_with_the_model_label_and_folds():
+    """2026-12-09 (Atha: 'jawaban langsung di chat'): the step draws the answer itself; the project view is one small button ('Buka layar penuh')."""
     box = JS.split("function topicStepsBox")[1].split("function stepsAfterRender")[0]
     assert 'st.kind === "project_research" ? "Project question"' in box and 'if (st.kind === "project_research" && st.title)' in box
-    assert 'if (st.open === "project")' in box and '"Open the answer"' in box and 'setMode("project"); showPread(st.job);' in box and "innerHTML" not in box
+    assert 'if (st.open === "project") { preadInline(row, st); }' in box and '"Open the answer"' not in JS and "innerHTML" not in box
+    inline = JS.split("function preadInline")[1].split("function topicStepsBox")[0]
+    assert "jawaban pembaca (tulisan model; bukan bukti)" in inline and "Bukti: " in inline and "diperiksa mesin" in inline and "Yang belum terjawab oleh kode" in inline
+    assert 'setMode("project"); showPread(st.job);' in inline and "innerHTML" not in inline and "d.banner" in inline         # text nodes only, the harness's banner kept
+    assert "rp.withheld" in inline and "rp.salvaged" in inline and "inlineReads[st.job]" in inline and "formatText(box, rp.answer" in inline
     after = JS.split("function stepsAfterRender")[1].split("function nextStepsBox")[0]
-    assert 'st.open === "project"' in after and "A reading finished: open its answer below." in after
+    assert 'st.open === "project"' in after and "Pembacaan selesai: jawabannya ada di bawah." in after
+    nxt = JS.split("function nextStepsBox")[1].split("function ")[0]
+    assert 'n.hint === "project"' not in nxt

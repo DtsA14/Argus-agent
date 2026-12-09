@@ -32,7 +32,7 @@ PORTS = (8711, 8712)                              # SPEC_CHAT_APP 13.4: 8712 whi
 HOSTS = (f"{BIND}:{PORT}",)
 ORIGINS = (f"http://{BIND}:{PORT}",)                  # the one origin a POST may come from (11.2)
 POST_ROUTES = {"/api/prepare": "prepare", "/api/confirm": "confirm", "/api/manager/turn": "manager_turn", "/api/topics/rename": "topic_rename", "/api/topics/archive": "topic_archive"}   # the only POST routes; any other POST is a 405 (the turn route: SPEC_CHAT_MANAGER_P1 5)
-PARAMS = {"repo", "message", "job", "reason", "sha", "ack", "auto_next", "queue", "source_job", "source_turn", "title", "topic", "note"}
+PARAMS = {"repo", "message", "job", "reason", "sha", "ack", "auto_next", "queue", "source_job", "source_turn", "auto", "title", "topic", "note"}
 BODY_MAX = 16 * 1024                        # never "localhost": the viewer is localhost:8710 and shares its cookie jar
 UI_ID = re.compile(r"j[0-9]{8}_[0-9]{6}_[0-9a-f]{4}")
 TOTAL_S = 10                                       # a whole request, not one read: a client dripping a byte per 8 s is cut at this
@@ -44,8 +44,8 @@ STATIC_TYPES = {"index.html": "text/html; charset=utf-8", "app.js": "text/javasc
 # The shipped files are pinned (like the viewer's sw.js): changing one means changing this line in the same change.
 STATIC_SHA256 = {
     "index.html": "4e9e04ef267a07f17cd7273529263258d4e26ced578f8667fa1326e7a2850a50",
-    "app.js": "cb58233356a5ad0350b751a2c1ca218e89e32b875512b00ff8f461f0a5e4e95d",
-    "app.css": "f95fde098361b18001aa1ea8177c5547fbffdf1827dc56719eea4e1e26cbf61f",
+    "app.js": "e5c1279c70236364805476f9280b75c589497c08a359c9b2e7a08360d67be151",
+    "app.css": "efd4231570636bbd1dc986323651e4e66b7e6acf7a6782b2e595dc9a694cd352",
 }
 
 
@@ -506,6 +506,8 @@ class Handler(BaseHTTPRequestHandler):
         if "source_job" in params:
             rec["source_job"] = params["source_job"] if UI_ID.fullmatch(params["source_job"]) else "bad"     # a new free-text channel: only an id is written
             rec["source_turn"] = int(params["source_turn"]) if params.get("source_turn", "").isascii() and params.get("source_turn", "").isdigit() and len(params["source_turn"]) <= 3 else -1
+        if "auto" in params:                                                        # SPEC_FOREMAN_AUTO_READ: the audit says the page asked for an automatic start
+            rec["via_auto"] = "explicit" if params["auto"] == "explicit" else "bad"
         if "topic" in params:                                                       # SPEC_FOREMAN_TOPICS: only a validated id is written; the title stays in the card and its digest
             rec["topic"] = params["topic"] if UI_ID.fullmatch(params["topic"]) else "bad"
         out, digest = a.prepare(action, params)
@@ -558,7 +560,7 @@ class Handler(BaseHTTPRequestHandler):
         if card.get("continues"):                                         # SPEC_FOREMAN_TOPICS: the session the new one continues (an id)
             rec["continues"] = card["continues"]
         if card.get("source"):                                            # SPEC_CHAT_MANAGER 13.6: the audit tells a form from a proposal from one the human typed
-            rec.update(source="manager", source_job=card["source"]["job"], source_turn=card["source"]["turn"], edited=card["source"]["edited"], evidence=card["source"].get("evidence") is True)
+            rec.update(source="manager", source_job=card["source"]["job"], source_turn=card["source"]["turn"], edited=card["source"]["edited"], evidence=card["source"].get("evidence") is True, **({"via_auto": "explicit"} if card["source"].get("auto") == "explicit" else {}))
         if not self._audit(a, **rec, attempt="confirm"):
             raise Refusal(503, "audit", "the audit could not be written: nothing was run")
         a.last_exit = None

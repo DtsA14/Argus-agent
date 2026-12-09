@@ -490,6 +490,12 @@
     }
     return !!card && (card.action === "issue_new" || card.action === "prd_new") && !card.counts && card.text_only !== true && !(card.flags && card.flags.length) && typeof card.turn_cap_usd === "number" && card.turn_cap_usd > 0 && card.turn_cap_usd <= ONE_TAP_MAX_USD;
   }
+  function autoSafe(card) {                            // SPEC_FOREMAN_AUTO_READ: only the card the server vouched for (auto_ok, the source says explicit), a read, a clean copy, small caps
+    if (!card || card.auto_ok !== true || card.action !== "project_research_new" || !card.source || card.source.from !== "manager" || card.source.auto !== "explicit" || card.source.edited === true) { return false; }
+    var cp = card.counts;
+    return !!cp && cp.withheld_name === 0 && cp.withheld_content === 0 && !(card.flags && card.flags.length) && typeof card.turn_cap_usd === "number" && card.turn_cap_usd > 0 && card.turn_cap_usd <= ONE_TAP_MAX_USD
+      && typeof card.job_cap_usd === "number" && card.job_cap_usd > 0 && card.job_cap_usd <= 0.3 + 1e-9;
+  }
   function prepare(body, opts) {
     if (busy || (pending && pending.sent)) { return; }
     busy = true;
@@ -528,7 +534,9 @@
       pending = c;
       slot.appendChild(c);
       c.scrollIntoView({ block: "nearest" });
-      if (opts && opts.oneTap && oneTapSafe(prep.card)) {       // F56: the tap on the proposal's Start was the decision; the same card, token and digest are confirmed once the server's minimum delay has passed
+      if (opts && opts.auto && autoSafe(prep.card)) {           // SPEC_FOREMAN_AUTO_READ: the countdown ran out without a Batal: the same card, token and digest are confirmed once the server's minimum delay has passed
+        setTimeout(function () { if (pending === c && !c.sent && c.confirmNow) { c.confirmNow(); } }, Math.ceil((prep.min_delay_s || 1) * 1000) + 400);
+      } else if (opts && opts.oneTap && oneTapSafe(prep.card)) {       // F56: the tap on the proposal's Start was the decision; the same card, token and digest are confirmed once the server's minimum delay has passed
         setTimeout(function () { if (pending === c && !c.sent && c.confirmNow) { c.confirmNow(); } }, Math.ceil((prep.min_delay_s || 1) * 1000) + 400);
       }
     }).catch(function (e) {
@@ -2134,8 +2142,15 @@
       });
       runs.forEach(function (r) {
         if (r.item) {
-          var list = el(/^\s*\d/.test(r.lines[0]) ? "ol" : "ul", cls);
-          r.lines.forEach(function (l) { var li = el("li"); inlineFmt(li, l.replace(LIST_ITEM, "")); list.appendChild(li); });
+          var numbered = /^\s*\d/.test(r.lines[0]);
+          var list = el(numbered ? "ol" : "ul", cls);
+          r.lines.forEach(function (l) {
+            var li = el("li");
+            var nm = numbered ? /^\s*(\d{1,3})[.)]/.exec(l) : null;
+            if (nm) { li.value = Number(nm[1]); }          // items separated by a blank line are one list each: keep the number the text gave them
+            inlineFmt(li, l.replace(LIST_ITEM, ""));
+            list.appendChild(li);
+          });
           parent.appendChild(list);
           return;
         }
@@ -2158,8 +2173,9 @@
     else if (p.route === "research") { body = { action: "research_new", message: text }; }
     else if (p.route === "read" && repo) { body = { action: "project_research_new", repo: repo, message: text }; }          // SPEC_FOREMAN_READ_ROUTE: the project question's own card; the server builds and checks it
     else { return null; }
-    body.source_job = mgr.job;
+    body.source_job = mgr.data && mgr.data.job ? mgr.data.job : mgr.job;          // the session the entry was read from (review of the spec: mgr.job can already name the next session while the data is the old one)
     body.source_turn = String(e.n);
+    if (e.auto === "explicit" && !over && p.route === "read") { body.auto = "explicit"; }          // SPEC_FOREMAN_AUTO_READ: the server checks the stored turn (flag, as written, newest, fresh, once)
     return body;
   }
   function proposalEditor(e) {                           // F53: "Edit first" inside the topic: the proposal's text in a box; "Prepare with my changes" asks for the same card with your text (the server sees the change)
@@ -2195,6 +2211,50 @@
     box.appendChild(go);
     return box;
   }
+  var autoState = {};                                    // SPEC_FOREMAN_AUTO_READ: session:turn -> {left, timer, cancelled, started, line}; kept across redraws so a poll never restarts a countdown
+  var AUTO_SECONDS = 4;
+  var AFFIRM_WORDS = { ya: 1, iya: 1, yup: 1, yap: 1, gas: 1, oke: 1, ok: 1, okay: 1, boleh: 1, lanjut: 1, mulai: 1, baca: 1 };
+  function isAffirmation(text) {                         // exactly one short word of consent, case and punctuation ignored: "ya", "Iya!", "gas."; anything longer is an ordinary message
+    var t = String(text).toLowerCase().replace(/[^0-9a-z\u00c0-\u024f]+/g, " ").trim();
+    return String(text).length <= 20 && Object.prototype.hasOwnProperty.call(AFFIRM_WORDS, t);
+  }
+  function autoLine(n) { return n > 0 ? "Mulai dalam " + n + " dtk\u2026" : "Memulai\u2026"; }
+  function autoKey(e) { return (mgr.data && mgr.data.job ? mgr.data.job : mgr.job) + ":" + e.n; }
+  function newestEntry() { var c = mgr.data && mgr.data.conversation ? mgr.data.conversation : []; return c.length ? c[c.length - 1] : null; }
+  function startAuto(e) {                                // the countdown ran out: the same prepare and confirm the Start tap uses, with the proposal as written
+    var st = autoState[autoKey(e)];
+    if (!st || st.cancelled || st.started) { return; }
+    st.started = true;
+    var pb = proposalBody(e);
+    if (pb && pb.auto === "explicit") { prepare(pb, { auto: true }); }
+  }
+  function autoCountdown(e, box) {                       // returns true when the box shows the countdown (the offer buttons are then not drawn)
+    var key = autoKey(e), st = autoState[key], n = newestEntry();
+    if (!n || n.n !== e.n || e.auto !== "explicit" || (st && (st.cancelled || st.started))) { return false; }
+    if (!st) {
+      st = autoState[key] = { left: AUTO_SECONDS, timer: null, cancelled: false, started: false, line: null };
+      st.timer = setInterval(function () {
+        st.left--;
+        if (st.line) { st.line.textContent = autoLine(st.left); }
+        if (st.left <= 0) { clearInterval(st.timer); st.timer = null; if (!document.hidden) { startAuto(e); } }
+      }, 1000);
+    }
+    if (st.left <= 0 && !st.timer && !document.hidden) { startAuto(e); return false; }          // a tab that was hidden at zero starts on its next draw (the server refuses anything older than ten minutes)
+    box.appendChild(el("p", "note", "Gue baca repo-nya otomatis karena lu minta cek repo (baca saja, maks $0,30)."));
+    st.line = el("p", "note autocount", autoLine(st.left));
+    box.appendChild(st.line);
+    var row = el("div", "actions");
+    var stop = el("button", null, "Batal");
+    stop.type = "button";
+    stop.addEventListener("click", function () { st.cancelled = true; if (st.timer) { clearInterval(st.timer); st.timer = null; } renderManager(); });          // back to the offer: Mulai, Ubah dulu
+    var now = el("button", "go", "Mulai sekarang");
+    now.type = "button";
+    now.addEventListener("click", function () { if (st.timer) { clearInterval(st.timer); st.timer = null; } st.left = 0; startAuto(e); });
+    row.appendChild(stop);
+    row.appendChild(now);
+    box.appendChild(row);
+    return true;
+  }
   function proposalBox(e) {
     var p = e.propose;
     var b = el("div", "proposal inline");                // 2026-12-09 (Atha: "kartu dalam bentuk teks dalam chat ... biar terasa nyambung"): the proposal is the tail of the foreman's own message, in the foreman's language; the buttons are still the only way to start anything
@@ -2210,6 +2270,7 @@
     b.appendChild(el("div", "what", title));
     b.appendChild(el("p", "msg", "\u201c" + p.text + "\u201d"));
     say(b, "model", "alasan (ditulis model)", p.why, "say");
+    if (p.route === "read" && p.repo && autoCountdown(e, b)) { return b; }
     if (p.route === "issue") {                          // SPEC_FOREMAN_ISSUE_PREPARE: Prepare asks for the card of issue_new, with the source; the person reads it and confirms it
       b.appendChild(el("p", "note", "Mulai langsung menjalankan penulis issue. Kartu untuk dicek baru muncul kalau ada yang perlu perhatian lu. Ubah dulu = ubah teksnya di sini."));
       var irow = el("div", "actions");
@@ -2241,6 +2302,7 @@
     row.appendChild(go);
     row.appendChild(edit);
     b.appendChild(row);
+    if (p.route === "read" && p.repo) { b.appendChild(el("p", "small", "atau balas ya")); }          // a typed yes starts the newest unused reading proposal (see sendTurn)
     b.appendChild(red);
     return b;
   }
@@ -2395,6 +2457,54 @@
     });
     return b;
   }
+  var inlineReads = {};                                   // a finished reading never changes: its view is fetched once per page load
+  function preadInline(row, st) {                         // 2026-12-09 (Atha: "jawaban langsung di chat, ga perlu buka dulu"): the answer of a finished reading is drawn under its step, as text, labelled
+    var box = el("div", "ans");
+    row.appendChild(box);
+    function full() {
+      var fb = el("button", null, "Buka layar penuh");
+      fb.type = "button";
+      fb.addEventListener("click", function () { setMode("project"); showPread(st.job); });
+      var fr = el("div", "actions");
+      fr.appendChild(fb);
+      box.appendChild(fr);
+    }
+    function draw(d) {
+      var rp = d && d.report;
+      if (!rp) { box.appendChild(el("p", "note", "Jawabannya belum bisa ditampilkan di sini.")); full(); return; }
+      box.appendChild(el("p", "note", d.banner));
+      if (rp.withheld) { box.appendChild(el("p", "note", rp.withheld)); full(); return; }
+      if (rp.answer) {
+        var lp = el("p", "say");
+        lp.appendChild(who("model", "jawaban pembaca (tulisan model; bukan bukti)"));
+        box.appendChild(lp);
+        formatText(box, rp.answer, "say");                  // paragraphs, lists and bold laid out as the foreman's replies are; every character stays a text node
+      }
+      var fs = rp.findings || [];
+      if (rp.salvaged) { box.appendChild(el("p", "small", "Kiriman terakhir pembaca tidak terpakai; ini laporan dari kiriman ke-" + rp.salvaged + ".")); }
+      if (fs.length) {
+        var ev = el("details", "more");
+        ev.appendChild(el("summary", null, "Bukti: " + fs.length + " kutipan, tiap kutipan diperiksa mesin" + (rp.dropped ? " (" + rp.dropped + " dibuang: tidak ditemukan di berkas)" : "")));
+        fs.forEach(function (f) {
+          var det = el("details", "more");
+          det.appendChild(el("summary", "mono", f.file + " (" + preadLines(f.start_line, f.end_line) + ")"));
+          det.appendChild(el("pre", "report", f.quote));
+          if (f.note) { det.appendChild(el("p", "note", "Catatan model: " + f.note)); }
+          ev.appendChild(det);
+        });
+        box.appendChild(ev);
+      }
+      if ((rp.unknown || []).length) {
+        var un = el("details", "more");
+        un.appendChild(el("summary", null, "Yang belum terjawab oleh kode: " + rp.unknown.length));
+        rp.unknown.forEach(function (u) { say(un, "model", "belum diketahui (tulisan model)", u, "say"); });
+        box.appendChild(un);
+      }
+      full();
+    }
+    if (inlineReads[st.job]) { draw(inlineReads[st.job]); return; }
+    get("/api/pread/" + encodeURIComponent(st.job)).then(function (d) { if (d && d.report) { inlineReads[st.job] = d; } draw(d); }).catch(function () { box.appendChild(el("p", "note", "Jawabannya belum bisa dibaca.")); full(); });
+  }
   function topicStepsBox(items, banner) {                 // SPEC_FOREMAN_STEPS D1 and F48: the issue and code steps of this topic as plain summaries (a title, one sentence, what the writer said); the codes and the cost are in a fold
     var box = el("div", "nextsteps");
     box.appendChild(el("h3", null, "Steps of this topic"));
@@ -2411,14 +2521,7 @@
       row.appendChild(el("p", "step-title", st.kind === "code" ? "Code job" : st.kind === "prd" ? "PRD writer" : st.kind === "queue" ? "Queue" : st.kind === "item" ? "Queue issue " + (typeof st.n === "number" ? st.n : "") : st.kind === "project_research" ? "Project question" + (st.repo ? " · " + st.repo : "") : "Issue writer"));        // F49: who it is; the model's words below carry no label of their own
       row.appendChild(el("p", "note", st.text));
       if (st.kind === "project_research" && st.title) { row.appendChild(el("p", "note", st.title)); }
-      if (st.open === "project") {                       // a finished reading: its answer is opened in the Project question view (the chat holds no copy of it)
-        var ob = el("button", "go", "Open the answer");
-        ob.type = "button";
-        ob.addEventListener("click", function () { setMode("project"); showPread(st.job); });
-        var orow = el("div", "actions");
-        orow.appendChild(ob);
-        row.appendChild(orow);
-      }
+      if (st.open === "project") { preadInline(row, st); }          // a finished reading: its answer is drawn right here (before 2026-12-09 a button opened the Project question view)
       if (st.progress) { var pl = el("p", "progress", String(st.progress.line)); progressNodes[st.job] = pl; row.appendChild(pl); }          // F50: what the run is doing now
       if (st.writer) {
         if (st.writer.say) { formatText(row, st.writer.say, "say"); }
@@ -2480,7 +2583,7 @@
     items.forEach(function (st) {
       var was = stepStates[st.job];
       if (was !== undefined && was !== st.state && st.act) { banner = "A step is waiting for you: " + st.text; }
-      else if (was !== undefined && was !== st.state && st.open === "project") { banner = "A reading finished: open its answer below."; }
+      else if (was !== undefined && was !== st.state && st.open === "project") { banner = "Pembacaan selesai: jawabannya ada di bawah."; }
       stepStates[st.job] = st.state;
       if (!first && st.act && STEP_BODY[st.act] && STEP_BODY[st.act](st)) { first = st; }
     });
@@ -2503,13 +2606,6 @@
         var ra = el("div", "actions");
         ra.appendChild(r);
         b.appendChild(ra);
-      } else if (n.hint === "project") {
-        var pj = el("button", null, "Open the answer");
-        pj.type = "button";
-        pj.addEventListener("click", function () { setMode("project"); showPread(n.job); });
-        var pja = el("div", "actions");
-        pja.appendChild(pj);
-        b.appendChild(pja);
       } else if (n.hint === "queue") {
         var q = el("button", null, "Open the Queue tab");
         q.type = "button";
@@ -2605,8 +2701,23 @@
     loadManager();
     mgr.timer = setTimeout(pollManager, 2000);
   }
+  function typedYes(text) {                              // SPEC_FOREMAN_AUTO_READ B: "ya" while the newest foreman entry holds an unused reading proposal starts it like the Start tap; it is not sent to the foreman
+    if (!isAffirmation(text) || !mgr.data || mgr.data.state !== "OPEN") { return false; }
+    var n = newestEntry();
+    if (!n || n.from !== "manager" || n.used || !n.propose || n.propose.route !== "read" || !n.propose.repo) { return false; }
+    var st = autoState[autoKey(n)];
+    if (st && st.started) { return false; }
+    if (st) { st.cancelled = true; if (st.timer) { clearInterval(st.timer); st.timer = null; } }          // the typed word replaces the countdown: never both
+    var pb = proposalBody(n, {});                          // `over` given: no `auto` in the body, the ordinary one-tap path (a card that needs a Confirm stays a card)
+    if (!pb) { return false; }
+    message.value = "";
+    grow();
+    prepare(pb, { oneTap: true });
+    return true;
+  }
   function sendTurn() {
     var text = message.value;
+    if (typedYes(text)) { return; }
     if (!mgr.job || !mgr.data || mgr.data.state !== "OPEN") { showNote("There is no open foreman session: prepare one first."); return; }
     if (mgr.data.busy || mgr.timer || mgr.sending) { showNote("The foreman is still answering."); return; }
     if (!text.trim()) { return; }

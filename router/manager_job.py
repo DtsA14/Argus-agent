@@ -625,6 +625,11 @@ def turn(job_id, message, *, cfg, deps, jobs_dir=rj.JOBS, steps=None):
                     break
             if problem is not None and not entry.get("error"):
                 entry["say"], entry["propose"] = FIXED_SAY, None
+        if entry.get("propose") and not entry.get("error"):                                                # SPEC_FOREMAN_AUTO_READ: decided by CODE from the HUMAN's message, never from the model's JSON
+            allowed = set(d["inputs"].get("readable_repos") or []) & set(m["readable_repos"]) & set(ppr.repos(cfg))
+            flag = mr.auto_flag(message, entry["propose"], allowed, sum(1 for e in d["conversation"] if isinstance(e, dict) and e.get("auto")))
+            if flag:
+                entry["auto"] = flag
         entry["usd"] = round((reconcile_ledger(log.read())[1]["usd_nano"] - before) / 1e9, 9)
         entry["at"] = deps.clock()
         d["conversation"].append(entry)
