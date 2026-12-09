@@ -1005,9 +1005,10 @@
     if (!DOMAIN_LABEL) { box.appendChild(el("p", "note", "reading not shown: the label 'not proof, not a human' is missing")); card.appendChild(box); return; }
     if (r.fresh) {
       var by = who_(r.reader) ? " (" + who_(r.reader) + (who_(r.reader2) ? " and " + who_(r.reader2) : "") + ")" : "";
-      say(box, "pembaca", "number reader", "Read by Claude, " + r.at + ": " + (r.verdict === "ok" ? "matches the request" : "something is doubtful") + " (" + (r.sources || []).join("; ") + ")" + by, r.verdict === "ok" ? "say" : "say warn");
+      say(box, "pembaca", "number reader", ((r.reader_kinds || []).join() === "argus" ? "Read by two models of Argus, " : (r.reader_kinds || []).join() === "argus,claude" ? "Read by a Claude session and a model of Argus, " : "Read by Claude, ") + r.at + ": " + (r.verdict === "ok" ? "matches the request" : "something is doubtful") + " (" + (r.sources || []).join("; ") + ")" + by, r.verdict === "ok" ? "say" : "say warn");
       modelLine(box, r.note);
-      box.appendChild(el("p", "small", DOMAIN_LABEL));
+      if (r.note2) { modelLine(box, (who_(r.reader2) ? who_(r.reader2) + ": " : "") + r.note2); }
+      box.appendChild(el("p", "small", r.label || DOMAIN_LABEL));
     } else {
       box.appendChild(el("p", "note", r.why));
     }

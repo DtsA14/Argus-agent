@@ -64,3 +64,13 @@ def test_a_job_with_a_patch_read_run_note_is_projected_and_its_payload_is_not_pu
     text = json.dumps(out)
     for private in ("d" * 12, "actor", "via", "cap_usd", "0.2"):
         assert private not in text, private
+
+
+def test_a_job_with_an_examples_read_run_note_is_projected_and_its_payload_is_not_published():
+    raw = json.loads(json.dumps(RAW))
+    raw["log"].insert(1, {"at": AT, "what": "examples_read_run", "item": 3, "cap_usd": 0.2, "actor": "terminal"})
+    out = sd.project_job(raw, "jx")
+    assert out is not None and {"at": AT, "what": "examples_read_run"} in out["log"]
+    text = json.dumps(out)
+    for private in ("cap_usd", "0.2", "terminal"):
+        assert private not in text, private

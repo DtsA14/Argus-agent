@@ -65,6 +65,17 @@ SRC_DOC = re.compile(r"dokumen repo: [A-Za-z0-9_./-]{1,100}")
 HEX64, HEX40 = re.compile(r"[0-9a-f]{64}"), re.compile(r"[0-9a-f]{40}")
 AT = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?Z")
 LABEL = "a statement of a Claude session (a model), not a proof that the numbers are right, and not a human"
+ARGUS_LABEL = "statements of two models of Argus, not a Claude session, not a proof that the numbers are right, and not a human"
+# The two readers of `argus examples-read-run` (SPEC_EXAMPLES_READ_RUN 2.3): constants here, because router.patch_trial imports this module (a test compares them with patch_trial.MODELS).
+ARGUS_FIRST, ARGUS_SECOND = "argus:tencent/hy4-flash", "argus:deepseek/deepseek-v4.1-flash-1017"
+ARGUS_IDS = (ARGUS_FIRST, ARGUS_SECOND)
+# The reply format the models are given as a SYSTEM message (the template stays byte for byte, so every existing note stays fresh). Its hash is stored in every kind `argus` entry.
+READ_INSTRUCTION = ("You are the domain reader in a test. Follow the rules at the top of the bundle you are given, before its first DATA header (they are your task), and check each example by "
+                    "arithmetic yourself. Do not run any command and do not use the `argus` command the bundle mentions: the program that started you records your "
+                    "answer. Reply with ONLY one JSON object on one line: {\"verdict\": \"ok\" or \"concerns\", \"sources\": [\"permintaan Atha\" | "
+                    "\"dokumen repo: <file>\" | \"hanya tulisan penulis\", ...one per rule behind a number], \"note\": \"at most 500 characters: what you checked and "
+                    "what you found, with the numbers\"}.")
+INSTRUCTION_SHA256 = hashlib.sha256(READ_INSTRUCTION.encode("utf-8")).hexdigest()
 
 
 class NoExamples(rj.Refused):
@@ -262,11 +273,16 @@ def _entry_ok(e):
     note, reader, sources = e.get("note"), e.get("reader"), e.get("sources")
     if not isinstance(note, str) or not note or ex.clean(note, NOTE_MAX) != note:
         return False
-    if not isinstance(reader, dict) or reader.get("kind") != "claude":
+    if not isinstance(reader, dict) or reader.get("kind") not in ("claude", "argus"):
         return False
     rid = reader.get("id")
     if rid is not None and (not isinstance(rid, str) or ex.clean(rid, ID_MAX) != rid):
         return False
+    if reader["kind"] == "argus":                            # a kind `argus` entry names one of the two readers and the instruction they were given
+        if rid not in ARGUS_IDS or not isinstance(e.get("instruction_sha256"), str) or not HEX64.fullmatch(e["instruction_sha256"]):
+            return False
+    elif isinstance(rid, str) and rid.strip().casefold().startswith("argus:"):
+        return False                                         # a Claude session cannot sign as a model of Argus
     if not isinstance(sources, list) or not all(isinstance(s, str) and (s in (SRC_REQUEST, SRC_WRITER) or SRC_DOC.fullmatch(s)) for s in sources):
         return False
     if e["verdict"] == "ok" and (not sources or SRC_WRITER in sources):
@@ -309,6 +325,8 @@ def _entries(raw):
 
 
 def _fresh(e, item, info):
+    if e["reader"]["kind"] == "argus" and e.get("instruction_sha256") != INSTRUCTION_SHA256:
+        return False                                         # the models read under another instruction than today's
     return (e["item"], e["folder_sha"], e["commit"], e["digest"], e["bundle_sha256"], e["template_sha256"]) == (
         item, info["folder_sha"], info["commit"], info["digest"], info["bundle_sha256"], TEMPLATE_SHA256)
 
@@ -346,16 +364,17 @@ def status(jobs_dir, job_id, item):
         return "stale", None
     for e in found:
         if e["verdict"] == "concerns":
-            return "concerns", e
+            other = next((x for x in found if x is not e), None)           # the other reading's note and sources are shown beside the concerns
+            return "concerns", dict(e, reader2=other["reader"], note2=other["note"], sources2=other["sources"]) if other else e
     if first is None or second is None:
         return "one", found[0]
     ids = [_rid(first), _rid(second)]
     if None in ids or ids[0] == ids[1]:
         return "one", found[0]
-    return "ok", dict(first, reader2=second["reader"])
+    return "ok", dict(first, reader2=second["reader"], note2=second["note"], sources2=second["sources"])
 
 
-def record(job_id, item, verdict, bundle_sha, reader_id, sources, note, *, deps, jobs_dir=rj.JOBS, second=False, overwrite_concerns=False):
+def record(job_id, item, verdict, bundle_sha, reader_id, sources, note, *, deps, jobs_dir=rj.JOBS, second=False, overwrite_concerns=False, kind="claude", instruction_sha256=None):
     """Write the note of one item: Refused for anything that is not exactly the bundle as it is now, with nothing written. `second` is the second reading
     (rev 3): it needs a first one for the same bundle by another reader id, and is kept under its own key."""
     if verdict not in VERDICTS:
@@ -366,6 +385,12 @@ def record(job_id, item, verdict, bundle_sha, reader_id, sources, note, *, deps,
     rid = ex.clean(reader_id, ID_MAX) if isinstance(reader_id, str) and reader_id.strip() else None
     if rid is None:
         _refuse(job_id, "the reader needs an id (the model or session)")
+    if kind not in ("claude", "argus"):
+        _refuse(job_id, "the reader kind is claude or argus")
+    if kind == "argus" and (rid not in ARGUS_IDS or instruction_sha256 != INSTRUCTION_SHA256):
+        _refuse(job_id, "a reader of kind argus is one of the two models of Argus under today's instruction")
+    if kind == "claude" and rid.strip().casefold().startswith("argus:"):
+        _refuse(job_id, "a Claude session cannot sign as a model of Argus (an id that starts with 'argus:')")
     if not isinstance(bundle_sha, str) or not HEX64.fullmatch(bundle_sha):
         _refuse(job_id, "the bundle sha is the 64 hexadecimal characters `--bundle` prints")
     if not isinstance(sources, (list, tuple)):
@@ -388,8 +413,10 @@ def record(job_id, item, verdict, bundle_sha, reader_id, sources, note, *, deps,
         if verdict == "ok" and (not clean or SRC_WRITER in clean):
             _refuse(job_id, "an ok needs a source and none of them may be the writer's own text alone (a rule only the writer states is concerns)")
         entry = {"item": item, "folder_sha": info["folder_sha"], "commit": info["commit"], "digest": info["digest"], "bundle_sha256": info["bundle_sha256"],
-                 "template_sha256": TEMPLATE_SHA256, "verdict": verdict, "reader": {"kind": "claude", "id": rid}, "at": deps.clock(), "sources": clean,
+                 "template_sha256": TEMPLATE_SHA256, "verdict": verdict, "reader": {"kind": kind, "id": rid}, "at": deps.clock(), "sources": clean,
                  "note": text}
+        if kind == "argus":
+            entry["instruction_sha256"] = instruction_sha256
         name = f"examples_read_{info['turn']}.json"
         old, _kind = _read_file(job.dir, name)
         if _kind == "error" or (old is not None and _entries(old) is None):
@@ -461,10 +488,25 @@ def _accept_ok(e, item):
     return isinstance(e.get("at"), str) and bool(AT.fullmatch(e["at"])) and isinstance(r, str) and bool(r) and ex.clean(r, REASON_MAX) == r
 
 
+def reader_kinds(rec):
+    """The kinds of the readers of a status entry (its own and `reader2`): {"claude"}, {"argus"} or both; {"claude"} when there is nothing to tell."""
+    out = set()
+    if isinstance(rec, dict):
+        for r in (rec.get("reader"), rec.get("reader2")):
+            if isinstance(r, dict) and r.get("kind") in ("claude", "argus"):
+                out.add(r["kind"])
+    return out or {"claude"}
+
+
 def card_text(res):
     """The words of condition (i) of the install card for an `ok` chain result."""
     if res.get("kind") == "accepted":
         return "keberatan pembaca angka diterima secara tertulis (bukan ok dari pembaca): " + res["accepted"]["reason"]
+    kinds = reader_kinds(res.get("rec"))
+    if kinds == {"argus"}:
+        return "angka domain dibaca (dua model Argus, bukan sesi Claude, bukan manusia)"
+    if kinds == {"argus", "claude"}:
+        return "angka domain dibaca (satu sesi Claude dan satu model Argus, bukan manusia)"
     return "angka domain dibaca (Claude, bukan manusia)"
 
 

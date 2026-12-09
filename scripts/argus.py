@@ -233,6 +233,15 @@ def main(argv=None, deps=None):
     prr.add_argument("--max-output", type=int, default=100000, help="output tokens a call may use, up to 100000 (a reasoning model spends them on thinking first)")
     prr.add_argument("--first", choices=("hy4flash", "ds1017"), default="hy4flash", help="the reader asked first (default: the tested pair's first); another order is a measurement: the card says the pair is not tested")
     prr.add_argument("--second", choices=("hy4flash", "ds1017"), default="ds1017", help="the reader asked second (asked whatever the first said, unless the first reading was unusable)")
+    erp = sub.add_parser("examples-read-run", help="the number reader of a PRD item: Tencent Hy4 Flash, then DeepSeek V4.1 Flash 1017 (both read), outside a Claude session; costs money, has its own cap (SPEC_EXAMPLES_READ_RUN)")
+    erp.add_argument("job")
+    erp.add_argument("--item", type=int, help="the item to read")
+    erp.add_argument("--all", action="store_true", help="every item of the last turn")
+    erp.add_argument("--via", choices=rj.VIA, help="where the reading was started (recorded in the job log)")
+    erp.add_argument("--cap-usd", type=float, default=0.20, help="the TOTAL cap of this turn's readings (a call starts only if billed so far + its worst case fits)")
+    erp.add_argument("--max-output", type=int, default=16000, help="output tokens a call may use")
+    erp.add_argument("--first", choices=("hy4flash", "ds1017"), default="hy4flash")
+    erp.add_argument("--second", choices=("hy4flash", "ds1017"), default="ds1017")
     p = sub.add_parser("applied")
     p.add_argument("job")
     p.add_argument("--commit", required=True, help="the commit of the target repository the patch was applied in")
@@ -418,7 +427,7 @@ def main(argv=None, deps=None):
         r.add_argument("--sha", help="the draft the human saw (12+ hex): refused when the job's last draft is another")
         r.add_argument("--via", choices=rj.VIA, help="where the decision was made (SPEC_CONTROL_UI F4)")
     for name, p in sub.choices.items():
-        if name in ("code", "approve", "apply", "redraft", "resume", "retry", "research-ok", "research", "judge", "t3b-run", "patch-trial", "patch-read-run", "route-eval"):   # the live commands (`env` keeps its two options on its own subcommands: argparse gives a subparser's default to a parent's value)
+        if name in ("code", "approve", "apply", "redraft", "resume", "retry", "research-ok", "research", "judge", "t3b-run", "patch-trial", "patch-read-run", "examples-read-run", "route-eval"):   # the live commands (`env` keeps its two options on its own subcommands: argparse gives a subparser's default to a parent's value)
             p.add_argument("--key-file", action="append",
                            help="read the API key from this 0600 file instead of typing it; for a stage that needs "
                                 "keys of more than one provider, repeat it as --key-file PROVIDER=PATH")
@@ -583,7 +592,7 @@ def main(argv=None, deps=None):
                 return 0
             if o.status:
                 kind, rec = ers.status(o.jobs_dir, o.job, o.item)
-                print(f"examples-read note for {o.job} item {o.item}: {kind}" + (f" by {rec['reader']['kind']} {rec['reader'].get('id') or ''}, sources {', '.join(rec['sources']) or 'none'}: {rec['note']} ({ers.LABEL})" if rec else ""))
+                print(f"examples-read note for {o.job} item {o.item}: {kind}" + (f" by {rec['reader']['kind']} {rec['reader'].get('id') or ''}, sources {', '.join(rec['sources']) or 'none'}: {rec['note']} ({ers.ARGUS_LABEL if ers.reader_kinds(rec) == {'argus'} else ers.LABEL})" if rec else ""))
                 return 0
             if not (o.bundle_sha and o.reader_id and o.note):
                 ap.error("a note needs --bundle-sha, --reader-id and --note")
@@ -669,6 +678,13 @@ def main(argv=None, deps=None):
         if o.cmd == "patch-read-run":
             from router import patch_read_run
             summary = patch_read_run.run(o.job, cfg=load_config(o.config), deps=deps, jobs_dir=o.jobs_dir, cap_usd=o.cap_usd, max_output=o.max_output, first=o.first, second=o.second, via=o.via)
+            print(json.dumps(summary, indent=1))
+            return 0
+        if o.cmd == "examples-read-run":
+            from router import examples_read_run
+            if (o.item is None) == (not o.all):
+                ap.error("examples-read-run takes exactly one of --item N or --all")
+            summary = examples_read_run.run(o.job, item=o.item, all_items=o.all, cfg=load_config(o.config), deps=deps, jobs_dir=o.jobs_dir, cap_usd=o.cap_usd, max_output=o.max_output, first=o.first, second=o.second, via=o.via)
             print(json.dumps(summary, indent=1))
             return 0
         if o.cmd == "patch-read":

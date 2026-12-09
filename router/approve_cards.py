@@ -34,12 +34,16 @@ from router.cards import (DOC_MAX, ISSUE_MAX, ITEMS_MAX, JOB_JSON_MAX, NOT_RUN_W
 
 TIER_ORDER = {"same": 0, "whatif": 1, "after": 2}
 NO_NEW_WARNING = "Tidak ada contoh untuk perilaku yang baru; angka baru di teks issue tidak diperiksa mesin"
-FIXED_LINE = ("Mesin memeriksa: kode memberi angka ini. Dibaca Claude, bukan mesin dan bukan Anda: apakah angkanya sesuai permintaan. "
+FIXED_LINE = ("Mesin memeriksa: kode memberi angka ini. Dibaca Claude atau dua model Argus, bukan mesin dan bukan Anda: apakah angkanya sesuai permintaan. "
               "Tidak diperiksa siapa pun: aturan bisnis yang tidak tertulis; perubahan di luar contoh (pembaca patch: Claude); angka di teks issue.")
 DOMAIN_LABEL = ("Ini pernyataan sesi Claude (model), bukan bukti angkanya benar, dan bukan manusia; Claude tidak tahu aturan yang tidak tertulis "
                 "di permintaan, PRD dan dokumen repo.")
+DOMAIN_LABEL_ARGUS = ("Ini pernyataan dua model Argus, bukan sesi Claude, bukan bukti angkanya benar, dan bukan manusia; model tidak tahu aturan yang tidak tertulis "
+                      "di permintaan, PRD dan dokumen repo.")
+DOMAIN_LABEL_MIXED = ("Ini pernyataan satu sesi Claude dan satu model Argus, bukan bukti angkanya benar, dan bukan manusia; keduanya tidak tahu aturan yang tidak tertulis "
+                      "di permintaan, PRD dan dokumen repo.")
 DOMAIN_UNREAD = "belum dibaca: angka domain belum dinilai siapa pun"
-DOMAIN_STALE = "pembacaan Claude basi: bahan yang dibacanya berubah sejak itu (folder, contoh, dokumen atau templat); dianggap belum dibaca"
+DOMAIN_STALE = "pembacaan basi: bahan yang dibacanya berubah sejak itu (folder, contoh, dokumen atau templat); dianggap belum dibaca"
 DOMAIN_ONE = "baru satu bacaan: angka domain butuh dua bacaan independen yang sama-sama ok"
 DOMAIN_ERROR = "catatan pembacaan rusak: dianggap belum dibaca"
 DOMAIN_NONE = "tidak ada angka baru yang dibaca"
@@ -277,7 +281,7 @@ class Approve:
         cost["ratio_text"] = f"kira-kira {text}× batas job biasa per issue"
 
     def _domain_read(self, job_id, n, item):
-        """What the domain reader (a Claude session) said about the numbers of this item, against the bundle as it is now (router.examples_read)."""
+        """What the domain reader (a Claude session or the two models of Argus) said about the numbers of this item, against the bundle as it is now (router.examples_read)."""
         if item.get("unreadable") or not isinstance(item.get("examples"), list):
             return {"kind": "tidak_terbaca", "fresh": False, "why": "contoh item ini tidak bisa ditampilkan, jadi tidak ada yang dibaca"}
         if not item["counts"]["calls"]:
@@ -296,6 +300,14 @@ class Approve:
         out = {"kind": kind, "fresh": kind in ("ok", "concerns")}
         if rec and kind != "one":
             out.update(verdict=rec["verdict"], reader=rec["reader"], reader2=rec.get("reader2"), at=rec["at"], sources=rec["sources"], note=rec["note"])
+            if rec.get("note2") is not None:
+                out.update(note2=rec["note2"], sources2=rec.get("sources2"))
+            kinds = er.reader_kinds(rec)
+            out["reader_kinds"] = sorted(kinds)
+            if kinds == {"argus"}:
+                out["label"] = DOMAIN_LABEL_ARGUS
+            elif kinds == {"argus", "claude"}:
+                out["label"] = DOMAIN_LABEL_MIXED
         else:
             out["why"] = {"none": DOMAIN_UNREAD, "stale": DOMAIN_STALE, "error": DOMAIN_ERROR, "one": DOMAIN_ONE}.get(kind, DOMAIN_UNREAD)
         return out

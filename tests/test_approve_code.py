@@ -812,3 +812,19 @@ def test_a_card_that_does_not_say_whether_it_is_showable_counts_as_not_showable(
     monkeypatch.setattr(ac.Approve, "_item", without_the_key)
     c = good(svc, examples=(SAME, AFTER))
     assert checks(c)["h"]["ok"] is False
+
+
+def test_a_pair_of_argus_models_opens_i_and_the_card_says_models_not_claude_and_a_mixed_pair_says_so(svc):
+    from router import approve_cards as ac
+    prd_world(svc)
+    _, info = er.bundle(svc.jobs, PJOB, 1)
+    deps = SimpleNamespace(clock=lambda: "2026-11-18T01:10:00Z")
+    for key_second, rid in ((False, er.ARGUS_FIRST), (True, er.ARGUS_SECOND)):
+        er.record(PJOB, 1, "ok", info["bundle_sha256"], rid, ["permintaan Atha"], f"{rid} checked", deps=deps, jobs_dir=svc.jobs, second=key_second,
+                  kind="argus", instruction_sha256=er.INSTRUCTION_SHA256)
+    c = get(svc)[1]
+    dr = c["item"]["domain_read"]
+    assert checks(c)["i"]["ok"] is True and dr["label"] == ac.DOMAIN_LABEL_ARGUS and dr["reader_kinds"] == ["argus"] and "checked" in dr["note2"]
+    er.record(PJOB, 1, "ok", info["bundle_sha256"], "opus-9", ["permintaan Atha"], "mixed", deps=deps, jobs_dir=svc.jobs, overwrite_concerns=True)
+    dr2 = get(svc)[1]["item"]["domain_read"]
+    assert dr2["reader_kinds"] == ["argus", "claude"] and dr2["label"] == ac.DOMAIN_LABEL_MIXED
