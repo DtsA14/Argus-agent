@@ -141,7 +141,9 @@ drafter:
   # 0.70 and 64,000 since pilot w2b1d2 (Atha 2026-10-22): a corrected submit after a rejected one carries the first
   # draft in its input (~45,000) and needs ~12,700 output; at 0.45 / 40,000 it was refused before sending. The default
   # budget.max_usd (0.50) still caps a run below this; a pilot raises the cap in its own config.
-  attempt_usd: 0.70
+  # 0.35 since 2026-12-09 (Atha: "setuju semua", Opus audit): a REDRAFT after a failed agent run needs this much of the job cap left, and real drafts cost $0.045 to $0.07, so at 0.70 a job that had spent
+  # more than $0.30 could not be redrafted (pos-kafe issue 3 had $0.65 left). Rollback: 0.70 (the corrected-submit case above was at 0.45 with a 40,000 output cap and Sonnet prices).
+  attempt_usd: 0.35
   # 200,000 since the first DeepSeek drafter run (2026-10-23): it read 13 files and hit 64,000 before any submit.
   # DeepSeek's context is 1M and a cached input token costs $0.003/M, so one call of 200,000 is ~$0.03 at worst.
   max_input_tokens: 200000
@@ -151,7 +153,8 @@ drafter:
   max_output_tokens_by_model: {"deepseek:deepseek-flash": 32000, "deepseek:deepseek-v4-pro": 32000, "openrouter:deepseek/deepseek-v4.1-flash-1017": 32000}
   # 24 since SPEC_DRAFTER_SKIPPED_STEPS (2026-10-27): the 21379 re-run's drafters read 13 steps on sympy before a first
   # submit and ran out at 16 with one problem left, twice. The money bound is unchanged (attempt_usd, the stage cap).
-  max_steps: 24
+  # 32 since 2026-12-09 (Opus audit): three pos-kafe drafts used 23, 23 and 24 calls against 24, so a 7th submit could not be reached. Rollback: 24.
+  max_steps: 32
   max_submits: 7            # 3 until pilot w2b2d2 ran out on small slips (2026-10-23); 5 until SPEC_MAX_SUBMITS (2026-11-14): since APPEND-TESTS
                             # 11 of 16 drafts used all 5 and one ended submits_exhausted. The money bound is unchanged (attempt_usd, the stage cap).
   # Before a passing draft is accepted, it is shown why each required test fails now and asked once whether each is the
@@ -384,7 +387,7 @@ router:
                            # (Atha 2026-11-07)
   agent_max_usd: {default: 0.50, large_usd: 0.75}   # by the profile the drafter chose (drafter.agent_profiles)
   overrides:
-    budget.max_tokens: 15000000        # 6,000,000 until 2026-12-09 (Atha: "Ok"; attempt_tokens 5,000,000: three attempts of about 3,000,000 to 5,000,000 fit), 3,000,000 until 2026-12-08 (Atha: "Ok naikan"), 1,200,000 before router pilot #1 on DeepSeek: tokens re-sent at every step.
+    budget.max_tokens: 20000000        # 15,000,000 until 2026-12-09 (three attempts of 6,500,000 must fit); 6,000,000 until 2026-12-09 (Atha: "Ok"; attempt_tokens 5,000,000: three attempts of about 3,000,000 to 5,000,000 fit), 3,000,000 until 2026-12-08 (Atha: "Ok naikan"), 1,200,000 before router pilot #1 on DeepSeek: tokens re-sent at every step.
                                        # An attempt is admitted only if tokens used + attempt_tokens <= this. With attempt_tokens 2,500,000 (large_usd) and 3,000,000 a run
                                        # allowed ONE attempt whenever the first used more than 500,000: pos-kafe issue 1 used 2,088,476 (60 steps) and stopped `max_tokens`
                                        # at $0.048 with no second attempt. USD caps (agent_max_usd, $1.00 per job) still bind: 2 attempts cost about $0.10. Rollback: 3000000.
@@ -404,7 +407,7 @@ router:
     # 2026-12-09 (Atha: "Ok"): 5,000,000, was 2,500,000. pos-kafe issue 3: two attempts ended `reservation_exhausted` at 2,445,082 and 2,401,325 tokens (steps 51 and 61), real spend $0.067 and $0.084,
     # so THIS ceiling bound, not the USD reservation (0.45) and not max_steps. 90 steps x about 47,000 tokens per call is about 4,200,000. Real money still binds: agent_max_usd, the job cap.
     # Rollback: 2500000 (and budget.max_tokens 6000000). The three limits must stay consistent: attempt_tokens <= budget.max_tokens, and a THIRD attempt needs tokens used + attempt_tokens <= budget.max_tokens.
-    code_task.profiles.large_usd.attempt_tokens: 5000000   # 2,500,000 until 2026-12-09; 1,200,000 until 2026-12-07: 762,278 tokens were used in 30 steps and the sum grows with the context, so 60 steps would stop at about step 38 on this ceiling
+    code_task.profiles.large_usd.attempt_tokens: 6500000   # 5,000,000 until 2026-12-09 (Atha: "setuju semua", Opus audit: tokens grow with the square of the steps, 90 steps is about 5.0M); 2,500,000 until 2026-12-09; 1,200,000 until 2026-12-07: 762,278 tokens were used in 30 steps and the sum grows with the context, so 60 steps would stop at about step 38 on this ceiling
     drafter.validation_timeout_s: 120  # the drafted validations' timeout; 261 router validations: p99 59 s, max 66 s; a hang cost 300 s each
     llm.prompt_cache.enabled: true
 

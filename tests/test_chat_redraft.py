@@ -315,7 +315,7 @@ def test_a_job_cap_above_the_queues_is_refused(svc):
 
 
 def test_money_that_cannot_pay_a_drafter_attempt_is_refused_so_the_job_does_not_end_blocked(svc, monkeypatch):
-    spent(monkeypatch, 0.60)                                                  # 0.40 left, below one drafter attempt
+    spent(monkeypatch, 0.70)                                                  # 0.30 left, below one drafter attempt (0.35 since 2026-12-09, was 0.70)
     stopped(svc)
     status, out = card_of(svc)
     assert status == 409 and "BLOCKED" in json.dumps(out)

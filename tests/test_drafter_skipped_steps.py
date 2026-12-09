@@ -38,4 +38,4 @@ def test_no_skip_no_names():
 def test_the_drafter_has_24_steps():
     from codetask import drafter as dt
     c = load_config()
-    assert c["drafter"]["max_steps"] == 24 and dt.drafter_settings(c)["max_steps"] == 24
+    assert c["drafter"]["max_steps"] == 32 and dt.drafter_settings(c)["max_steps"] == 32
