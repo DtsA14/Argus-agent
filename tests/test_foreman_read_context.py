@@ -93,14 +93,14 @@ def test_every_field_is_bounded_and_a_cut_answer_says_so():
     big = {"file": "f" * 500, "start_line": 1, "end_line": 2, "quote": "q", "note": "n" * 500}
     p = mr.read_part(job_json(question="q" * 900), report(answer="a" * 5000, findings=[big] * 9, unknown=["u" * 500] * 6, dropped=3))
     assert len(p["answer"]) <= mr.READ_ANSWER_MAX and p["answer_cut"] is True and len(p["question"]) <= mr.READ_QUESTION_MAX
-    assert len(p["evidence"]) <= 6 and mr.READ_EVIDENCE_MAX == 6 and mr.READ_ANSWER_MAX == 1200 and len(p["evidence"]) <= mr.READ_EVIDENCE_MAX and all(len(e["file"]) <= mr.READ_FILE_MAX and len(e["note"]) <= mr.READ_NOTE_MAX for e in p["evidence"])
+    assert len(p["evidence"]) <= 12 and mr.READ_EVIDENCE_MAX == 12 and mr.READ_ANSWER_MAX == 3000 and len(p["evidence"]) <= mr.READ_EVIDENCE_MAX and all(len(e["file"]) <= mr.READ_FILE_MAX and len(e["note"]) <= mr.READ_NOTE_MAX for e in p["evidence"])
     assert len(p["unknown"]) <= mr.READ_UNKNOWN_MAX and all(len(u) <= mr.READ_UNKNOWN_CHARS for u in p["unknown"]) and p["dropped"] == 3
 
 
-def test_at_most_six_findings_are_kept_even_when_they_are_small():
-    small = [{"file": f"f{i}.py", "start_line": i, "end_line": i + 1, "quote": "q", "note": f"note {i}"} for i in range(9)]
+def test_at_most_twelve_findings_are_kept_even_when_they_are_small():
+    small = [{"file": f"f{i}.py", "start_line": i, "end_line": i + 1, "quote": "q", "note": f"note {i}"} for i in range(14)]
     p = mr.read_part(job_json(), report(findings=small))
-    assert [e["file"] for e in p["evidence"]] == [f"f{i}.py" for i in range(6)]
+    assert [e["file"] for e in p["evidence"]] == [f"f{i}.py" for i in range(12)]
 
 
 def test_the_worst_line_stays_under_the_bound_with_quotes_backslashes_control_and_wide_characters():
@@ -108,7 +108,7 @@ def test_the_worst_line_stays_under_the_bound_with_quotes_backslashes_control_an
     f = {"file": nasty, "start_line": 9999999, "end_line": 9999999, "quote": "x", "note": nasty}
     p = mr.read_part(job_json(question=nasty), report(answer=nasty * 3, findings=[f] * 9, unknown=[nasty] * 5))
     block = mr.read_block([p, p, p])
-    assert p is not None and len(mr._line(p)) <= mr.READ_LINE_MAX and mr.READ_LINE_MAX == 4000
+    assert p is not None and len(mr._line(p)) <= mr.READ_LINE_MAX and mr.READ_LINE_MAX == 7500
     assert len(block) <= mr.READ_BLOCK_MAX and block.count("\n") == 2                  # the label, and at most two lines
     assert "\x00" not in block and "\\u0000" not in block and "\\u0007" not in block                              # control characters are removed, not only escaped
     assert "<context" not in block.lower() and "<problem" not in block.lower() and "<user_message" not in block.lower() and "&lt;context" in block
@@ -351,3 +351,21 @@ def test_the_page_never_starts_by_one_tap_after_evidence_and_does_not_prepare_a_
     fn = js.split("function oneTapSafe")[1].split("\n  }")[0]
     assert "card.one_tap === false" in fn and "card.source.evidence === true" in fn and fn.index("evidence") < fn.index('card.action === "project_research_new"')
     assert "!lastE.evidence" in js
+
+
+def test_a_whole_reader_answer_reaches_the_foreman_uncut_with_all_its_evidence_and_unknowns():
+    """2026-12-09 (job j20261209_172142_e4c7): a 2,141-character answer with 12 findings and 4 unknowns was cut at 1,200 characters and 6 findings, so the foreman saw only 'what exists' and offered
+    a second reading for what the first had answered. The reader's own limit is 3,000 characters, 12 findings and 5 unknowns: that whole report now reaches the foreman."""
+    answer = "1. Alur bayar ADA. " * 100 + "9. Mode offline BELUM ADA."
+    answer = answer[:2141]
+    finds = [{"file": f"src/f{i}.py", "start_line": i, "end_line": i + 1, "quote": "q", "note": f"note {i}"} for i in range(1, 13)]
+    p = mr.read_part(job_json(), report(answer=answer, findings=finds, unknown=[f"unknown {i} not settled by the code" for i in range(4)]))
+    assert p["answer"] == answer and p["answer_cut"] is False and len(p["evidence"]) == 12 and len(p["unknown"]) == 4
+    assert len(mr._line(p)) <= mr.READ_LINE_MAX
+
+
+def test_the_block_bound_still_lets_the_live_config_fund_a_turn_at_full_context():
+    """READ_BLOCK_MAX grew with the caps: settings() refuses every turn if a reply at full context could cost more than turn_cap_usd (measured 2026-12-09: $0.0130 against $0.03)."""
+    from runner import load_config
+    m = mj.settings(load_config(Path(__file__).resolve().parent.parent / "config.yaml"))
+    assert m["turn_cap_usd"] >= 0.02 and mr.READ_BLOCK_MAX == mr.READ_PARTS_MAX * (mr.READ_LINE_MAX + 1) + len(mr.READ_LABEL) + 2

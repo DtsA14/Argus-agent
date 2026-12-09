@@ -2134,8 +2134,15 @@
       });
       runs.forEach(function (r) {
         if (r.item) {
-          var list = el(/^\s*\d/.test(r.lines[0]) ? "ol" : "ul", cls);
-          r.lines.forEach(function (l) { var li = el("li"); inlineFmt(li, l.replace(LIST_ITEM, "")); list.appendChild(li); });
+          var numbered = /^\s*\d/.test(r.lines[0]);
+          var list = el(numbered ? "ol" : "ul", cls);
+          r.lines.forEach(function (l) {
+            var li = el("li");
+            var nm = numbered ? /^\s*(\d{1,3})[.)]/.exec(l) : null;
+            if (nm) { li.value = Number(nm[1]); }          // items separated by a blank line are one list each: keep the number the text gave them
+            inlineFmt(li, l.replace(LIST_ITEM, ""));
+            list.appendChild(li);
+          });
           parent.appendChild(list);
           return;
         }
@@ -2395,6 +2402,54 @@
     });
     return b;
   }
+  var inlineReads = {};                                   // a finished reading never changes: its view is fetched once per page load
+  function preadInline(row, st) {                         // 2026-12-09 (Atha: "jawaban langsung di chat, ga perlu buka dulu"): the answer of a finished reading is drawn under its step, as text, labelled
+    var box = el("div", "ans");
+    row.appendChild(box);
+    function full() {
+      var fb = el("button", null, "Buka layar penuh");
+      fb.type = "button";
+      fb.addEventListener("click", function () { setMode("project"); showPread(st.job); });
+      var fr = el("div", "actions");
+      fr.appendChild(fb);
+      box.appendChild(fr);
+    }
+    function draw(d) {
+      var rp = d && d.report;
+      if (!rp) { box.appendChild(el("p", "note", "Jawabannya belum bisa ditampilkan di sini.")); full(); return; }
+      box.appendChild(el("p", "note", d.banner));
+      if (rp.withheld) { box.appendChild(el("p", "note", rp.withheld)); full(); return; }
+      if (rp.answer) {
+        var lp = el("p", "say");
+        lp.appendChild(who("model", "jawaban pembaca (tulisan model; bukan bukti)"));
+        box.appendChild(lp);
+        formatText(box, rp.answer, "say");                  // paragraphs, lists and bold laid out as the foreman's replies are; every character stays a text node
+      }
+      var fs = rp.findings || [];
+      if (rp.salvaged) { box.appendChild(el("p", "small", "Kiriman terakhir pembaca tidak terpakai; ini laporan dari kiriman ke-" + rp.salvaged + ".")); }
+      if (fs.length) {
+        var ev = el("details", "more");
+        ev.appendChild(el("summary", null, "Bukti: " + fs.length + " kutipan, tiap kutipan diperiksa mesin" + (rp.dropped ? " (" + rp.dropped + " dibuang: tidak ditemukan di berkas)" : "")));
+        fs.forEach(function (f) {
+          var det = el("details", "more");
+          det.appendChild(el("summary", "mono", f.file + " (" + preadLines(f.start_line, f.end_line) + ")"));
+          det.appendChild(el("pre", "report", f.quote));
+          if (f.note) { det.appendChild(el("p", "note", "Catatan model: " + f.note)); }
+          ev.appendChild(det);
+        });
+        box.appendChild(ev);
+      }
+      if ((rp.unknown || []).length) {
+        var un = el("details", "more");
+        un.appendChild(el("summary", null, "Yang belum terjawab oleh kode: " + rp.unknown.length));
+        rp.unknown.forEach(function (u) { say(un, "model", "belum diketahui (tulisan model)", u, "say"); });
+        box.appendChild(un);
+      }
+      full();
+    }
+    if (inlineReads[st.job]) { draw(inlineReads[st.job]); return; }
+    get("/api/pread/" + encodeURIComponent(st.job)).then(function (d) { if (d && d.report) { inlineReads[st.job] = d; } draw(d); }).catch(function () { box.appendChild(el("p", "note", "Jawabannya belum bisa dibaca.")); full(); });
+  }
   function topicStepsBox(items, banner) {                 // SPEC_FOREMAN_STEPS D1 and F48: the issue and code steps of this topic as plain summaries (a title, one sentence, what the writer said); the codes and the cost are in a fold
     var box = el("div", "nextsteps");
     box.appendChild(el("h3", null, "Steps of this topic"));
@@ -2411,14 +2466,7 @@
       row.appendChild(el("p", "step-title", st.kind === "code" ? "Code job" : st.kind === "prd" ? "PRD writer" : st.kind === "queue" ? "Queue" : st.kind === "item" ? "Queue issue " + (typeof st.n === "number" ? st.n : "") : st.kind === "project_research" ? "Project question" + (st.repo ? " · " + st.repo : "") : "Issue writer"));        // F49: who it is; the model's words below carry no label of their own
       row.appendChild(el("p", "note", st.text));
       if (st.kind === "project_research" && st.title) { row.appendChild(el("p", "note", st.title)); }
-      if (st.open === "project") {                       // a finished reading: its answer is opened in the Project question view (the chat holds no copy of it)
-        var ob = el("button", "go", "Open the answer");
-        ob.type = "button";
-        ob.addEventListener("click", function () { setMode("project"); showPread(st.job); });
-        var orow = el("div", "actions");
-        orow.appendChild(ob);
-        row.appendChild(orow);
-      }
+      if (st.open === "project") { preadInline(row, st); }          // a finished reading: its answer is drawn right here (before 2026-12-09 a button opened the Project question view)
       if (st.progress) { var pl = el("p", "progress", String(st.progress.line)); progressNodes[st.job] = pl; row.appendChild(pl); }          // F50: what the run is doing now
       if (st.writer) {
         if (st.writer.say) { formatText(row, st.writer.say, "say"); }
@@ -2480,7 +2528,7 @@
     items.forEach(function (st) {
       var was = stepStates[st.job];
       if (was !== undefined && was !== st.state && st.act) { banner = "A step is waiting for you: " + st.text; }
-      else if (was !== undefined && was !== st.state && st.open === "project") { banner = "A reading finished: open its answer below."; }
+      else if (was !== undefined && was !== st.state && st.open === "project") { banner = "Pembacaan selesai: jawabannya ada di bawah."; }
       stepStates[st.job] = st.state;
       if (!first && st.act && STEP_BODY[st.act] && STEP_BODY[st.act](st)) { first = st; }
     });
@@ -2503,13 +2551,6 @@
         var ra = el("div", "actions");
         ra.appendChild(r);
         b.appendChild(ra);
-      } else if (n.hint === "project") {
-        var pj = el("button", null, "Open the answer");
-        pj.type = "button";
-        pj.addEventListener("click", function () { setMode("project"); showPread(n.job); });
-        var pja = el("div", "actions");
-        pja.appendChild(pj);
-        b.appendChild(pja);
       } else if (n.hint === "queue") {
         var q = el("button", null, "Open the Queue tab");
         q.type = "button";
