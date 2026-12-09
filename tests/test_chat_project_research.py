@@ -630,3 +630,24 @@ def test_the_list_without_a_project_research_section_has_no_repositories_and_is_
         assert st == 200 and d["repos"] == [] and d["pread"] == []
     finally:
         s.stop()
+
+
+def test_the_view_of_a_report_carries_the_summary_and_the_missing_headings_as_text(svc):
+    """2026-12-09 (Atha: 'rangkuman ditulis pembaca'): the reader's chat-style summary and the points the code found missing reach the page; a damaged value is no summary."""
+    d = make_job(svc.jobs)
+    rep = json.loads((d / "report.json").read_text())
+    rep.update(summary="Udah gue baca: alur bayar ada, split bill belum ada dan itu yang paling mendesak buat kafe.", summary_missing=["Cetak struk", 5, "x" * 200])
+    (d / "report.json").write_text(json.dumps(rep))
+    s, out = svc.request("GET", f"/api/pread/{PID}")
+    r = out["report"]
+    assert s == 200 and r["summary"].startswith("Udah gue baca") and r["summary_missing"][0] == "Cetak struk" and len(r["summary_missing"]) == 3 and len(r["summary_missing"][2]) <= 80
+    rep["summary"], rep["summary_missing"] = 5, "no"
+    (d / "report.json").write_text(json.dumps(rep))
+    r = svc.request("GET", f"/api/pread/{PID}")[1]["report"]
+    assert r["summary"] is None and r["summary_missing"] is None
+
+
+def test_a_report_without_a_summary_has_none(svc):
+    make_job(svc.jobs)
+    r = svc.request("GET", f"/api/pread/{PID}")[1]["report"]
+    assert r["summary"] is None and r["summary_missing"] is None
