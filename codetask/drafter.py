@@ -87,6 +87,7 @@ def final_from(max_steps):
     """The first of the steps that offer only the submit tools (none when there are too few steps)."""
     return max_steps - FINAL_STEPS if max_steps >= 2 * FINAL_STEPS + 1 else max_steps
 BYTES_PER_TOKEN = 4              # a rough estimate of a source file's size in tokens, for the rewrite check below
+REWRITE_PERCENT = 40             # SPEC_REWRITE_GATE_MARGIN: a whole-file rewrite must fit in this percent of one call's output (the reasoning shares that budget; the file grows; integer arithmetic)
 
 
 class PlanArgs(BaseModel):
@@ -595,7 +596,9 @@ def draft_from_args(args, *, base, policy, base_files=None, intake_dir=None):
 
 def rewrite_problems(draft, policy, source):
     """Writable files the agent could only rewrite whole (no edit_file) that do not fit one call's output in the chosen
-    profile: such a contract cannot be met, whatever the tests say. Sizes are estimated (BYTES_PER_TOKEN)."""
+    profile: such a contract cannot be met, whatever the tests say. Sizes are estimated (BYTES_PER_TOKEN). A file must fit
+    REWRITE_PERCENT percent of the cap, not all of it (SPEC_REWRITE_GATE_MARGIN: pos-kafe issue 8, pages.py of 30,076 tokens
+    passed a 32,000 cap and the agent could never change it)."""
     c = draft["contract"]
     if "edit_file" in (c.get("tools") or []):
         return []
@@ -604,11 +607,13 @@ def rewrite_problems(draft, policy, source):
     for path in sorted(snapshot(source)):
         if ct.matches(path, c["scope"]["writable"]) and not ct.matches(path, c["scope"]["protected"]):
             size = os.path.getsize(Path(source) / path)
-            if size // BYTES_PER_TOKEN > cap:
+            limit = cap * REWRITE_PERCENT // 100
+            if size // BYTES_PER_TOKEN > limit:
                 out.append(f"{path} is {size} bytes (about {size // BYTES_PER_TOKEN} tokens): without edit_file the "
                            f"agent must rewrite it whole with WriteFile, which does not fit the output of one call in "
-                           f"profile {c['budget_profile']!r} ({cap} tokens); add edit_file to tools, or choose a profile "
-                           f"with a larger output")
+                           f"profile {c['budget_profile']!r} ({cap} tokens) with room for the reasoning and for growth "
+                           f"(at most {limit} tokens, {REWRITE_PERCENT} percent of it); add edit_file to tools, "
+                           f"or choose a profile with a larger output")
     return out
 
 
