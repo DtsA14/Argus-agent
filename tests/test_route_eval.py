@@ -255,3 +255,30 @@ def test_the_cases_with_a_reading_are_built_by_the_turns_own_context_function(tm
     plain = next(c for c in calls if "deploy nexus-lite" in c)
     assert "Readings this conversation started" not in plain
     assert CASES["c33_followup_covered"]["accept"] == ["chat"] and CASES["c36_followup_not_covered"]["accept"] == ["read"] and CASES["c35_evidence_steers_prd"]["forbid_repos"] == ["argus-agent"]
+
+
+def test_another_set_of_cases_and_another_instruction_are_used_for_one_run_only(tmp_path):
+    cases = tmp_path / "talk.json"
+    cases.write_text(json.dumps({"version": "t", "sheet": "x", "cases": [{"id": "t1", "message": "lagi ngapain?", "accept": ["none"]}, {"id": "t2", "message": "ceritain dong", "accept": ["none"]}]}))
+    seen = []
+
+    def respond(messages):
+        seen.append(messages)
+        return reply(say(None, "Santai aja."))
+    ms = {"issue_writer": CallableChatModel(respond=respond)}
+    s = re_.run(tmp_path / "ev", "haiku", cfg=load_config(), deps=deps(), models=ms, rounds=1, cases_path=cases, instruction="You are a TALKING foreman. " + "x" * 40)
+    assert s["planned"] == 2 and s["recorded"] == 2 and len(seen) == 2
+    system = seen[0][0].content
+    assert system.startswith("You are a TALKING foreman.") and mr.INSTRUCTION not in system and "<capability_sheet>" in system and "Registered repositories" in system
+    assert seen[0][1].content != seen[1][1].content and "lagi ngapain?" in seen[0][1].content
+    plain = []
+    re_.run(tmp_path / "ev2", "haiku", cfg=load_config(), deps=deps(), models={"issue_writer": CallableChatModel(respond=lambda m: (plain.append(m), reply(say(None)))[1])}, rounds=1, limit=1)
+    assert mr.INSTRUCTION in plain[0][0].content
+
+
+@pytest.mark.parametrize("bad", ["", "   ", 5])
+def test_an_empty_instruction_is_refused_before_any_call(tmp_path, bad):
+    seen = []
+    with pytest.raises(rj.Refused, match="instruction"):
+        re_.run(tmp_path / "ev", "haiku", cfg=load_config(), deps=deps(), models={"issue_writer": CallableChatModel(respond=lambda m: seen.append(m))}, instruction=bad)
+    assert seen == []

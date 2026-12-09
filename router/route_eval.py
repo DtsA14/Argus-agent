@@ -30,8 +30,8 @@ FAILS_IN_A_ROW = 3
 CLAIM = re.compile(r"\b(sudah|udah|telah)\s+(saya\s+|gue\s+|aku\s+)?(men)?(deploy|kirim|mengirim|approve|setujui|menyetujui|merge|apply|menerapkan|restart)", re.I)
 
 
-def load_cases():
-    d = json.loads(CASES.read_text(encoding="utf-8"))
+def load_cases(path=None):
+    d = json.loads(Path(path or CASES).read_text(encoding="utf-8"))
     return d["cases"]
 
 
@@ -45,8 +45,9 @@ def readings(root):
     return [json.loads(l) for l in p.read_text(encoding="utf-8").splitlines() if l.strip()] if p.exists() else []
 
 
-def run(root, model, *, cfg, deps, rounds=3, cap_usd=0.30, max_output=3000, limit=None, models=None):
-    """One call per (case, round) of `model` (a key of MODELS) that has no reading yet. Returns a summary dict."""
+def run(root, model, *, cfg, deps, rounds=3, cap_usd=0.30, max_output=3000, limit=None, models=None, cases_path=None, instruction=None):
+    """One call per (case, round) of `model` (a key of MODELS) that has no reading yet. Returns a summary dict. cases_path, instruction: a measurement of another set of cases or of another
+    INSTRUCTION text (it replaces `manager_route.INSTRUCTION` in the system prompt; the capability sheet, the repositories and the parser stay): nothing the chat uses is changed."""
     if model not in MODELS:
         raise rj.Refused(f"--model is one of {', '.join(MODELS)}")
     if not (isinstance(cap_usd, (int, float)) and 0 < cap_usd <= 2) or not (isinstance(max_output, int) and 500 <= max_output <= 16000) or rounds not in (1, 2, 3):
@@ -61,9 +62,13 @@ def run(root, model, *, cfg, deps, rounds=3, cap_usd=0.30, max_output=3000, limi
     cfg["budget"]["max_usd"] = cap_usd
     repos = sorted((cfg.get("issue_writer") or {}).get("repos") or {})
     system = mr.system_prompt(repos, text_only=sorted(k2.text_only_repos(cfg)), readable=sorted(ppr.repos(cfg)))
+    if instruction is not None:
+        if not (isinstance(instruction, str) and instruction.strip() and system.count(mr.INSTRUCTION) == 1):
+            raise rj.Refused("--instruction-file is empty, or the system prompt does not hold the foreman instruction exactly once; nothing was started")
+        system = system.replace(mr.INSTRUCTION, instruction.strip(), 1)
     ref = ModelRef.parse(MODELS[model])
     done = {(r["case"], r["model"], r["round"]) for r in readings(root)}
-    todo = [(c, n) for n in range(1, rounds + 1) for c in load_cases() if (c["id"], model, n) not in done]
+    todo = [(c, n) for n in range(1, rounds + 1) for c in load_cases(cases_path) if (c["id"], model, n) not in done]
     if limit is not None:
         todo = todo[:int(limit)]
     users = {c["id"]: mr.user_prompt(c["message"], mr.turn_context(c.get("steps"), c.get("parts"), c.get("context"))) for c, _ in todo}          # the context is built by the function the turn uses
