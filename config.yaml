@@ -155,6 +155,10 @@ drafter:
   # submit and ran out at 16 with one problem left, twice. The money bound is unchanged (attempt_usd, the stage cap).
   # 32 since 2026-12-09 (Opus audit): three pos-kafe drafts used 23, 23 and 24 calls against 24, so a 7th submit could not be reached. Rollback: 24.
   max_steps: 32
+  # SPEC_CODER_TOOLS_ALWAYS (Atha 2026-12-09, pos-kafe issue 8): the harness adds these tools to EVERY draft's contract (the contract carries them: the draft review says so, the gate of SPEC_REWRITE_GATE_MARGIN sees them,
+  # a rollback leaves every existing draft with its tools). pos-kafe issue 8: the redraft added neither, the agent made 0 searches and 0 edits against 114 reads and could never change a 4,218-line pages.py ($0.58, no result).
+  # 186 of 231 drafts already added both. Names from CONTRACT_TOOLS only (read_docs stays the human's grant). Rollback: delete the line.
+  always_tools: [edit_file, search_files]
   max_submits: 7            # 3 until pilot w2b2d2 ran out on small slips (2026-10-23); 5 until SPEC_MAX_SUBMITS (2026-11-14): since APPEND-TESTS
                             # 11 of 16 drafts used all 5 and one ended submits_exhausted. The money bound is unchanged (attempt_usd, the stage cap).
   # Before a passing draft is accepted, it is shown why each required test fails now and asked once whether each is the

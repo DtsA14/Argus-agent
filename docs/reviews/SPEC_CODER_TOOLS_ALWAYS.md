@@ -1,4 +1,4 @@
-# SPEC_CODER_TOOLS_ALWAYS: `edit_file` and `search_files` are always the coder's tools (Rev 1, 2026-12-09)
+# SPEC_CODER_TOOLS_ALWAYS: `edit_file` and `search_files` are always the coder's tools (Rev 1.1, 2026-12-09)
 
 Status: Rev 1 after the Opus review (GO WITH CHANGES, no blocker; 11 findings, taken below; the design changed: the harness writes the tools into every draft instead of changing the config allowlist) (strict lane: it changes the agent's tool allowlist and a draft gate). Author: Claude. Decision: Atha 2026-12-09 ("Ok lanjutkan setelah pagar", after asking about the two tools; the gate is `SPEC_REWRITE_GATE_MARGIN.md`).
 
@@ -18,6 +18,7 @@ Rev 1: the HARNESS adds the tools to the DRAFT, so the contract carries them.
 
 1. New config key `drafter.always_tools: [edit_file, search_files]` (a list of names from `CONTRACT_TOOLS`; absent or empty = today's behaviour). `tools.coder` and every other allowlist stay as they are.
 2. `draft_from_args` (`codetask/drafter.py`, where `tools` is validated and written to the contract, near lines 571-583): the contract's `tools` is the drafter's own `tools` plus the `always_tools` of the frozen policy (`policy["always_tools"]`, built where `policy` is built, near line 1295), de-duplicated, in a fixed order, BEFORE the draft sha is taken. Nothing else about the draft changes.
+2b. **Only for a profile priced in USD** (`attempt_usd` set, today `large_usd`). A profile counted in tokens (`default`, 30,000 per attempt) does not get them: measured, the two schemas are 1,755 characters (EditFile 949, SearchFiles 806) plus two system-prompt lines, about 500 real tokens (750 to 800 estimated) in every call, and `default` is already tight (4 of its 7 recorded attempts used more than 24,000 of 30,000 tokens). For `default` the drafter may still name the tools itself, and the gate of SPEC_REWRITE_GATE_MARGIN (a file above 1,638 estimated tokens, about 6.5 KB) tells it to when a file needs them. Under the router's USD profiles the effect is below one cent (90 steps x 500 tokens).
 3. Because the contract names `edit_file`, `rewrite_problems` (SPEC_REWRITE_GATE_MARGIN) is satisfied with no change, `effective_tools` and the Toolbox work as they do today, the draft review and the approve card say "Tools added for the agent: `edit_file`, `search_files`" truthfully, a rollback of the config key leaves every existing draft with its tools, and a redraft or a retry gets them like any draft.
 4. The drafter prompt paragraph about the agent's tools is NOT rewritten for the new config: the drafter may still add them itself (a no-op after the merge). One sentence is appended only when `always_tools` is set: "The harness adds <names> to every draft; you need not." The `tools` field description of `SubmitDraft` (`drafter.py:161,204`) is left as it is (changing it would change the schema and the memo keys). With `always_tools` absent the paragraph is byte for byte today's, which keeps the tests that use `agent_tools: []` and the resumed drafter checkpoints on the old path.
 5. The drafter's policy is frozen at its setup (`drafter.py:1297`, `1304-1306`): a drafter run in flight keeps the old `always_tools` (none); a new drafter run, a redraft included, gets the new one.
@@ -30,9 +31,9 @@ Rev 1: the HARNESS adds the tools to the DRAFT, so the contract carries them.
 
 Rev 0's "no job in flight at merge" is no longer a safety argument (the allowlist is frozen per run); the merge is still announced, and jobs started after it get the tools. This builds on SPEC_REWRITE_GATE_MARGIN (commit 993281e): the gate is built and merged first.
 
-## 5. Budget effect (to be measured, not guessed)
+## 5. Budget effect (measured at build)
 
-The two tool schemas and their two system-prompt lines (`agent.py:164-168`) enter every call (`harness/llm.py:347-351`) and the memo key. The review estimated about 1,100 characters, 400 to 600 estimated tokens per call. The build measures it once with `heuristic_counter` on the offered tools without and with the pair and states it per call and per attempt. For the `default` profile (`attempt_tokens: 30000`, the small tasks that today get neither tool) a scripted attempt is checked not to be refused earlier than before; in USD under the router the effect is below one cent (90 steps x 300 tokens).
+The two tool schemas and their two system-prompt lines (`agent.py:164-168`) enter every call (`harness/llm.py:347-351`) and the memo key. The review estimated about 1,100 characters, 400 to 600 estimated tokens per call. Measured at build: 1,755 characters of schemas plus the two prompt lines, about 500 real tokens a call; that is why section 2 item 2b leaves `default` out.
 
 ## 6. Tests (each fails on the old code)
 
@@ -42,10 +43,10 @@ The two tool schemas and their two system-prompt lines (`agent.py:164-168`) ente
 4. The 30,000-token file draft with no `tools` is accepted when `always_tools` is set (the gate sees the contract's `edit_file`) and refused when it is not (SPEC_REWRITE_GATE_MARGIN, `tiny()` and the end-to-end test at `tests/test_drafter.py:723-732` keep testing the gate: their config has no `always_tools`).
 5. The draft review and the approve card list the tools truthfully for such a draft (the golden file for a config without the key is unchanged).
 6. The prompt paragraph is byte for byte today's without the key and has the one sentence with it.
-7. A real agent run with the scripted model can call `edit_file` and `search_files` for a draft made under `always_tools` (via the contract, as today).
+7. A `default`-profile draft is NOT given the tools; a draft that names its own tools keeps them (a partial `always_tools` list adds only its own names).
 8. A resumed drafter run keeps the policy it was set up with.
 
-Mutants (written, run once after the review of the diff): `always_tools` ignored; tools added after the sha; tools replaced by the drafter's instead of merged; duplicates kept; order not fixed; `read_docs` accepted; a name outside `CONTRACT_TOOLS` accepted; the key read from the live config instead of the frozen policy; the sentence added without the key; the paragraph changed by one byte without the key; `always_tools` also given to `tools.drafter`.
+Mutants (14, run once after the build, all killed; a partial-list test and a line-end pin of the old paragraph were added for two that survived): `always_tools` ignored; tools added after the sha; tools replaced by the drafter's instead of merged; duplicates kept; order not fixed; `read_docs` accepted; a name outside `CONTRACT_TOOLS` accepted; the key read from the live config instead of the frozen policy; the sentence added without the key; the paragraph changed by one byte without the key; `always_tools` also given to `tools.drafter`.
 
 ## 7. Risks and what is not claimed
 
