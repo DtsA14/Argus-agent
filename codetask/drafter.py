@@ -49,6 +49,7 @@ from harness.steps import (call_ids, invalid_call_errors, llm_step_key, message_
                            reservation_from_ledger, tool_step_key)
 from models.registry import ModelRef
 
+from . import exact_shapes
 from .agent import NUDGE, RESEARCH_LABEL, error_excerpt
 from .review import cell, fence
 from .run import ROOT, RunExists, cache_totals
@@ -256,6 +257,10 @@ SYSTEM = "\n".join([
     "not change. A new test must be protected and not writable. Globs match files, never directories: write "
     "`tests/**` (every file below tests/) or `src/shop.py`, not `tests`; every protected glob must match a file.",
     "- Keep a regression validation of existing tests when the change can break them.",
+    "- A new test must not assert an EXACT list, set or dict of keys, columns or fields of something a later issue may "
+    "extend (`keys == [...]`, `set(x) == KEYS`, `found == EXPECTED_COLUMNS`): assert that the names the issue adds are "
+    "present, or that the old names come first. Every protected test is permanent, so an exact shape makes the next issue "
+    "that adds one name impossible until a person loosens it. A shape the issue itself says is fixed is the one exception.",
     "- The sandbox has only the repository, Python and its packages: no git, no network, and no files left out of the "
     "repository (such as verification/ and pilots/). Existing tests that need any of these fail there; do not use "
     "them in a validation.",
@@ -1175,6 +1180,7 @@ def review_text(run_id, inputs, state, cost, source=None):
                     fence(t["content"], "python")]
         out += _changed_text(draft, report, source)
         out += _leaks_text(report)
+        out += _shapes_text([*draft["new_tests"], *appended])
         notes = draft["unverifiable"]
         out += ["", "## Not verified automatically", ""] + ([f"- {cell(n, 500)}" for n in notes] or ["Nothing."])
     else:
@@ -1194,6 +1200,20 @@ def review_text(run_id, inputs, state, cost, source=None):
                       f"--issue-file runs/{run_id}/issue.txt --max-usd <cap> --max-iterations <n> --no-reference",
                       "bash")]
     return "\n".join(out) + "\n"
+
+
+def _shapes_text(tests):
+    """SPEC_DRAFT_EXACT_SHAPE (advisory): the exact shapes the new test code asserts, for the human who reads the draft. Nothing is refused here."""
+    found = []
+    for t in tests:
+        for line, name, what in exact_shapes.hits(t.get("content") if isinstance(t, dict) else None):
+            found.append(f"- `{cell(t.get('path'))}` `{cell(name, 100)}` (line {line} of the new code): asserts {cell(what, 200)}")
+    if not found:
+        return []
+    return ["", "## Exact shapes in the new tests", "",
+            "A test that asserts an exact list, set or dict of names breaks for every later issue that adds one; it is protected, so only a person can then "
+            "loosen it. Check that each one below is a shape the issue fixes (a heuristic; it may be wrong, and a comparison through a helper is not seen):", "",
+            *found]
 
 
 def _leaks_text(report):
