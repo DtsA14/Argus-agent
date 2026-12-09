@@ -370,3 +370,15 @@ def test_start_hands_the_frozen_findings_to_the_code_job_end_to_end(world, monke
     with pytest.raises(rj.Refused, match="stop"):
         ri.start(iid, sha=isha[:12], cfg={}, deps=DEPS, jobs_dir=world.jobs)
     assert got["from_findings"] == meta
+
+
+def test_a_planted_temp_file_name_is_never_followed_or_reused(world, monkeypatch, tmp_path):
+    victim = tmp_path / "victim.txt"
+    victim.write_text("keep me")
+    make_job(world, 1, first=("concerns", "a"))
+    world.dir.mkdir()
+    monkeypatch.setattr(fd.time, "time_ns", lambda: 42)
+    (world.dir / f".{fd.file_name(world.repo)}.{os.getpid()}.42.tmp").symlink_to(victim)
+    with pytest.raises(FileExistsError):
+        sync(world)
+    assert victim.read_text() == "keep me"
