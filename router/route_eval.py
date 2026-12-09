@@ -113,7 +113,7 @@ def run(root, model, *, cfg, deps, rounds=3, cap_usd=0.30, max_output=3000, limi
                 summary["unusable"] += 1
             else:
                 summary["recorded"] += 1
-            _append(root, case=c["id"], model=model, round=n, turn=turn, parse_error=why)
+            _append(root, case=c["id"], model=model, round=n, turn=turn, parse_error=why, **({"raw": tr.text_of(reply)[:3000]} if turn is None else {}))          # the text of a reply that could not be used, for a person who wants to see the slip
         summary["billed_usd"] = reconcile_ledger(log.read())[1]["usd"]
     return summary
 
