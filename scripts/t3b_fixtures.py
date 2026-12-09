@@ -396,7 +396,7 @@ def record(root, jid, run, bundle_sha, verdict, sources, note, reader_id):
     jobs = Path(root) / "jobs"
     if any(r["job"] == jid and r["run"] == run for r in read_all(root)):
         raise SystemExit(f"reading {run} of {jid} is already recorded; each run is recorded once")
-    er.record(jid, 1, verdict, bundle_sha, reader_id, list(sources), note, deps=DEPS, jobs_dir=jobs, overwrite_concerns=True)
+    er.record(jid, 1, verdict, bundle_sha, reader_id, list(sources), note, deps=DEPS, jobs_dir=jobs, overwrite_concerns=True, trial=True)
     with open(keydir(root) / READS, "a") as f:
         f.write(json.dumps({"job": jid, "run": run, "verdict": verdict, "sources": list(sources), "note": note, "reader": reader_id}) + "\n")
 

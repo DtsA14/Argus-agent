@@ -168,7 +168,7 @@ def test_the_fixed_line_is_always_there_and_says_who_checks_what(svc):
     one(svc, [SAME, AFTER])
     c = plan(svc)[1]
     assert c["fixed_line"] == ac.FIXED_LINE
-    for part in ("Mesin memeriksa: kode memberi angka ini", "Dibaca Claude, bukan mesin dan bukan Anda: apakah angkanya sesuai permintaan",
+    for part in ("Mesin memeriksa: kode memberi angka ini", "Dibaca Claude atau dua model Argus, bukan mesin dan bukan Anda: apakah angkanya sesuai permintaan",
                  "Tidak diperiksa siapa pun: aturan bisnis yang tidak tertulis", "pembaca patch: Claude", "angka di teks issue"):
         assert part in c["fixed_line"]
     assert "(Anda)" not in c["fixed_line"] and "tugas Atha" not in c["fixed_line"]
@@ -695,10 +695,11 @@ def test_a_bool_infinite_or_zero_cap_is_no_cap_and_two_caps_are_too_few(svc):
 def test_the_page_shows_the_label_next_to_every_reading_and_never_a_reading_without_it():
     js = (Path(__file__).resolve().parent.parent / "router" / "chat_static" / "app.js").read_text()
     reading = js[js.index("function planReading"):js.index("function planItem")]
-    assert reading.count('box.appendChild(el("p", "small", DOMAIN_LABEL));') == 1                 # one fresh branch: ok and concerns are told apart inside it
-    assert reading.index("if (!DOMAIN_LABEL)") < reading.index("Read by Claude")                  # no label, no reading
+    assert reading.count('box.appendChild(el("p", "small", r.label || DOMAIN_LABEL));') == 1                 # one fresh branch: ok and concerns are told apart inside it
+    assert reading.index("if (!DOMAIN_LABEL)") < reading.index("Read by Claude")                  # no label, no reading (the two-model wording sits in the same branch)
+    assert "Read by two models of Argus" in reading
     assert "if (r.fresh) {" in reading and 'r.verdict === "ok" ? "matches the request" : "something is doubtful"' in reading
-    assert reading.index("modelLine(box, r.note)") < reading.index('el("p", "small", DOMAIN_LABEL)')
+    assert reading.index("modelLine(box, r.note)") < reading.index('el("p", "small", r.label || DOMAIN_LABEL)')
     assert reading.count("modelLine(box, r.note)") == 1
     assert "r.note" not in reading.split("} else {")[-1]                                          # a stale or missing reading never shows a note
     plan_js = js[js.index("function showPlan"):js.index("function installReader")]
