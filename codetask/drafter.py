@@ -261,6 +261,10 @@ SYSTEM = "\n".join([
     "extend (`keys == [...]`, `set(x) == KEYS`, `found == EXPECTED_COLUMNS`): assert that the names the issue adds are "
     "present, or that the old names come first. Every protected test is permanent, so an exact shape makes the next issue "
     "that adds one name impossible until a person loosens it. A shape the issue itself says is fixed is the one exception.",
+    "- When the issue changes data that a web route, a command or a request handler writes, one new test must send the "
+    "write through that real entry point (the HTTP route, not the function under it) to an app on a FILE database, and "
+    "read the result back on a NEW connection. A write the handler never commits answers success and is lost when the "
+    "request's own connection closes; a test on a shared in-memory connection cannot see that.",
     "- The sandbox has only the repository, Python and its packages: no git, no network, and no files left out of the "
     "repository (such as verification/ and pilots/). Existing tests that need any of these fail there; do not use "
     "them in a validation.",
