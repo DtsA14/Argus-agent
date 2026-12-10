@@ -239,10 +239,13 @@ class Install:
             # shown as numbers closes the card, EXCEPT one of tier exactly `same` (behaviour that must not change: it is no evidence of the new behaviour, and whether it holds on the final
             # code is condition (b)'s, not this one's); every other tier, an unknown tier and an unreadable block still close it.
             shown = item.get("examples") if isinstance(item.get("examples"), list) else []
-            bad = sum(1 for e in shown if isinstance(e, dict) and not e.get("showable") and e.get("tier") != "same")
+            bad_list = [e for e in shown if isinstance(e, dict) and not e.get("showable") and e.get("tier") != "same"]
+            bad = len(bad_list)
             same_bad = sum(1 for e in shown if isinstance(e, dict) and not e.get("showable") and e.get("tier") == "same")
             extra = (f"; {same_bad} contoh 'yang tidak boleh berubah' tidak bisa ditampilkan sebagai angka (bukan bukti perilaku baru; hasil audit mesinnya ada di kartu)" if same_bad else "")
-            if item.get("unreadable") or bad:
+            if bad and not item.get("unreadable") and self._accepted_unshowable(res, bad_list, c.jobs_dir):          # SPEC_GATE_H_ACCEPTED (PENDING H57): the person accepted the number readers' concerns in writing
+                checks["h"] = _chk("h", None, "tidak berlaku: contoh tidak bisa ditampilkan sebagai angka; " + er.card_text(res)[:400] + f" ({er.ACCEPT_LABEL})" + extra)
+            elif item.get("unreadable") or bad:
                 checks["h"] = _chk("h", False, "ada contoh yang tidak bisa ditampilkan sebagai angka: kartu cacat")
             elif counts["after"] + counts["whatif"] >= 1:
                 checks["h"] = _chk("h", True, "ada contoh perilaku baru" + extra)
@@ -320,6 +323,22 @@ class Install:
         if bad:
             return _chk("a", False, f"contoh gagal di dasar: {', '.join(bad)}")
         return _chk("a", True, "contoh yang harus benar di dasar memang benar")
+
+    @staticmethod
+    def _accepted_unshowable(res, bad_list, jobs_dir):
+        """SPEC_GATE_H_ACCEPTED Rev 1, 1-2: whether (h) may stay open although examples cannot be shown as numbers on the final code: the number readers' concerns of this very item were
+        ACCEPTED IN WRITING (`er.chain`: this job, these two readings, this bundle, now), every such example is of tier `after` or `whatif`, and every one of them was ALSO not showable in the
+        bundle that was accepted (the PRD writer's tree, not the final one). Any doubt (an exception, a missing id, a showable card) is False."""
+        try:
+            if not (res.get("applicable") is True and res.get("ok") is True and res.get("kind") == "accepted"):
+                return False
+            if any(e.get("tier") not in ("after", "whatif") for e in bad_list):
+                return False
+            cards = er.gather(jobs_dir, res["prd_job"], res["item"])["cards"]
+            unshowable = {k.get("id") for k in cards if isinstance(k, dict) and k.get("showable") is False}
+            return all(e.get("id") in unshowable for e in bad_list)
+        except Exception:
+            return False
 
     @staticmethod
     def _examples_failed(parsed, kind, val):
