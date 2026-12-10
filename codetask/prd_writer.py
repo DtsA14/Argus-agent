@@ -23,6 +23,7 @@ WRITTEN, FAILED, BLOCKED, FAILED_BUDGET = iw.WRITTEN, iw.FAILED, iw.BLOCKED, iw.
 VERSIONS = {"ListFiles": "2", "SearchFiles": "2", "ReadFile": "3", "SubmitPRD": "4", "RunExample": "1"}
 PRD_MAX = 8000                      # characters of PRD.md (SPEC 3.4: the revision turn carries the previous folder)
 TOTAL_MAX = 48000                   # characters of all the issues together AS STORED (clash lists and examples blocks included). One submit is about this plus 11,000 to 15,000 characters (PRD.md, reply, notes, the JSON around the issues), 24,000 to 34,000 tokens at 2.0 to 2.75 characters a token, and a first draft reasons up to about 27,000 more: inside roles.prd_writer_flash.max_output_tokens (64,000); 36000 until 2026-12-06 (SPEC_PRD_LIMITS_48K), 28000 until the same day (#882), 16000 until 2026-12-04
+REPLY_MIN = 20                     # a reply only (no items) shorter than this is no answer (a bare "placeholder", "ok", "TODO" are all shorter)
 AIM_MAX = TOTAL_MAX * 9 // 10        # what a PRD should aim for at the first submit and what a refusal asks the next one to reach: the model cuts 20 to 80 percent of what it is asked (the 36,000 pilot), so asking for the bare excess never lands it under the limit
 ITEM_MAX = 4000                     # the default of one issue (text, clash list and examples); the config value is `prd_writer.item_max` (router/prd_job.item_max), 8000 at most (acceptance MAX_ISSUE)
 PATHS_MAX, FIELDS_MAX, CREATES_MAX, FIELD_MAX, PATH_LEN_MAX = 10, 20, 12, 120, 200
@@ -205,6 +206,9 @@ def items_gate(args, *, source, environment, max_items, item_max, examples=None)
     if not items:
         if isinstance(prd_md, str) and prd_md.strip():
             problems.append("a reply without items carries no prd_md: send both, or neither")
+        if isinstance(reply, str) and reply.strip() and len(reply.strip()) < REPLY_MIN:
+            problems.append(f"a reply without items must be a real answer to the human (at least {REPLY_MIN} characters, not a placeholder): answer their question, "
+                            "or write the PRD with its items; do not give up after a refusal")      # 2026-12-10: DeepSeek sent 'placeholder' after one clash refusal and it was accepted as a finished turn
         if problems:
             return problems, None
         return [], {"reply": reply.strip(), "prd_md": None, "items": [], "questions": [q.strip() for q in questions],

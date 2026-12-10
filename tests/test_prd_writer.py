@@ -202,6 +202,34 @@ def test_a_reply_without_items_may_not_carry_a_prd(tmp_path):
     assert "carries no prd_md" in env.rejections()[0] and job.data["prd_turns"] == []
 
 
+@pytest.mark.parametrize("reply", ["placeholder", "Placeholder.", "TODO", "n/a", "ok", "selesai!", "terlalu pendek", "x" * 19])
+def test_a_reply_only_that_is_a_placeholder_or_too_short_is_refused_and_the_writer_may_try_again(tmp_path, reply):
+    env = Env(tmp_path, [submit(prd_args([], reply=reply)), submit()])
+    job = env.new()
+    assert "must be a real answer" in env.rejections()[0] and "do not give up" in env.rejections()[0]
+    assert job.data["prd_turns"] and job.data["prd_turns"][0]["items"] >= 1          # the second submit, with items, is the one that stood
+
+
+def test_a_reply_of_exactly_the_minimum_length_passes(tmp_path):
+    env = Env(tmp_path, [submit(), submit(prd_args([], reply="x" * 20))])
+    env.new()
+    env.reply("Ada yang kurang?")
+    assert env.job().data["conversation"][-1]["text"] == "x" * 20
+
+
+def test_a_real_short_reply_only_still_passes(tmp_path):
+    env = Env(tmp_path, [submit(), submit(prd_args([], reply="Tidak ada yang perlu diubah."))])
+    env.new()
+    env.reply("Ada yang kurang?")
+    assert env.rejections() == [] or all("must be a real answer" not in r for r in env.rejections())
+
+
+def test_a_reply_that_is_only_a_placeholder_at_the_last_submit_ends_without_a_finished_turn(tmp_path):
+    env = Env(tmp_path, [submit(prd_args([], reply="placeholder"))] * 6)
+    job = env.new()
+    assert job.data["prd_turns"] == [] and all("must be a real answer" in r for r in env.rejections())
+
+
 # ---- touches and creates, in order ------------------------------------------------------------------------------
 
 def test_a_touch_an_earlier_item_creates_passes_and_the_same_touch_in_the_wrong_order_does_not(tmp_path):
