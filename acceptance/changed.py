@@ -26,6 +26,9 @@ from . import contract as ct
 from .validation import kind
 
 MAX_FILES = 5
+REPLACE_MAX = 10                  # SPEC_CHANGED_REPLACE: tests replaced by one entry
+UNIFIED_LINES_IN = 5000           # the review's diff is made only when the middle of the two texts is at most this many lines
+BAD_CHARS = ("\r", "\x0b", "\x0c")  # the parser counts them as line breaks, a split on "\n" does not
 ENTRY_KEYS = {"path", "content", "removed", "modified"}
 # SPEC_APPEND_TESTS: an entry of the drafter's arguments may carry `append` (test code added at the end of the intake file)
 # instead of `content`; from_append builds the whole file, so a draft only ever holds `content`.
@@ -46,7 +49,68 @@ def added_bytes(old, new):
 def pure_addition(old, new):
     """`new` keeps the intake text `old` (without its final newlines) as its beginning and adds something after it."""
     base = old.rstrip("\n")
-    return new.startswith(base + "\n") and new[len(base):].strip() != ""
+    if not (new.startswith(base + "\n") and new[len(base):].strip() != ""):
+        return False
+    try:                          # SPEC_CHANGED_REPLACE R8: a test extended at the end of the file keeps the old TEXT as a prefix but is no addition
+        a, b = ast.parse(old).body, ast.parse(new).body
+    except (SyntaxError, ValueError):
+        return False
+    return len(b) > len(a) and [ast.dump(x) for x in a] == [ast.dump(x) for x in b[:len(a)]]
+
+
+def _span(n):
+    """The 0-based half-open line range of a statement: from its first decorator (or its first line) to its last line."""
+    return min([n.lineno] + [d.lineno for d in getattr(n, "decorator_list", [])]) - 1, n.end_lineno
+
+
+def chunks(text):
+    """SPEC_CHANGED_REPLACE R1: the text cut into pieces that add up to ALL of it, or None when it does not parse (or holds CR, VT or FF): every module-level
+    statement, the text between statements, a class header (to the line before its first body statement) and, inside a class, each direct body statement and the
+    text between them. A list of the pieces' texts (lines joined with a newline)."""
+    if any(c in text for c in BAD_CHARS):
+        return None
+    try:
+        tree = ast.parse(text)
+    except (SyntaxError, ValueError, RecursionError):
+        return None
+    lines, out = text.split("\n"), []
+
+    def walk(stmts, lo, hi):
+        pos = lo
+        for s in stmts:
+            a, b = _span(s)
+            if a > pos:
+                out.append("\n".join(lines[pos:a]))
+            if isinstance(s, ast.ClassDef) and s.body:
+                first = _span(s.body[0])[0]
+                out.append("\n".join(lines[a:first]))
+                walk(s.body, first, b)
+            else:
+                out.append("\n".join(lines[a:b]))
+            pos = b
+        if pos < hi:
+            out.append("\n".join(lines[pos:hi]))
+
+    walk(tree.body, 0, len(lines))
+    return out
+
+
+def changed_bytes(old, new):
+    """SPEC_CHANGED_REPLACE R1: the bytes of `new` that the intake text `old` does not have: the chunks of `new` (see chunks) that are not among those of `old`, as a
+    multiset, each counted with its newline. A statement that only moved costs nothing. Whatever cannot be cut (a parse error, CR, VT, FF) measures the whole of `new`."""
+    cn, co = chunks(new), chunks(old)
+    if cn is None or co is None:
+        return len(new.encode("utf-8"))
+    have = {}
+    for c in co:
+        have[c] = have.get(c, 0) + 1
+    total = 0
+    for c in cn:
+        if have.get(c, 0) > 0:
+            have[c] -= 1
+        else:
+            total += len(c.encode("utf-8")) + 1
+    return total
 
 
 def _dump(nodes):
@@ -340,6 +404,99 @@ def _main_guard(tree):
     return False
 
 
+def _scopes(tree):
+    """{key: (node, body list, index, defined more than once)} of the tests pytest collects by default (as `functions`), with where each one sits."""
+    out = {}
+
+    def take(body, prefix):
+        names = {}
+        for i, n in enumerate(body):
+            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                names[n.name] = names.get(n.name, 0) + 1
+        for i, n in enumerate(body):
+            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name.startswith("test"):
+                out[prefix + n.name] = (n, body, i, names[n.name] > 1)
+
+    take(tree.body, "")
+    for n in tree.body:
+        if isinstance(n, ast.ClassDef) and n.name.startswith("Test"):
+            take(n.body, n.name + "::")
+    return out
+
+
+def _same_shape(old, new, targets, where):
+    """None when `new` (a list of statements) is `old` with only the `targets` (ids of old nodes) replaced by a function of the same name and kind at the same place;
+    otherwise the reason."""
+    if len(old) != len(new):
+        return f"{where}: the code changes the number of statements around the replaced test ({len(old)} before, {len(new)} after)"
+    for o, n in zip(old, new):
+        if id(o) in targets:
+            if type(o) is not type(n) or o.name != n.name:
+                return f"{where}: the code for {o.name} is not one {'async ' if isinstance(o, ast.AsyncFunctionDef) else ''}function named {o.name}"
+        elif isinstance(o, ast.ClassDef) and any(id(m) in targets for m in o.body):
+            if type(n) is not ast.ClassDef or o.name != n.name \
+                    or [ast.dump(x) for x in o.bases + o.decorator_list + o.keywords] != [ast.dump(x) for x in n.bases + n.decorator_list + n.keywords]:
+                return f"{where}: the code changes the class {o.name} around the replaced test"
+            why = _same_shape(o.body, n.body, targets, where)
+            if why:
+                return why
+        elif ast.dump(o) != ast.dump(n):
+            return f"{where}: the code changes more than the replaced tests (the statement at line {getattr(o, 'lineno', '?')} of the intake differs)"
+    return None
+
+
+def _replace(where, path, old, items, limit):
+    """SPEC_CHANGED_REPLACE: (new file text, problems). `items`: [{node, code}]; each node is a pytest-collected test of the intake text, `code` its new source with the
+    indentation it has in the file. The intake lines of the test (first decorator to last line) are replaced; nothing else is touched, re-indented or normalised."""
+    if not (isinstance(items, list) and 1 <= len(items) <= REPLACE_MAX and all(
+            isinstance(x, dict) and set(x) == {"node", "code"} and isinstance(x["node"], str) and FUNC.match(x["node"])
+            and isinstance(x["code"], str) and x["code"].strip() for x in items)):
+        return None, [f"{where}.replace must be a list of 1 to {REPLACE_MAX} {{node, code}}: node is a test of the file (test_x or TestC::test_x), code is its new source"]
+    names = [x["node"] for x in items]
+    if len(set(names)) != len(names):
+        return None, [f"{where}.replace names a test twice"]
+    if sum(len(x["code"].encode("utf-8")) for x in items) > limit:
+        return None, [f"{where}.replace: the code is larger than {limit} bytes"]
+    if any(c in old or any(c in x["code"] for x in items) for c in BAD_CHARS):
+        return None, [f"{where}: carriage returns, vertical tabs and form feeds are not allowed in a file that gets tests replaced, nor in the new code "
+                      "(the lines would not be the ones the review shows)"]
+    try:
+        tree = ast.parse(old)
+    except (SyntaxError, ValueError) as ex:
+        return None, [f"changed test {path} does not parse in the intake, nothing can be replaced: {ex}"]
+    scopes, problems, spans = _scopes(tree), [], []
+    for x in items:
+        got = scopes.get(x["node"])
+        if got is None:
+            problems.append(f"{where}.replace: {x['node']} is not a test of {path} that pytest collects (a helper, a fixture or a class changes through content)")
+            continue
+        node, _body, _i, dup = got
+        if dup:
+            problems.append(f"{where}.replace: {x['node']} is defined more than once in its scope in the intake: the region is ambiguous, use content")
+            continue
+        a, b = _span(node)
+        first_old = old.split("\n")[a]
+        code = x["code"].strip("\n")
+        ws_old, ws_new = re.match(r"[ \t]*", first_old).group(0), re.match(r"[ \t]*", code.split("\n")[0]).group(0)
+        if ws_old != ws_new:
+            problems.append(f"{where}.replace {x['node']}: the first line of the code must start with {len(ws_old)} whitespace character(s) ({ws_old!r}), "
+                            f"as the test does in the file: the harness never re-indents")
+            continue
+        spans.append((a, b, code, node))
+    if problems:
+        return None, problems
+    lines = old.split("\n")
+    for a, b, code, _node in sorted(spans, key=lambda t: -t[0]):
+        lines[a:b] = code.split("\n")
+    text = "\n".join(lines)
+    try:
+        new_tree = ast.parse(text)
+    except (SyntaxError, ValueError) as ex:
+        return None, [f"{where}.replace: the file with the new code does not parse: {ex}"]
+    why = _same_shape(tree.body, new_tree.body, {id(t[3]) for t in spans}, f"{where}.replace")
+    return (None, [why]) if why else (text, [])
+
+
 def from_append(entries, read, plain, limit=MAX_BLOCK_BYTES):
     """(entries, problems): the drafter's changed_tests with every `append` entry turned into a `content` entry made from
     the intake text (`read(path)` -> text or None): old.rstrip("\n") + "\n\n\n" + block.strip("\n") + "\n". None-valued
@@ -354,7 +511,31 @@ def from_append(entries, read, plain, limit=MAX_BLOCK_BYTES):
             out.append(e)
             continue
         e = {k: v for k, v in e.items()
-             if not (k in ("content", "append", "into_class") and v is None) and not (k in ("removed", "modified") and v == [])}
+             if not (k in ("content", "append", "into_class", "replace") and v is None) and not (k in ("removed", "modified", "replace") and v == [])}
+        if "replace" in e:                               # SPEC_CHANGED_REPLACE: the intake text with named tests replaced; the draft holds `content` as ever
+            where = f"changed_tests[{i}]"
+            if set(e) & {"content", "append", "into_class", "removed"}:
+                problems.append(f"{where}: replace goes with path and modified only (a test is removed through content and removed; new tests go in new_tests or another file's append)")
+                continue
+            if set(e) - {"path", "replace", "modified"} or not isinstance(e.get("path"), str):
+                problems.append(f"{where} must be {{path, replace}} or {{path, replace, modified}}")
+                continue
+            if not plain(e["path"]):
+                problems.append(f"{where}.path must be a plain relative path to an existing test_*.py file")
+                continue
+            old = read(e["path"])
+            if old is None:
+                problems.append(f"changed test {e['path']} does not exist in the intake (a new file goes in new_tests)")
+                continue
+            content, why = _replace(where, e["path"], old, e["replace"], limit)
+            if why:
+                problems += why
+                continue
+            if len(content.encode("utf-8")) > MAX_CHANGED_BYTES:
+                problems.append(f"{where}: the file with the new code would be larger than {MAX_CHANGED_BYTES} bytes")
+                continue
+            out.append({"path": e["path"], "content": content, **({"modified": e["modified"]} if "modified" in e else {})})
+            continue
         if "append" not in e:
             if "into_class" in e:
                 problems.append(f"changed_tests[{i}]: into_class goes with append")
@@ -639,9 +820,9 @@ def static_problems(draft, contract, base_files, old_tests, sha):
                 problems.append(f"changed test {p}: carriage returns, vertical tabs and form feeds are not allowed in a file that gets "
                                 "tests inserted into a class (the lines would not be the ones the review shows)")
         if (insertion_bytes(old_tests[p], t["content"]) > MAX_BLOCK_BYTES + APPEND_OVERHEAD) if ins \
-                else (len(t["content"].encode("utf-8")) > MAX_BLOCK_BYTES):
-            problems.append(f"changed test {p} is larger than {MAX_BLOCK_BYTES} bytes (a file that only adds tests at its "
-                            f"end may add at most that much to the intake version)")
+                else (changed_bytes(old_tests[p], t["content"]) > MAX_BLOCK_BYTES):
+            problems.append(f"changed test {p} is larger than {MAX_BLOCK_BYTES} bytes (what a draft changes in a test file, or adds "
+                            f"at its end, may be at most that much of the intake version)")
         if not any(runs_whole(v, p) for v in contract["validation"]):
             problems.append(f"changed test {p} is not run whole by any pytest validation (a target that is the file "
                             "or a directory above it, without -k)")
@@ -772,5 +953,14 @@ def warnings(path, old, new, removed):
 
 def unified(path, old, new, limit=400):
     """The diff from the intake version to the new one, at most `limit` lines."""
-    lines = list(difflib.unified_diff(old.splitlines(), new.splitlines(), f"a/{path}", f"b/{path}", lineterm=""))
+    a, b = old.splitlines(), new.splitlines()
+    head = 0
+    while head < min(len(a), len(b)) and a[head] == b[head]:
+        head += 1
+    tail = 0
+    while tail < min(len(a), len(b)) - head and a[len(a) - 1 - tail] == b[len(b) - 1 - tail]:
+        tail += 1
+    if (len(a) - head - tail) + (len(b) - head - tail) > UNIFIED_LINES_IN:        # R2: difflib is super-linear on repeated lines
+        return f"(the diff is not made here: {(len(a) - head - tail) + (len(b) - head - tail)} lines differ between the two versions)"
+    lines = list(difflib.unified_diff(a, b, f"a/{path}", f"b/{path}", lineterm=""))
     return "\n".join(lines[:limit] + ([f"... {len(lines) - limit} more lines"] if len(lines) > limit else []))

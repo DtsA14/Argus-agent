@@ -122,9 +122,18 @@ class TestNote(BaseModel):
     reason: str = Field(description="Why, for the human who approves the draft")
 
 
+class ReplaceTest(BaseModel):
+    node: str = Field(description="A test of the existing file, without its path: test_x, or TestC::test_x for a method of a top-level class whose name starts with Test")
+    code: str = Field(description="The new source of that ONE test: its decorators (if any), its def line and its body, with the indentation it has in the file (a method: "
+                                  "its class body's indentation on the first line). Nothing else of the file is sent")
+
+
 class ChangedTest(BaseModel):
     path: str = Field(description="An existing test_*.py file of the repository: one whose expectations the issue "
-                                  "changes (give content), or the one that tests the code (give append)")
+                                  "changes (give replace for a few tests, content when most of the file changes), or the one that tests the code (give append)")
+    replace: Optional[List[ReplaceTest]] = Field(default=None, description="Up to " + str(ch.REPLACE_MAX) + " tests of the file whose code changes, each with its new source: the "
+                                                 "harness puts it in the place of the old one and touches nothing else. Give replace OR content OR append for a file, not two; "
+                                                 "list each replaced test in modified (or require it) with a reason. New tests do not go here: new_tests, or append of another entry")
     content: Optional[str] = Field(default=None, description="The complete new file content (when an old test "
                                    "changes). Give either content or append, never both")
     append: Optional[str] = Field(default=None, description="New test code added at the end of the existing file (or, with "
@@ -316,15 +325,16 @@ SYSTEM = "\n".join([
     "already imports; the harness indents them and adds them at the end of the class; a name the class already has or inherits "
     "is refused); with no such class, append at the end of the file as before. Use new_tests (a new file) "
     "only when no existing test file fits, or when the file has an `if __name__ == \"__main__\"` block.",
-    "- When the issue changes behaviour that an existing test checks, give that file's new content in changed_tests "
-    "(never leave the test out of the validations). Its tests whose expectation changes are required and must fail "
+    "- When the issue changes behaviour that an existing test checks, put that test in changed_tests "
+    "(never leave the test out of the validations): with replace (the new source of the tests that change, nothing else of the file is sent; the usual way) or with the file's "
+    "whole new content when most of it changes. Its tests whose expectation changes are required and must fail "
     "now; every other test of the file stays and still passes, and its code stays as it is. A test you take out goes "
-    "in removed, a test function whose code you change without requiring it goes in modified, each with a reason. "
+    "in removed (content only), a test function whose code you change without requiring it goes in modified, each with a reason. "
     "Never add a skip or xfail. Only test_*.py files can be changed; at most " + str(ch.MAX_FILES) + ". One entry "
-    "per existing file, with its whole new content (content) or the code to add (append); a file that does not exist yet is a new test (new_tests), never "
+    "per existing file, with replace (changed tests), content (the whole new file) or append (the code to add); a file that does not exist yet is a new test (new_tests), never "
     "a changed one; leave changed_tests out when no existing test changes.",
     "- The issue may end with a clash list headed `A human loosens these existing tests first`. That heading is the harness's wording for a list of old tests the issue contradicts. It does NOT tell you to leave "
-    "them as they are: such a test is changed in THIS draft through changed_tests (its new content describes the behaviour the issue asks for; it is required and must fail now), and a human reads the rewrite at "
+    "them as they are: such a test is changed in THIS draft through changed_tests, with replace (its new source describes the behaviour the issue asks for; it is required and must fail now), and a human reads the rewrite at "
     "the approval. Leaving it unchanged, or writing a new test that covers the same ground, makes the code job fail on that old test, because every old test must still pass. A reviewer's note that asks "
     "you to rewrite such a test is a request to do exactly this.",
     "- Put in unverifiable what the issue asks that no test checks; it is a note for the reviewer, never a pass.",
@@ -1414,7 +1424,8 @@ def build_graph(cfg, run_dir, log, checkpointer, inputs, *, root, crash_at=None,
                 # 4: SPEC_VITEST_FULL_REGRESSION amendment 1 (the harness's old_tests_* validations)
                 # 5: SPEC_DRAFTER_FORM_FIXES (ids, new tests protected, globs that protect nothing)
                 # 6: SPEC_DRAFTER_NOTES (the `notes` field and its rule: every step key changes, a memo of a 5 is never reused)
-                "SubmitDraft": f"6:{tool_version(scfg, [env])}", "ReviseDraft": f"6:{tool_version(scfg, [env])}"}
+                # 7: SPEC_CHANGED_REPLACE (changed_tests `replace`: the schema and the rules change every step key; merge when no drafter stage is live)
+                "SubmitDraft": f"7:{tool_version(scfg, [env])}", "ReviseDraft": f"7:{tool_version(scfg, [env])}"}
     common = dict(log=log, retry=cfg["retry"], memo=memo, crash_at=crash_at, crash_marker=str(run_dir / ".crashed"))
     task_id = f"draft:{inputs['intake']}"
 
