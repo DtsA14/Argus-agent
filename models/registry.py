@@ -178,6 +178,27 @@ def _openai_compatible(ref, pcfg, params):
     return ChatOpenAI(model=ref.model, api_key=_api_key(ref, pcfg), base_url=pcfg["base_url"], **params)
 
 
+GEMINI_PARAMS = {"thinking_level", "temperature", "max_retries", "timeout"}
+
+
+@register_kind("gemini")
+def _gemini(ref, pcfg, params):
+    """SPEC_GEMINI_NATIVE_PROVIDER Rev 1: Google's native endpoint, text only. A role must set `thinking_level`; an unknown param is an error, never ignored."""
+    from .gemini import THINKING_LEVELS, BASE_URL, GeminiChat
+    extra = sorted(set(params) - GEMINI_PARAMS)
+    if extra:
+        raise ConfigError(f"{ref.provider}: kind gemini takes the params {sorted(GEMINI_PARAMS)}, not {extra}")
+    level = params.get("thinking_level")
+    if level not in THINKING_LEVELS:
+        raise ConfigError(f"{ref.provider}: a gemini role must set params.thinking_level, one of {list(THINKING_LEVELS)}")
+    kw = {"model_name": ref.model, "api_key": _api_key(ref, pcfg), "base_url": pcfg.get("base_url", BASE_URL), "thinking_level": level}
+    if params.get("temperature") is not None:
+        kw["temperature"] = params["temperature"]
+    if params.get("timeout") is not None:
+        kw["timeout"] = float(params["timeout"])
+    return GeminiChat(**kw)
+
+
 @register_kind("fake")
 def _fake(ref, pcfg, params):
     """Scripted model for tests and offline demos: no network, no key. The script is a JSON file whose
@@ -216,6 +237,8 @@ def build_chat_model(cfg, role):
 def list_models(cfg, provider):
     """Ask the provider which model ids it offers (needs its API key)."""
     pcfg = cfg["providers"][provider]
+    if pcfg["kind"] == "gemini":                  # the OpenAI client below would send the key as a Bearer token to Google's endpoint, which refuses AQ. keys (SPEC_GEMINI_NATIVE_PROVIDER Rev 1, 12)
+        raise NotImplementedError("listing models is not supported for the gemini provider")
     key = _api_key(ModelRef(provider, ""), pcfg)
     if pcfg["kind"] == "anthropic":
         import anthropic

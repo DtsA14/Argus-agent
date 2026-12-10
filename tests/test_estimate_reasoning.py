@@ -50,8 +50,11 @@ HEURISTIC = {"openai": ("openai:gpt-test", {}), "openai_compatible": ("local:som
              "deepseek": (DEEPSEEK, {})}
 
 
+OWN = {"gemini"}          # counted by the heuristic too; its request is not an OpenAI payload, so it has its own test (tests/test_gemini_provider.py)
+
+
 def test_every_adapter_kind_is_placed():
-    assert set(registry.BUILDERS) == EXACT | NOT_SENT | set(HEURISTIC)
+    assert set(registry.BUILDERS) == EXACT | NOT_SENT | set(HEURISTIC) | OWN
 
 
 @tool
