@@ -288,6 +288,21 @@ Everything lives in `config.yaml` (`providers`, `roles`, `prices`).
 - Add an OpenAI-style provider: add an entry with `kind: openai_compatible` and a `base_url`. No code.
 - Add a brand-new kind of provider: `@register_kind("name")` in `models/registry.py`.
 
+### Gemini (native endpoint, since 2026-12-10)
+
+`kind: gemini` (`models/gemini.py`) talks to Google's own `generateContent`, not the OpenAI-compatible endpoint (AI Studio keys start with `AQ.` and that endpoint refuses them).
+Key: `GEMINI_API_KEY`, from a project with an active billing account (paid terms: prompts are not used to improve Google's products). What the adapter does that others do not:
+
+- **Thinking.** The role's `params: {thinking_level: low|medium|high}` is required (the model cannot think nothing). Thinking tokens are reported apart and billed as output: they are added to the
+  output tokens so the ledger does not undercount.
+- **Tools and thought signatures.** `bind_tools` sends function declarations; a reply's `parts` are kept verbatim in the message (`additional_kwargs["gemini_parts"]`) and carried by the step memo
+  (`harness/steps.py`), because Google refuses a later call that does not send each signature back unchanged. A resumed run therefore sends the same request.
+- **Live roles.** The drafter and the PRD writer run on `gemini:gemini-4-hydrogen` at `medium`. The measurement is in `pilots/gemini_drafter_v0/RESULT.md` (one draft per level on pos-kafe issue 6;
+  not a proof); the rollback to DeepSeek is written in the comments of `config.yaml` next to each role.
+- **Check it live:** `python scripts/argus.py gemini-tools-check <dir> --key-file gemini=PATH --yes` runs one made-up two-tool task (no repository data) and prints calls, signature and cost.
+- **Keys in the chat.** The chat gives each job one key file. A stage whose model is of another provider finds that provider's own file in `ARGUS_KEY_FILE_<PROVIDER>` (for example
+  `ARGUS_KEY_FILE_GEMINI`, set in the chat service's environment); a key of the wrong shape is refused before anything is sent (`docs/reviews/SPEC_PROVIDER_KEY_ENV.md`).
+
 ## Verify against the real APIs (needs your keys)
 
     python scripts/smoke_models.py                  # key, model id, chat, tool calling, cost per role
@@ -299,4 +314,6 @@ Prices are public figures from mid-Oct 2026; an empty price means cost shows as 
 ## Notes
 
 - DeepSeek charges 2x on weekdays 01-04 and 06-10 UTC (08-11 and 13-17 WIB); `models/pricing.py` models this.
+- Gemini 4 Hydrogen costs $1.50 input, $7.50 output (thinking included) and $0.075 cached input per million tokens, about 10 times DeepSeek: a drafter draft was $0.23 at `medium` in the pilot,
+  and the PRD writer's turn cap is $2.00 (a PRD job $4.00) because one call at the largest context can reserve about $0.93.
 - Checkpoints use `durability="sync"` so a hard crash does not lose the last step.
