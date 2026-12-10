@@ -205,7 +205,7 @@ def test_an_ordinary_repository_keeps_its_old_path(tmp_path):
     assert job.data["state"] == pj.AWAITING_HUMAN and job.data["inputs"]["environment"] == tpw.ENV and "text_only" not in job.data["inputs"]
     assert "snapshot" not in job.data
     spec = json.loads(rp.read_folder(pj.folder_of(job, "w1"))["issues.json"])
-    assert spec["max_usd"] == 2.0
+    assert spec["max_usd"] == 2 * float(env.cfg["issue_writer"]["code_max_usd"])
 
 
 def test_a_name_that_is_in_neither_list_is_refused(tmp_path):

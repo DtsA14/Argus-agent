@@ -21,6 +21,7 @@ from router import issue as ri  # noqa: E402
 from router import job as rj  # noqa: E402
 from router import prd as rp  # noqa: E402
 from router import prd_job as pj  # noqa: E402
+CODE_CAP = float(__import__('runner').load_config()['issue_writer']['code_max_usd'])    # the cap of a queue's code job: a queue's money is items x this (1.00 until 2026-12-10, PENDING H61)
 from router import queue as rq  # noqa: E402
 from router import stage_data as sd  # noqa: E402
 from runner import load_config  # noqa: E402
@@ -121,7 +122,7 @@ def test_a_good_turn_writes_a_folder_that_prd_check_passes(tmp_path):
     found, parsed = rp.check(files, cfg=env.cfg, queues_dir=env.queues, jobs_dir=env.jobs)
     assert [t for lvl, t in found if lvl == rp.BLOCK] == [] and parsed["valid"] is not None
     spec = json.loads(files["issues.json"])
-    assert spec["repo"] == "demo" and spec["commit"] == env.job().data["inputs"]["commit"] and spec["max_usd"] == 2.0
+    assert spec["repo"] == "demo" and spec["commit"] == env.job().data["inputs"]["commit"] and spec["max_usd"] == 2 * CODE_CAP
     assert [it["n"] for it in spec["items"]] == [1, 2] and set(spec) == {"repo", "commit", "max_usd", "items"}
     assert {k for it in spec["items"] for k in it} <= {"n", "paths", "fields"}      # touches/creates/clashes stay out
     assert b"show_date" in files["PRD.md"] and files["issue-1.md"].decode().startswith("Show the date on the card")
@@ -166,7 +167,7 @@ def test_money_commit_and_repo_are_never_the_models_to_set(tmp_path, extra):
     env = Env(tmp_path, [submit(prd_args(**extra)), submit(prd_args())])
     job = env.new()
     assert job.data["state"] == pj.AWAITING_HUMAN and len(env.rejections()) == 1 and "unknown key" in env.rejections()[0]
-    assert json.loads((folder(job) / "issues.json").read_text())["max_usd"] == 2.0
+    assert json.loads((folder(job) / "issues.json").read_text())["max_usd"] == 2 * CODE_CAP
 
 
 def test_an_unknown_key_in_an_item_or_a_path_is_refused(tmp_path):
@@ -377,7 +378,7 @@ def test_a_repository_state_refusal_inside_the_turn_blocks_it_without_a_rejectio
 
 def test_new_refuses_a_moved_head_or_a_waiting_queue_without_a_job_or_a_model_call(tmp_path):
     env = Env(tmp_path, [submit()])
-    q = rq.new(repo="demo", commit=env.head(), max_usd=1.0, issues=["An issue that is long enough to be one."],
+    q = rq.new(repo="demo", commit=env.head(), max_usd=CODE_CAP, issues=["An issue that is long enough to be one."],
                cfg=env.cfg, deps=env.deps, queues_dir=env.queues, jobs_dir=env.jobs)
     with pytest.raises(rj.Refused, match="not finished"):
         env.new()
@@ -506,7 +507,7 @@ def test_status_names_the_check_line_the_touches_and_the_creates(tmp_path):
     assert f"argus prd check {folder(job)}" in text and "(prd)" in text
     assert "issue 1 'Show the date on the card': touches ['export const']; creates ['show_date']; 0 clash(es)" in text
     assert "issue 2 'Show the time next to the date': touches ['show_date']; creates ['show_time']" in text and REPLY in text
-    assert "proposed queue money $2.00" in text and f"read: {folder(job).resolve()}/PRD.md" in text
+    assert f"proposed queue money ${2 * CODE_CAP:.2f}" in text and f"read: {folder(job).resolve()}/PRD.md" in text
 
 
 def test_the_public_snapshot_publishes_state_and_money_never_the_texts(tmp_path):
@@ -698,7 +699,7 @@ def test_the_queue_refuses_an_issue_over_item_max_and_takes_one_at_it(tmp_path):
     for n, ok in ((5000, True), (5001, False)):
         got = None
         try:
-            rq.validate_new(repo="demo", commit="0" * 40, max_usd=1.0, issues=["x" * n], cfg={**cfg, "issue_writer": {**cfg["issue_writer"], "repos": {"demo": {"path": str(tmp_path), "environment": ENV}}}},
+            rq.validate_new(repo="demo", commit="0" * 40, max_usd=CODE_CAP, issues=["x" * n], cfg={**cfg, "issue_writer": {**cfg["issue_writer"], "repos": {"demo": {"path": str(tmp_path), "environment": ENV}}}},
                             queues_dir=tmp_path / "q", jobs_dir=tmp_path / "j")
         except Exception as e:
             got = str(e)
