@@ -21,12 +21,15 @@ from router import reason as rreason
 from router import stage_data as sd
 from router.cards import UI_ID
 
-ACTIONS = ("prd_reply", "patch_read_run", "code_apply")
+ACTIONS = ("prd_reply", "patch_read_run", "code_apply", "examples_read_run", "examples_accept")
 DAY = 24 * 3600
 AUDIT_NET_BYTES = 1 << 20
 READS_PER_DAY = 2                                   # SPEC_CHAT_APPLY_REPLY K5: a belt over the job's total cap, which already makes a re-run buy nothing
 DEFAULT_READ_CAP_USD = 0.20
 READ_CAP_MAX_USD = 2.0                              # `patch_read_run.run` refuses a cap above 2
+DEFAULT_EXAMPLES_CAP_USD = 0.30                     # SPEC_CHAT_EXAMPLES_READ 3: the TOTAL of one turn's number readings (`examples-read-run --cap-usd`; at most 2 there too)
+EXAMPLES_MIN_CALL_USD = 0.02                        # a guess, not a measurement: the pair costs about $0.003 an item; less than this left buys no reading
+ACCEPT_ITEMS_MAX = 10                               # SPEC_CHAT_EXAMPLES_READ 9 (Rev 3, 1): one `examples-accept` process a second each on the single-threaded server
 PATCH_TEXT_MAX = 512 * 1024                         # a patch the page cannot show whole is not applied from here (SPEC_CHAT_APPLY_REPLY 12 F7)
 SHA12 = re.compile(r"[0-9a-f]{12}")
 SHA64 = re.compile(r"[0-9a-f]{64}")
@@ -150,17 +153,18 @@ class ApplyReply:
         except (OverflowError, ValueError):
             return DEFAULT_READ_CAP_USD
 
-    def _billed(self, job_id):
-        """The patch readings' ledger of the job, as the run itself counts it (`reconcile_ledger`); (usd, complete). Read through the job's directory descriptor, never through a link."""
+    def _billed(self, job_id, ledger=None):
+        """The patch readings' ledger of the job (or the named ledger file of a PRD turn's number readings), as the run itself counts it (`reconcile_ledger`); (usd, complete). Read through the job's directory descriptor, never through a link."""
         from harness.llm import reconcile_ledger
         from router.patch_read_run import LEDGER
+        name = ledger or LEDGER                         # the patch ledger unless a PRD turn's examples ledger is named
         try:
             sfd = os.open(self.a.jobs_dir, os.O_RDONLY | os.O_DIRECTORY)
             try:
                 jfd = sd._open_dir(job_id, sfd)
                 try:
                     try:
-                        raw = sd._read_at(jfd, LEDGER, limit=LEDGER_MAX)
+                        raw = sd._read_at(jfd, name, limit=LEDGER_MAX)
                     except FileNotFoundError:
                         return 0.0, True
                 finally:
@@ -170,7 +174,7 @@ class ApplyReply:
             totals = reconcile_ledger([json.loads(ln) for ln in raw.decode("utf-8").splitlines() if ln.strip()])[1]
             return float(totals["usd"]), bool(totals["usd_complete"])
         except Exception:
-            raise self._no(503, "cap", "the patch readings' ledger cannot be read") from None
+            raise self._no(503, "cap", f"the {'number' if ledger else 'patch'} readings' ledger cannot be read") from None
 
     def reads_today(self, job_id, now):
         """How many `patch_read_run` this chat confirmed for the job in the last 24 hours, from its audit file (the `attempt` line, written before the run starts)."""
@@ -265,6 +269,189 @@ class ApplyReply:
                  "note": "two models (not a person) read the patch; what they say is not proof that it is right. The run stops by itself when a call would pass the cap, and a reading that "
                          "already stands is not read again"},
                 {"job": job_id, "cap": cap})
+
+    # ---- examples_read_run and examples_accept (SPEC_CHAT_EXAMPLES_READ Rev 3) -------------------------------------------------
+
+    def examples_cap(self):
+        v = (self.a.cfg.get("chat") or {}).get("examples_read_cap_usd", DEFAULT_EXAMPLES_CAP_USD)
+        try:
+            if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 < float(v) <= READ_CAP_MAX_USD:
+                return DEFAULT_EXAMPLES_CAP_USD
+            return float(v)
+        except (OverflowError, ValueError):
+            return DEFAULT_EXAMPLES_CAP_USD
+
+    def _prd_plan(self, job_id):
+        """The facts of a PRD plan both actions need, and their shared refusals: a PRD job (404), not about Argus, waiting for the human, nothing running for it, no APPROVED queue
+        (a queue the plan made but the money has not been released for still needs the readings)."""
+        a = self.a
+        f = a.plans.facts(job_id)
+        a.plans.refuse_text_only(f["data"])
+        if f["data"].get("state") != pj.AWAITING_HUMAN:
+            raise self._no(409, "state", f"job {f['job']} is {f['data'].get('state')}: the numbers are read while the plan waits for the human")
+        if a.spawner.busy(f["job"]):
+            raise self._no(409, "busy", "a run (the readers, or the writer) is going on for this job")
+        q, _ok = a.plans.queue_of(f)
+        if q is not None and q.get("approved"):
+            raise self._no(409, "queue", f"queue {q['id']} is already approved: its money step stands on the readings that were there")
+        return f
+
+    def _examples_state(self, f):
+        """(to_read, concerns): which items `examples-read-run --all` would read, as it decides (`_slots`, `decide`), and which items hold concerns a human may accept, as
+        `examples-accept --show` decides (`concerns_of`, `accepted_for`). Never from the card's `read` field. Any item that cannot be set up refuses the whole card (a damaged
+        note file, a changed folder): `run()` stops there too."""
+        from router import examples_read as ers
+        from router import examples_read_run as erun
+        jobs_dir, job_id = self.a.jobs_dir, f["job"]
+        to_read, concerns = [], []
+        for n in range(1, int(f["n"]) + 1):
+            try:
+                s1, s2, _info = erun._slots(jobs_dir, job_id, n)
+                ask, _why = erun.decide(s1, s2, erun.FIRST, erun.SECOND)
+                if ask:
+                    to_read.append(n)
+                found, info = ers.concerns_of(jobs_dir, job_id, n)
+                if found and ers.accepted_for(jobs_dir, job_id, n) is None:
+                    concerns.append({"n": n, "found": found, "bundle_sha256": info["bundle_sha256"], "concerns_sha256": ers.concerns_digest(found)})
+            except ers.NoExamples:
+                continue                                           # an item with no examples has nothing to read and nothing to accept
+            except (rj.Refused, OSError, ValueError, KeyError, TypeError):
+                raise self._no(409, "read", f"item {n} cannot be set up for a reading now (a damaged note file, a changed folder or an unreadable item): look at it in the terminal") from None
+        return to_read, concerns
+
+    def _ledger_events(self, job_id, name):
+        """The decoded lines of one ledger file of the job, through the descriptors; [] when there is none or it cannot be read."""
+        try:
+            sfd = os.open(self.a.jobs_dir, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                jfd = sd._open_dir(job_id, sfd)
+                try:
+                    raw = sd._read_at(jfd, name, limit=LEDGER_MAX)
+                finally:
+                    os.close(jfd)
+            finally:
+                os.close(sfd)
+        except (OSError, ValueError):
+            return []
+        out = []
+        for ln in raw.decode("utf-8", "replace").splitlines():
+            try:
+                e = json.loads(ln)
+            except ValueError:
+                continue
+            if isinstance(e, dict):
+                out.append(e)
+        return out
+
+    def examples_reads_today(self, job_id, turn, now):
+        """How many `examples_read_run` this chat confirmed for the job in the last 24 hours, from its audit (this action's own count, never the patch readers'), minus the runs in
+        which no model call succeeded. A run is the window from one confirm to the next confirm for the job (or now); it failed when the turn's examples ledger holds no `llm_call` with
+        status ok whose `ts` falls inside it (the ledger has no run-start event)."""
+        from router import examples_read_run as erun
+        from router.chat_actions import parse_time
+        stamps = []
+        for r in self._audit_lines():
+            try:
+                if r.get("action") == "examples_read_run" and r.get("attempt") == "confirm" and r.get("job") == job_id:
+                    at = parse_time(r["at"])
+                    if at >= now - DAY:
+                        stamps.append(at)
+            except (KeyError, TypeError, ValueError, AttributeError):
+                continue
+        stamps.sort()
+        events = [e for e in self._ledger_events(job_id, erun.ledger_name(turn)) if e.get("event") == "llm_call" and e.get("status") == "ok"
+                  and isinstance(e.get("ts"), (int, float)) and not isinstance(e.get("ts"), bool)]
+        failed = 0
+        for i, start in enumerate(stamps):
+            end = stamps[i + 1] if i + 1 < len(stamps) else float("inf")
+            if not any(start <= e["ts"] < end for e in events):
+                failed += 1
+        return max(0, len(stamps) - failed)
+
+    def build_examples_read(self, params):
+        from router import examples_read_run as erun
+        a = self.a
+        if set(params) != {"job"}:
+            raise self._no(400, "form", "running the number readers takes the job and nothing else")
+        f = self._prd_plan(params["job"])
+        to_read, _concerns = self._examples_state(f)
+        if not to_read:
+            raise self._no(409, "read", "nothing to read: every item with numbers has its two readings (concerns the readers wrote are the human's to accept, not to read again)")
+        self._need_reader_key()
+        t = f["turn"]
+        if self.examples_reads_today(f["job"], t["turn"], a.clock()) >= READS_PER_DAY:
+            raise self._no(409, "limit", f"the number readers were run {READS_PER_DAY} times for this job in the last 24 hours")
+        cap = self.examples_cap()
+        billed, complete = self._billed(f["job"], erun.ledger_name(t["turn"]))
+        if not complete:
+            raise self._no(409, "cap", "the number readings' ledger is not complete (a call without a price): read from the terminal")
+        remaining = cap - billed
+        if remaining < EXAMPLES_MIN_CALL_USD:
+            raise self._no(409, "cap", f"${max(remaining, 0.0):.4f} is left of the cap of this turn's number readings (${cap:.2f}): not enough for a reading")
+        card = {"action": "examples_read_run", "title": "Run the number readers", "job": f["job"], "turn": t["turn"], "folder_sha": t["folder_sha"], "items": to_read,
+                "reader_ids": [erun.reader_id(erun.FIRST), erun.reader_id(erun.SECOND)], "cap_usd": cap, "billed_usd": round(billed, 6), "remaining_usd": round(remaining, 6),
+                "note": "two models (not a person) read the numbers of the listed items; what they say is not proof that the numbers are right. The run stops by itself when a call would pass "
+                        "the cap, and a reading that already stands is not read again. If both say ok the plan can be accepted; if one says concerns, the concerns are yours to accept in writing"}
+        return card, {"job": f["job"], "cap": cap}
+
+    @staticmethod
+    def _item_list(text):
+        if not isinstance(text, str) or not re.fullmatch(r"[0-9]{1,3}(,[0-9]{1,3})*", text):
+            return None
+        out = [int(x) for x in text.split(",")]
+        return out if len(set(out)) == len(out) and len(out) <= ACCEPT_ITEMS_MAX and all(n >= 1 for n in out) else None
+
+    def build_examples_accept(self, params):
+        from router import examples_read as ers
+        from router.chat_actions import scrub, strip_refused
+        if set(params) != {"job", "reason", "items"}:
+            raise self._no(400, "form", "accepting the number readers' concerns takes the job, the reason and the items you ticked, and nothing else")
+        items = self._item_list(params["items"])
+        if items is None:
+            raise self._no(400, "form", f"items is the list of item numbers you ticked, such as 1,3 (at most {ACCEPT_ITEMS_MAX}, no repeats)")
+        try:
+            reason = rreason.check(params["reason"], "the reason")
+        except rj.Refused as e:
+            raise self._no(400, "form", strip_refused(str(e))) from None
+        f = self._prd_plan(params["job"])
+        if max(items) > int(f["n"]):
+            raise self._no(409, "read", f"the plan has {f['n']} items")
+        _to_read, concerns = self._examples_state(f)
+        have = {c["n"]: c for c in concerns}
+        missing = [n for n in items if n not in have]
+        if missing:
+            raise self._no(409, "read", "item " + ", ".join(map(str, missing)) + " has no concerns to accept now (already accepted, no pair of fresh readings by two readers, or the bundle changed)")
+        t = f["turn"]
+        shown = []
+        for n in items:
+            c = have[n]
+            shown.append({"n": n, "bundle_sha256": c["bundle_sha256"], "concerns_sha256": c["concerns_sha256"],
+                          "concerns": [{"reader_id": scrub(str(e["reader"].get("id") or "claude")), "verdict": e["verdict"], "sources": [scrub(str(x)) for x in e.get("sources") or []][:5],
+                                        "note": scrub(str(e.get("note") or ""))[:500]} for _slot, e in c["found"]]})
+        card = {"action": "examples_accept", "title": "Accept the number readers' concerns", "job": f["job"], "turn": t["turn"], "folder_sha": t["folder_sha"], "items": shown,
+                "reason": reason, "label": ers.ACCEPT_LABEL,
+                "note": "this applies to every item listed: it records your reason as your written acceptance of what the two readers (models, not people) said. It changes nothing in the plan and spends nothing"}
+        return card, {"job": f["job"], "items": [{"n": x["n"], "bundle_sha256": x["bundle_sha256"], "concerns_sha256": x["concerns_sha256"]} for x in shown], "reason": reason}
+
+    def examples_offer(self, job_id, why):
+        """What the Accept panel offers when its 'read' gate refuses: the readers first (when the read card would build), else the acceptance of the concerns that qualify; None
+        when neither. Never raises; the page offers nothing the builders would refuse."""
+        try:
+            card, _rp = self.build_examples_read({"job": job_id})
+            self.a.check_cap(card)
+            return {"action": "examples_read_run", "why": why}
+        except self.Refusal:
+            pass
+        except Exception:
+            return None
+        try:
+            f = self._prd_plan(job_id)
+            _to_read, concerns = self._examples_state(f)
+        except Exception:
+            return None
+        if concerns:
+            return {"action": "examples_accept", "why": why, "items": [c["n"] for c in concerns]}
+        return None
 
     # ---- code_apply ---------------------------------------------------------------------------------------------------------
 
@@ -446,19 +633,36 @@ class ApplyReply:
         elif action == "patch_read_run":
             argv = a.with_config(base + ["patch-read-run", "--cap-usd", repr(float(rp["cap"])), "--via", "ui", "--key-file", str(self.reader_key()), "--yes", "--", rp["job"]])
             a.spawner.spawn(rp["job"], argv, None, action="patch_read_run")
-        else:
+        elif action == "examples_read_run":
+            argv = a.with_config(base + ["examples-read-run", "--all", "--cap-usd", repr(float(rp["cap"])), "--via", "ui", "--key-file", str(self.reader_key()), "--yes", "--", rp["job"]])
+            a.spawner.spawn(rp["job"], argv, None, action="examples_read_run")
+        elif action == "examples_accept":
+            from router.chat_actions import strip_refused
+            done = []
+            for it in rp["items"]:                                         # one command per item, in order; the first failure stops the rest (each acceptance stands alone)
+                argv = a.with_config(base + ["examples-accept", "--item", str(int(it["n"])), "--bundle-sha", it["bundle_sha256"], "--concerns-sha", it["concerns_sha256"],
+                                             f"--reason={rp['reason']}", "--", rp["job"]])
+                code, line = a.plans.run(argv)
+                if code != 0:
+                    so_far = f"; accepted before it: {', '.join(map(str, done))}" if done else ""
+                    raise self._no(409, "cli", f"stopped at item {it['n']}: {strip_refused(line or '') or 'the command failed'}{so_far}")
+                done.append(int(it["n"]))
+            return {"job": rp["job"], "accepted": done, "done": True}
+        elif action == "code_apply":
             tail = ["apply", "--read-sha", rp["sha"], "--reader", "argus", "--via", "ui"] + ([f"--accept-concerns={rp['reason']}"] if rp.get("reason") else [])
             if rp.get("then_step"):                                        # SPEC_ACCEPT_PLAN 4: the card said it; the command checks the queue again and the install stands whatever the step does
                 tail += ["--then-step", "--then-step-item", str(int(rp["then_step"]["item"])), "--key-file", str(a.key_file(False)), "--yes"]
             tail += ["--", rp["job"]]
             a.spawner.spawn(rp["job"], a.with_config(base + tail), None, action="code_apply")
+        else:
+            raise self._no(500, "action", "this action has no run")        # an action in the tuple without a branch must never fall into `apply`
         return {"job": rp["job"], "started": True}
 
     # ---- exposure (SPEC_CHAT_APPLY_REPLY 12 F3): the money these two actions can spend, counted from the audit, not from a list that forgets after 10 minutes ---------------
 
     @staticmethod
     def exposure_of(card):
-        if card["action"] == "patch_read_run":
+        if card["action"] in ("patch_read_run", "examples_read_run"):
             return float(card["remaining_usd"])
         if card["action"] == "prd_reply" and not card.get("counted"):
             return float(card["turn_cap_usd"])
@@ -471,7 +675,7 @@ class ApplyReply:
         total = 0.0
         for r in self._audit_lines():
             try:
-                if r.get("action") in ("prd_reply", "patch_read_run") and r.get("attempt") == "confirm":
+                if r.get("action") in ("prd_reply", "patch_read_run", "examples_read_run") and r.get("attempt") == "confirm":
                     if parse_time(r["at"]) >= now - DAY:
                         total += finite_usd(r.get("usd") or 0)
             except (KeyError, TypeError, AttributeError):

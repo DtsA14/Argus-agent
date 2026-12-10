@@ -337,12 +337,14 @@
                 draft_redraft: "A drafter writes the tests and the contract of this issue again, told your note as yours. Nothing is approved or applied; you decide on the new draft yourself.",
                 draft_approve: "Let the agent write the code from this draft of the queue. It only prepares a patch; nothing is installed.", patch_read_run: "Have two models read the patch. They only read.",
                 code_apply: "Install the patch into the repository as one commit on this machine. Nothing is pushed.",
+                examples_read_run: "Two models (not people) read the numbers of the plan's examples, one after the other. They only read; nothing in the plan or the repository changes.",
+                examples_accept: "Write down, in your own words, that you accept what the two readers said about the numbers. It changes nothing in the plan and spends nothing.",
                 plan_accept: "Three things in a row: accept this plan, release the queue's money, start the drafter of issue 1. You still decide on every draft and every install yourself.",
                 project_research_new: "A model reads a read-only copy of the project and answers your question with quotes from the files. It changes nothing and writes no code." };
-  var CAP_KEY = { draft_redraft: "drafter_cap_usd", issue_new: "turn_cap_usd", issue_start: "job_cap_usd", job_approve: "agent_cap_usd", patch_read_run: "remaining_usd", project_research_new: "job_cap_usd" };
+  var CAP_KEY = { draft_redraft: "drafter_cap_usd", issue_new: "turn_cap_usd", issue_start: "job_cap_usd", job_approve: "agent_cap_usd", patch_read_run: "remaining_usd", examples_read_run: "remaining_usd", project_research_new: "job_cap_usd" };
   function renderCard(prep, done) {
     var card = prep.card;
-    var applies = card.action === "prd_reply" || card.action === "patch_read_run" || card.action === "code_apply";      // SPEC_CHAT_APPLY_REPLY: the plan page's reply and the install card's two buttons
+    var applies = card.action === "prd_reply" || card.action === "patch_read_run" || card.action === "code_apply" || card.action === "examples_read_run" || card.action === "examples_accept";      // SPEC_CHAT_APPLY_REPLY: the plan page's reply and the install card's two buttons
     var c = el("article", "card");
     var tech = el("div", "tech");                       // F48: the technical rows go in a fold; the plain sentence, the flags, the blocks of the draft and the money stay on top
     c.appendChild(el("h2", null, card.title));
@@ -353,6 +355,25 @@
     if (card.change_view) { changeView(c, card.change_view); }
     if (card.then_step) { say(c, "mesin", "then, by itself", "After the install, the drafter of issue " + String(card.then_step.item) + " starts by itself (at most " + usd(card.then_step.drafter_cap_usd) + "). Its draft still waits for you.", "say warn"); }          // F63 (SPEC_ACCEPT_PLAN 4): the card says what the confirm also starts
     if (card.readers) { fact(c, "Then, by itself", String(card.readers.note)); if (card.readers.auto === true) { fact(c, "Readers' money, at most", usd(card.readers.remaining_usd)); } }       // SPEC_AUTO_PATCH_READERS: the server's words, as text       // SPEC_FOREMAN_STEPS D3: the draft in plain blocks, to compare with what you asked for
+    if (card.action === "examples_read_run") {              // SPEC_CHAT_EXAMPLES_READ: the items the run will read and the two models, as text
+      fact(c, "Items to read", (card.items || []).join(", "));
+      fact(tech, "Readers", (card.reader_ids || []).join(", then "));
+      if (card.note) { c.appendChild(el("p", "note", String(card.note))); }
+    }
+    if (card.action === "examples_accept") {                // the notes are the readers' (models'), shown as text and labelled; the reason is the person's own
+      (card.items || []).forEach(function (it) {
+        var box = el("div", "block");
+        box.appendChild(el("h3", null, "Issue " + String(it.n)));
+        (it.concerns || []).forEach(function (cn) {
+          say(box, "model", String(cn.verdict) + " by " + String(cn.reader_id) + " (written by a model; sources: " + ((cn.sources || []).join(", ") || "none") + ")", cn.note, "say");
+        });
+        fact(tech, "Issue " + String(it.n) + " bundle / concerns", String(it.bundle_sha256).slice(0, 12) + " / " + String(it.concerns_sha256).slice(0, 12));
+        c.appendChild(box);
+      });
+      fact(c, "Your reason", String(card.reason || ""));
+      if (card.label) { c.appendChild(el("p", "note", String(card.label))); }
+      if (card.note) { c.appendChild(el("p", "note", String(card.note))); }
+    }
     LABELS.forEach(function (kv) {
       var v = card[kv[0]];
       if (v === undefined || v === null || v === "") { return; }
@@ -430,7 +451,7 @@
         c.appendChild(el("h2", null, "Started"));
         if (r.job) { fact(c, "Job", r.job); }
         if (card.action === "plan_accept") { acceptResult(c, r); }
-        c.appendChild(el("p", "note", card.action === "plan_accept" ? "You decide on each draft yourself, and on each install." : card.action === "queue_go" ? "Queue money is released up to the limit on the card. Nothing runs yet; start the first issue from the queue card in the Queue tab." : card.action === "prd_reply" ? "The writer is writing the plan again (one turn). It appears on the plan card; an approval of the old plan no longer counts." : card.action === "patch_read_run" ? "The two readers are running (a few minutes). Their notes appear on the install card." : card.action === "code_apply" ? "The command is running. It makes one commit in the repository on this machine: nothing is pushed or deployed. The job state shows on the install card." : card.action === "job_approve" ? "The code agent is running (5 to 17 minutes). Nothing is applied. When it finishes, the job shows in Decisions with an Open install card button." : card.draft_sha ? "The code agent is running (5 to 17 minutes). The result appears on the queue card; the install card then offers the readers and the install." : (card.queue && card.item) ? "The drafter is writing tests and the contract (a few minutes). The draft appears on the queue card; you still confirm it yourself." : card.action === "prd_new" && card.counts ? "The PRD about Argus is being written (one turn, text only). It appears in the Queue tab as text: there is no plan to accept and no queue." : card.action === "prd_new" ? "The PRD is being written (one turn). The result appears in the Queue tab. A refusal before the job is made (queue waiting, repo changed) shows only in the terminal. Running the queue is still done from the terminal." : card.action === "project_research_new" ? "The reader is reading a read-only copy of the project (a few minutes). The answer appears in the project list." : card.action === "research_new" ? "The result is in the research list." : (card.action.indexOf("job_") === 0 ? "Decision recorded; the job state is in the Decisions tab." : "The result is in the issue list.")));
+        c.appendChild(el("p", "note", card.action === "plan_accept" ? "You decide on each draft yourself, and on each install." : card.action === "queue_go" ? "Queue money is released up to the limit on the card. Nothing runs yet; start the first issue from the queue card in the Queue tab." : card.action === "prd_reply" ? "The writer is writing the plan again (one turn). It appears on the plan card; an approval of the old plan no longer counts." : card.action === "patch_read_run" ? "The two readers are running (a few minutes). Their notes appear on the install card." : card.action === "examples_read_run" ? "The two number readers are running (a few minutes). When they finish, press Accept plan again: it opens, or it offers to accept their concerns." : card.action === "examples_accept" ? "Your acceptance is recorded for the items on the card. Press Accept plan again." : card.action === "code_apply" ? "The command is running. It makes one commit in the repository on this machine: nothing is pushed or deployed. The job state shows on the install card." : card.action === "job_approve" ? "The code agent is running (5 to 17 minutes). Nothing is applied. When it finishes, the job shows in Decisions with an Open install card button." : card.draft_sha ? "The code agent is running (5 to 17 minutes). The result appears on the queue card; the install card then offers the readers and the install." : (card.queue && card.item) ? "The drafter is writing tests and the contract (a few minutes). The draft appears on the queue card; you still confirm it yourself." : card.action === "prd_new" && card.counts ? "The PRD about Argus is being written (one turn, text only). It appears in the Queue tab as text: there is no plan to accept and no queue." : card.action === "prd_new" ? "The PRD is being written (one turn). The result appears in the Queue tab. A refusal before the job is made (queue waiting, repo changed) shows only in the terminal. Running the queue is still done from the terminal." : card.action === "project_research_new" ? "The reader is reading a read-only copy of the project (a few minutes). The answer appears in the project list." : card.action === "research_new" ? "The result is in the research list." : (card.action.indexOf("job_") === 0 ? "Decision recorded; the job state is in the Decisions tab." : "The result is in the issue list.")));
         var close = el("button", null, "Close");
         close.type = "button";
         close.addEventListener("click", function () { removeCard(c); });
@@ -513,7 +534,7 @@
         if (mode === "manager") {
           if (body.action === "manager_new") { mgr.expect = 12; mgr.want = r.job || null; mgr.newTopic = false; loadManager(); }
           else if ((body.action === "issue_new" || body.action === "prd_new" || body.action === "project_research_new") && r.job) { fastReload(); }                    // F48: stay in the chat: the writer's steps come under the conversation       // the writer is working on it: go and watch it; the Started card stays on screen (setMode would drop it)
-          if (body.action === "issue_start" || body.action === "job_approve" || body.action === "patch_read_run" || body.action === "code_apply" || body.action === "issue_reply" || body.action === "prd_reply" || body.action === "plan_accept") { dropInstall(); fastReload(); }          // the step moved on: read the steps again (the next card comes by itself)
+          if (body.action === "issue_start" || body.action === "job_approve" || body.action === "patch_read_run" || body.action === "examples_read_run" || body.action === "examples_accept" || body.action === "code_apply" || body.action === "issue_reply" || body.action === "prd_reply" || body.action === "plan_accept") { dropInstall(); fastReload(); }          // the step moved on: read the steps again (the next card comes by itself)
           return;                                         // research and PRD: the Started card says where it went
         }
         if (mode !== "manager" && (body.action === "prd_new" || body.action === "research_new" || body.action === "issue_new")) {          // F66: a direct request was sent: back to the foreman, the Started card stays
@@ -2397,6 +2418,58 @@
   }
   function buildAcceptPanel(panel, job, acc) {            // acc: the server's `accept` state; the page sends the job, what was ticked or typed and the auto-next choice, nothing else
     clear(panel);
+    if (acc && acc.action === "examples_read_run") {        // SPEC_CHAT_EXAMPLES_READ 5: the numbers have no two agreeing readings yet: the button prepares the card with the money
+      panel.appendChild(el("p", "note", String(acc.why || "")));
+      var rbtn = el("button", "go", "Prepare the number readers");
+      rbtn.type = "button";
+      rbtn.addEventListener("click", function () { prepare({ action: "examples_read_run", job: job }); });
+      panel.appendChild(rbtn);
+      return;
+    }
+    if (acc && acc.action === "examples_accept") {          // the readers' concerns that qualify: the person ticks the items, ticks that they read the concerns, and writes their own reason
+      panel.appendChild(el("p", "note", String(acc.why || "")));
+      panel.appendChild(el("p", "note", "The two readers (models, not people) found concerns. Read their notes on the plan above, then accept them in your own words, or change the issues instead."));
+      var boxes = [];
+      (acc.items || []).forEach(function (n) {
+        var il = el("label", "small");
+        var ib = el("input", "accept-in");
+        ib.type = "checkbox";
+        ib.checked = true;
+        ib.defaultChecked = true;
+        ib.value = String(n);
+        boxes.push(ib);
+        il.appendChild(ib);
+        il.appendChild(document.createTextNode(" Accept the concerns of issue " + String(n)));
+        panel.appendChild(il);
+      });
+      var rl = el("label", "small");
+      var rtick = el("input", "accept-in");
+      rtick.type = "checkbox";
+      rl.appendChild(rtick);
+      rl.appendChild(document.createTextNode(" I read the concerns of the issues I ticked."));          // page side only: the server cannot see this tick, the card says so
+      panel.appendChild(rl);
+      var rwhy = el("input", "reason accept-in");
+      rwhy.type = "text";
+      rwhy.maxLength = 500;
+      rwhy.autocomplete = "off";
+      rwhy.placeholder = "Your reason, in your own words (10 to 500 characters)";
+      rwhy.setAttribute("aria-label", "Reason");
+      panel.appendChild(rwhy);
+      var rgo = el("button", "go", "Prepare the card");
+      rgo.type = "button";
+      var picked = function () { return boxes.filter(function (b) { return b.checked; }).map(function (b) { return b.value; }); };
+      var rready = function () { rgo.disabled = !rtick.checked || rwhy.value.trim().length < 10 || picked().length === 0; };
+      rtick.addEventListener("change", rready);
+      rwhy.addEventListener("input", rready);
+      boxes.forEach(function (b) { b.addEventListener("change", rready); });
+      rready();
+      rgo.addEventListener("click", function () {
+        if (rgo.disabled) { return; }
+        prepare({ action: "examples_accept", job: job, items: picked().join(","), reason: rwhy.value.trim() });
+      });
+      panel.appendChild(rgo);
+      return;
+    }
     if (!acc || acc.action !== "plan_accept") { panel.appendChild(el("p", "note", (acc && acc.why) || "The plan cannot be accepted now.")); return; }
     var stage = acc.stage || [];
     panel.appendChild(el("p", "note", "This will: " + (stage.indexOf("plan") >= 0 ? "accept the plan, " : "") + "release the queue's money, start the drafter of issue 1. You see all of it on the next card before anything runs."));
