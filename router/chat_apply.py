@@ -510,16 +510,19 @@ class ApplyReply:
     def build_apply(self, params, have=None):
         a = self.a
         keys = set(params)
-        if not {"job", "sha"} <= keys or keys - {"job", "sha", "reason"}:
-            raise self._no(400, "form", "an apply takes the job, the sha12 you were shown and, for a concern, your reason")
+        if not {"job", "sha"} <= keys or keys - {"job", "sha", "reason", "allow"}:
+            raise self._no(400, "form", "an apply takes the job, the sha12 you were shown and, for a concern or for failed examples, your reason and the examples")
         job_id, seen = params["job"], params["sha"]
         have = have if have is not None else self._install(job_id)
         card, _raw, disk = have
         if not isinstance(seen, str) or not SHA12.fullmatch(seen) or card.get("patch_sha12") != seen:
             raise self._no(409, "sha", "the patch changed since you saw it: open the card again")
         full = card.get("patch_sha256")
+        allow = self._allow_ids(params, card)
         for c in card.get("checks") or []:
             if c.get("key") != "f" and c.get("ok") is False:
+                if c.get("key") == "b" and allow:                 # SPEC_CHAT_ALLOW_FAILED_EXAMPLES: the one gate a human may pass, and only with exactly the failing ids
+                    continue
                 raise self._no(409, "check", f"({c.get('key')}) {c.get('label')}: {c.get('why')}")
         kind = card.get("patch_read_kind")
         pr_ = card.get("patch_read") if isinstance(card.get("patch_read"), dict) else {}
@@ -529,19 +532,15 @@ class ApplyReply:
             raise self._no(409, "read", "a patch reading was written by a Claude session: apply from the terminal")
         reason = None
         if kind in FINAL_KINDS:
-            if "reason" in params:
+            if allow is None and "reason" in params:
                 raise self._no(400, "form", "both readers were fine: there is nothing to accept, so no reason")
+            if allow is not None:
+                reason = self._typed_reason(params, "examples failed on this patch: write the reason you accept them (10 to 500 characters)")
         elif kind == "concerns" and sec is not None:
             ids = [(r.get("kind"), r.get("id")) for r in readers]
             if len(readers) != 2 or None in [r.get("id") for r in readers] or ids[0] == ids[1]:
                 raise self._no(409, "read", "the two readings are not by two different readers")
-            if "reason" not in params:
-                raise self._no(400, "form", "a reader said concerns: write the reason you accept it (10 to 500 characters)")
-            try:
-                reason = rreason.check(params["reason"], "the reason")
-            except rj.Refused as e:
-                from router.chat_actions import strip_refused
-                raise self._no(400, "form", strip_refused(str(e))) from None
+            reason = self._typed_reason(params, "a reader said concerns: write the reason you accept it (10 to 500 characters)")
         else:
             raise self._no(409, "read", "the patch has no two final readings yet: run the two readers first")
         name, repo = self._repo_ok(job_id)
@@ -558,10 +557,43 @@ class ApplyReply:
                "files": files, "scope_marks": card.get("scope_marks"), "patch_read": pr_, "patch_read_label": card.get("patch_read_label"),
                "declaration": f"I have read the patch {seen}. This is a statement, not a proof that it was read",
                "note": "one commit in the repository on this machine; not pushed, not deployed. The command checks the rest (clean tree, protected files, HEAD, the readings) and says why when it refuses",
-               **({"accepted_concerns": True, "reason": reason} if reason else {})}
+               **({"reason": reason} if reason else {}), **({"accepted_concerns": True} if reason and kind not in FINAL_KINDS else {}),
+               **({"allow_failed": allow, "examples_failed": [x for x in card["examples_failed"] if x["id"] in allow],
+                   "allow_note": "you accept that these examples failed on the patched code: either the patch or the example is wrong, and you decide; the tick on the page is a statement, the server cannot see it"} if allow else {})}
         then = self.then_step(job_id)
         out["then_step"] = then                                            # SPEC_ACCEPT_PLAN 4: part of the card, so of its digest; None when nothing starts by itself
-        return out, {"job": job_id, "sha": full, "reason": reason, "then_step": then}
+        return out, {"job": job_id, "sha": full, "reason": reason if kind not in FINAL_KINDS else None, "note": reason if allow else None, "allow": allow or [], "then_step": then}
+
+    def _typed_reason(self, params, missing):
+        from router.chat_actions import strip_refused
+        if "reason" not in params:
+            raise self._no(400, "form", missing)
+        try:
+            return rreason.check(params["reason"], "the reason")
+        except rj.Refused as e:
+            raise self._no(400, "form", strip_refused(str(e))) from None
+
+    def _allow_ids(self, params, card):
+        """None when no `allow` came; else the sorted ids of the failed examples, which `allow` must name EXACTLY (the CLI's own rule, `examples_decision`): ill-formed text is 400,
+        well formed but not exactly the failing ids is 409, and a card that withheld its failed examples (a key-like text) or has none cannot be allowed from here."""
+        from codetask import examples as ex
+        if "allow" not in params:
+            return None
+        text = params["allow"]
+        if not isinstance(text, str) or not re.fullmatch(r"e[1-9][0-9]?(,e[1-9][0-9]?)*", text):
+            raise self._no(400, "form", "allow is the ids of the failed examples, such as e3 or e1,e2, no spaces")
+        ids = text.split(",")
+        if len(set(ids)) != len(ids) or len(ids) > ex.MAX_EXAMPLES:
+            raise self._no(400, "form", f"allow names each example once, at most {ex.MAX_EXAMPLES}")
+        failed = card.get("examples_failed")
+        if isinstance(failed, dict):
+            raise self._no(409, "check", "the failed examples cannot be shown here (the text looks like a key): read them in the terminal")
+        failing = sorted(x["id"] for x in failed or [] if isinstance(x, dict) and isinstance(x.get("id"), str))
+        if not failing:
+            raise self._no(409, "check", "no example failed on this patch (or its audit is not a finished result): there is nothing to allow")
+        if sorted(ids) != failing:
+            raise self._no(409, "check", f"allow names exactly the examples that failed: {','.join(failing)}")
+        return failing
 
     def then_step(self, job_id):
         """{queue, item, drafter_cap_usd} when the install of this job may start the next issue's drafter by itself (the queue was accepted with auto-next from the chat, inside its 24 hours,
@@ -612,8 +644,10 @@ class ApplyReply:
                 self.build_read({"job": job_id}, have)
                 return {"action": "patch_read_run", "why": None}
             k = card.get("patch_read_kind")
-            self.build_apply({"job": job_id, "sha": card["patch_sha12"], **({} if k in FINAL_KINDS else {"reason": "x" * 10})}, have)
-            return {"action": "code_apply", "why": None, "needs_reason": k not in FINAL_KINDS}
+            failing = card.get("examples_failed")
+            ids = sorted(x["id"] for x in failing if isinstance(x, dict) and isinstance(x.get("id"), str)) if isinstance(failing, list) else []
+            self.build_apply({"job": job_id, "sha": card["patch_sha12"], **({"allow": ",".join(ids)} if ids else {}), **({} if k in FINAL_KINDS and not ids else {"reason": "x" * 10})}, have)
+            return {"action": "code_apply", "why": None, "needs_reason": k not in FINAL_KINDS or bool(ids), "needs_allow": ids}
         except self.Refusal as e:
             return {"action": None, "why": e.why if e.gate in ("cap", "limit", "key", "busy", "check", "read", "diff", "repo") else None}
         except Exception:
@@ -650,6 +684,8 @@ class ApplyReply:
             return {"job": rp["job"], "accepted": done, "done": True}
         elif action == "code_apply":
             tail = ["apply", "--read-sha", rp["sha"], "--reader", "argus", "--via", "ui"] + ([f"--accept-concerns={rp['reason']}"] if rp.get("reason") else [])
+            if rp.get("allow"):                                            # SPEC_CHAT_ALLOW_FAILED_EXAMPLES Rev 1, 4: exactly the failing ids, equals form; the reason as the job log's note when the readers said ok
+                tail += [f"--allow-failed-examples={','.join(rp['allow'])}"] + ([f"--note={rp['note']}"] if rp.get("note") else [])
             if rp.get("then_step"):                                        # SPEC_ACCEPT_PLAN 4: the card said it; the command checks the queue again and the install stands whatever the step does
                 tail += ["--then-step", "--then-step-item", str(int(rp["then_step"]["item"])), "--key-file", str(a.key_file(False)), "--yes"]
             tail += ["--", rp["job"]]

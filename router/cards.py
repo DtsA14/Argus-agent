@@ -270,13 +270,13 @@ class Cards:
                 "results": self._result_rows(val, where) if kind == "results" else None}
 
     def withhold_keys(self, card):
-        """A key pattern anywhere in the card (a key split across `setup` and `run`) withholds every examples field of it."""
+        """A key pattern anywhere in the card (a key split across `setup` and `run`) withholds every examples field of it (and the failed examples of an install card: SPEC_CHAT_ALLOW_FAILED_EXAMPLES Rev 1, 1)."""
         if not sd.KEY.search(json.dumps(card, ensure_ascii=False).encode("utf-8")):
             return card
 
         def strip(o):
             if isinstance(o, dict):
-                return {k: ({"withheld": True} if k == "examples" else strip(v)) for k, v in o.items()}
+                return {k: ({"withheld": True} if k in ("examples", "examples_failed") else strip(v)) for k, v in o.items()}
             if isinstance(o, list):
                 return [strip(v) for v in o]
             return o

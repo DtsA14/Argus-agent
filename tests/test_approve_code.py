@@ -828,3 +828,46 @@ def test_a_pair_of_argus_models_opens_i_and_the_card_says_models_not_claude_and_
     er.record(PJOB, 1, "ok", info["bundle_sha256"], "opus-9", ["permintaan Atha"], "mixed", deps=deps, jobs_dir=svc.jobs, overwrite_concerns=True)
     dr2 = get(svc)[1]["item"]["domain_read"]
     assert dr2["reader_kinds"] == ["argus", "claude"] and dr2["label"] == ac.DOMAIN_LABEL_MIXED
+
+
+# ---- the failed examples of the card (SPEC_CHAT_ALLOW_FAILED_EXAMPLES Rev 1, 2) --------------------------------------------------------------------
+
+def test_the_card_lists_the_examples_that_failed_on_this_patch_with_the_issues_tier_and_the_writers_words(svc):
+    c = good(svc, audit="fail")
+    assert [x["id"] for x in c["examples_failed"]] == ["e2"] and c["examples_failed"][0]["tier"] == "after" and c["examples_failed"][0]["actual"] == "7"
+    assert c["examples_failed"][0]["says"] and len(c["examples_failed"][0]["says"]) <= 160 and checks(c)["b"]["ok"] is False
+
+
+def test_the_card_lists_no_failed_example_when_all_pass_or_the_issue_has_none(svc):
+    assert good(svc)["examples_failed"] == []
+
+
+def test_an_issue_without_examples_has_no_failed_examples(svc):
+    assert good(svc, examples=())["examples_failed"] == []
+
+
+@pytest.mark.parametrize("damage", ["delete", "stale", "garbage"])
+def test_an_audit_that_is_not_a_finished_result_of_this_patch_lists_nothing_and_stays_closed(svc, damage):
+    d = make(svc, audit="fail")
+    f = eg.audit_file(d, "a1")
+    if damage == "delete":
+        f.unlink()
+    elif damage == "stale":
+        data = json.loads(f.read_text())
+        data["key"] = "0" * 64
+        f.write_text(json.dumps(data))
+    else:
+        f.write_text("not json")
+    status, c = get(svc)
+    assert status == 200 and c["examples_failed"] == [] and checks(c)["b"]["ok"] is False
+
+
+def test_a_long_or_dirty_actual_and_says_are_cut_and_cleaned(svc):
+    d = make(svc, audit="fail")
+    f = eg.audit_file(d, "a1")
+    data = json.loads(f.read_text())
+    data["results"][1]["actual"] = "x" * 900 + "‮"
+    f.write_text(json.dumps(data))
+    status, c = get(svc)
+    [x] = c["examples_failed"]
+    assert len(x["actual"]) <= 300 and "‮" not in x["actual"]
