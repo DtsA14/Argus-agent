@@ -1019,10 +1019,14 @@ class Actions:
             cap = float(pj._settings(cfg)["max_usd"])
             pj._preflight(cfg, cap)
             f = pj.screen_facts(cfg, repos[repo].get("environment"))
+            path = ri.repo_of(cfg, repo)[0]
         except rj.Refused as e:
             raise Refusal(409, "config", strip_refused(str(e))) from None
         except (KeyError, TypeError, ValueError, AttributeError, ConfigError):
             raise Refusal(409, "config", "the PRD writer's configuration is not complete") from None
+        other = self.plans.unfinished_on(path)             # the CLI refuses this too (queue.validate_new), but only after the page said "started": say it here, with the way out
+        if other:
+            raise Refusal(409, "queue", f"queue {other} on this repository is not finished: finish it or close it (`argus queue close {other} --note ...`) before a new PRD can be asked for")
         self._need_key(True)
         card = {"action": "prd_new", "title": "Ask the PRD writer", "repo": repo, "environment": repos[repo].get("environment"),
                 "message": text, "commit": "HEAD when the job is created", "model": f["model"], "turn_cap_usd": f["turn_cap"],
@@ -1793,7 +1797,17 @@ class Actions:
                     continue
                 seen.add(job)
                 got = self._read_data(job, ledgers=False)
-                if got is None or got[0].get("kind") not in ("research", "prd", "project_research"):
+                if got is None:                                  # no job directory: the process may have died at its own checks (a queue on the repository, a bad config); the page said "started"
+                    out_run = self.spawner.outcome(job)
+                    kind = {"research_new": "research", "prd_new": "prd", "project_research_new": "project_research"}[r["action"]]
+                    if out_run is not None and out_run["code"] not in (0, 1):
+                        why = scrub(str(out_run.get("line") or "no reason given"))[:200]
+                        out.append({"job": job, "kind": kind, "state": mr.REFUSED_STATE, "usd": None, "hint": "none",
+                                    "text": f"The process was refused before a job was made, nothing was written and nothing was spent: {why}"})
+                        if len(out) >= NEXT_MAX:
+                            break
+                    continue
+                if got[0].get("kind") not in ("research", "prd", "project_research"):
                     continue
                 d, usd = got
                 kind, state = d["kind"], d.get("state")

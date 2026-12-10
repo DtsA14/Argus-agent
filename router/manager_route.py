@@ -73,7 +73,8 @@ STEP_KEYS = {"job", "kind", "state", "usd"}
 STEPS_MAX = 10                      # the jobs of a session the foreman is told about
 STEPS_FILE_MAX = 8192
 STATE_SHAPE = re.compile(r"[A-Z][A-Z_]{0,39}")
-ENDED_STATE = re.compile(r"FAILED|ABANDONED|REJECTED|INVALID|BLOCKED|STOPPED")
+ENDED_STATE = re.compile(r"FAILED|ABANDONED|REJECTED|INVALID|BLOCKED|STOPPED|REFUSED")
+REFUSED_STATE = "REFUSED"          # a confirmed start whose process was refused before any job directory was made (the chat reads the process outcome)
 
 
 TEXT_ONLY_STATE = "TEXT_ONLY"       # what a PRD about Argus shows while it waits for the human: the foreman and the page are never told it waits for a plan decision (SPEC_K2_STEP1 R4)
