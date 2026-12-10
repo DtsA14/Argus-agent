@@ -945,10 +945,33 @@ NOTE_MAX = 1000                  # SPEC_DRAFT_CALL_PATH 2.4: characters of a rev
 PREVIOUS_FILE_MAX = 300 * 1024      # SPEC_REDRAFT_FROM_PREVIOUS Rev 1, 4: bytes of an earlier draft.json a redraft is given (measured max of 345 real drafts: 261 KB)
 
 
+NOTES_FILE_MAX = 8 * 1024           # SPEC_DRAFTER_NOTES Rev 1, 3 and 6: bytes of drafter_notes.json (1,500 characters, written without ASCII escapes)
+
+
+def _read_regular(dir_fd, name, limit):
+    """The bytes of a regular file of an open directory, never through a link, at most `limit` bytes, or None for anything else (missing, a link, not a regular file, too big, unreadable)."""
+    try:
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_NOCTTY, dir_fd=dir_fd)
+    except OSError:
+        return None
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_size > limit:
+            return None
+        with os.fdopen(fd, "rb", closefd=False) as f:
+            raw = f.read(limit + 1)
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
+    return raw if len(raw) <= limit else None
+
+
 def _previous_draft(job, n):
-    """SPEC_REDRAFT_FROM_PREVIOUS Rev 1, 3-4: (stage id, draft, canonical sha) of the latest earlier DRAFTED draft stage for a NEW stage n, or None. The draft.json is read through
-    descriptors (never a link, a regular file, at most PREVIOUS_FILE_MAX bytes) and used only when its canonical sha is the one the stage recorded when it was drafted: any other
-    state passes nothing, and the redraft behaves as before."""
+    """SPEC_REDRAFT_FROM_PREVIOUS Rev 1, 3-4 and SPEC_DRAFTER_NOTES Rev 1, 3: (stage id, draft, canonical sha, notes or None) of the latest earlier DRAFTED draft stage for a NEW stage n, or None. The
+    draft.json is read through descriptors (never a link, a regular file, at most PREVIOUS_FILE_MAX bytes) and used only when its canonical sha is the one the stage recorded when it was drafted:
+    any other state passes nothing, and the redraft behaves as before. The drafter's notes (drafter_notes.json of the SAME run, at most NOTES_FILE_MAX bytes) come with it only when the sha
+    written in them is the sha of that draft; anything else about the notes file means no notes, and the draft goes on alone."""
     for k in range(n - 1, 0, -1):
         st = job.data["stages"].get(f"d{k}")
         if not isinstance(st, dict) or st.get("kind") != "draft" or st.get("status") != "DRAFTED":
@@ -961,22 +984,11 @@ def _previous_draft(job, n):
         except OSError:
             return None
         try:
-            fd = os.open("draft.json", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_NOCTTY, dir_fd=rfd)
-        except OSError:
-            return None
+            raw = _read_regular(rfd, "draft.json", PREVIOUS_FILE_MAX)
+            raw_notes = _read_regular(rfd, "drafter_notes.json", NOTES_FILE_MAX)
         finally:
             os.close(rfd)
-        try:
-            info = os.fstat(fd)
-            if not stat.S_ISREG(info.st_mode) or info.st_size > PREVIOUS_FILE_MAX:
-                return None
-            with os.fdopen(fd, "rb", closefd=False) as f:
-                raw = f.read(PREVIOUS_FILE_MAX + 1)
-        except OSError:
-            return None
-        finally:
-            os.close(fd)
-        if len(raw) > PREVIOUS_FILE_MAX:
+        if raw is None:
             return None
         try:
             draft = json.loads(raw.decode("utf-8"))
@@ -985,7 +997,17 @@ def _previous_draft(job, n):
         if not isinstance(draft, dict):
             return None
         sha = draft_sha_of(draft)
-        return (f"d{k}", draft, sha) if sha == st.get("draft_sha256") else None
+        if sha != st.get("draft_sha256"):
+            return None
+        notes = None
+        if raw_notes is not None:
+            try:
+                rec = json.loads(raw_notes.decode("utf-8"))
+                if isinstance(rec, dict) and rec.get("draft_sha256") == sha and isinstance(rec.get("notes"), str) and rec["notes"].strip() and len(rec["notes"]) <= 1500:
+                    notes = rec["notes"]
+            except (ValueError, UnicodeDecodeError, RecursionError):
+                notes = None
+        return (f"d{k}", draft, sha, notes)
     return None
 
 
@@ -1019,7 +1041,7 @@ def _draft(job, cfg, deps, n, note=None, note_by=None, before_move=None, warn=No
         if got is not None:
             from codetask.drafter import previous_rendering
             try:
-                prev = (got[0], previous_rendering(got[1], Path(job.root) / "fixtures" / "repos" / BASE), got[2])
+                prev = (got[0], previous_rendering(got[1], Path(job.root) / "fixtures" / "repos" / BASE, got[3]), got[2])
             except (KeyError, TypeError, ValueError, AttributeError, OSError):
                 prev = None
     with live(deps, scfg, [scfg["drafter"]["role"]], text, job=job):
