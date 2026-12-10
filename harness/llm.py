@@ -320,8 +320,11 @@ def _sent_text(m):
     earlier reply (SPEC_ESTIMATE_REASONING E1). Only that key: the memo restores it alone, so a live and a resumed run
     count the same context alike; tests/test_estimate_reasoning.py checks every adapter sends nothing else uncounted.
     Not part of prompt_hash, so memo keys stay as they were."""
-    rc = (getattr(m, "additional_kwargs", None) or {}).get("reasoning_content")
-    return _text(m) + (rc if isinstance(rc, str) else "")
+    kw = getattr(m, "additional_kwargs", None) or {}
+    rc = kw.get("reasoning_content")
+    gp = kw.get("gemini_parts")           # the Gemini adapter sends the reply's parts back: the signatures are in no other counted string (SPEC_GEMINI_TOOLS 5)
+    sigs = "".join(p["thoughtSignature"] for p in gp if isinstance(p, dict) and isinstance(p.get("thoughtSignature"), str)) if isinstance(gp, list) else ""
+    return _text(m) + (rc if isinstance(rc, str) else "") + sigs
 
 
 def prompt_hash(messages, tools):

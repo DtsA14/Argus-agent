@@ -79,7 +79,6 @@ def test_text_blocks_count_and_a_cache_marker_is_ignored():
 
 @pytest.mark.parametrize("msgs, why", [
     ([HumanMessage("a"), ToolMessage(content="r", tool_call_id="t1")], "ToolMessage"),
-    ([HumanMessage("a"), AIMessage(content="", tool_calls=[{"name": "f", "args": {}, "id": "t1"}])], "no tools"),
     ([HumanMessage("a"), SystemMessage("late")], "must come before"),
     ([SystemMessage("only")], "no user or assistant"),
     ([], "no user or assistant"),
@@ -92,12 +91,6 @@ def test_a_conversation_the_model_cannot_take_is_refused_before_anything_is_sent
     with pytest.raises(ValueError, match=why):
         m.invoke(msgs, max_tokens=100)
     assert seen == []
-
-
-def test_tools_are_not_supported_in_stage_one():
-    m, _ = chat(json_reply(OK))
-    with pytest.raises(NotImplementedError, match="text-only"):
-        m.bind_tools([])
 
 
 # ---- the reply ---------------------------------------------------------------------------------------------------------------------------------

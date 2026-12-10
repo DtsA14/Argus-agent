@@ -202,6 +202,10 @@ def main(argv=None, deps=None):
     pt.add_argument("--max-output", type=int, default=8000)
     pt.add_argument("--effort", choices=("low", "medium", "high"))
     pt.add_argument("--limit", type=int)
+    gc = sub.add_parser("gemini-tools-check", help="one harmless tool round trip with the native Gemini provider (SPEC_GEMINI_TOOLS): tool calls, thought signature, cost; a made-up task, no repository data")
+    gc.add_argument("root", help="the check directory (created; its ledger)")
+    gc.add_argument("--effort", choices=("low", "medium", "high"), default="low", help="the thinking level")
+    gc.add_argument("--cap-usd", type=float, default=0.10)
     er_ = sub.add_parser("examples-read", help="the domain reader's bundle and note for one item of a PRD (SPEC_KARTU_SETUJU 5 rev 2): a Claude session's statement, not a proof and not a human")
     er_.add_argument("job", help="the PRD job")
     er_.add_argument("--item", required=True, type=int)
@@ -451,7 +455,7 @@ def main(argv=None, deps=None):
         r.add_argument("--sha", help="the draft the human saw (12+ hex): refused when the job's last draft is another")
         r.add_argument("--via", choices=rj.VIA, help="where the decision was made (SPEC_CONTROL_UI F4)")
     for name, p in sub.choices.items():
-        if name in ("code", "approve", "apply", "redraft", "resume", "retry", "research-ok", "research", "judge", "t3b-run", "patch-trial", "patch-read-run", "examples-read-run", "route-eval"):   # the live commands (`env` keeps its two options on its own subcommands: argparse gives a subparser's default to a parent's value)
+        if name in ("code", "approve", "apply", "redraft", "resume", "retry", "research-ok", "research", "judge", "t3b-run", "patch-trial", "patch-read-run", "examples-read-run", "route-eval", "gemini-tools-check"):   # the live commands (`env` keeps its two options on its own subcommands: argparse gives a subparser's default to a parent's value)
             p.add_argument("--key-file", action="append",
                            help="read the API key from this 0600 file instead of typing it; for a stage that needs "
                                 "keys of more than one provider, repeat it as --key-file PROVIDER=PATH")
@@ -584,6 +588,10 @@ def main(argv=None, deps=None):
                  else rq.retry(o.queue, o.item, deps=deps, queues_dir=o.queues_dir, jobs_dir=o.jobs_dir) if o.queue_cmd == "retry"
                  else rq.close(o.queue, o.note, deps=deps, queues_dir=o.queues_dir))
             print(rq.status(q["id"], queues_dir=o.queues_dir, jobs_dir=o.jobs_dir))
+            return 0
+        if o.cmd == "gemini-tools-check":
+            from router import gemini_check
+            print(json.dumps(gemini_check.run(o.root, cfg=load_config(o.config), deps=deps, thinking_level=o.effort, cap_usd=o.cap_usd), indent=1))
             return 0
         if o.cmd == "patch-trial":
             from router import patch_trial
