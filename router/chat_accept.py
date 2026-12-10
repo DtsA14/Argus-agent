@@ -45,7 +45,7 @@ class PlanAccept:
             cf = plans.card_facts(f)
             bad = [i["n"] for i in cf["items"] if i["read"] not in ("ok", "tidak_berlaku", "accepted")]
             if bad:                                                      # M8, before the plan is approved: never approve what the money step would refuse
-                raise self._no(409, "read", "the numbers of issue " + ", ".join(map(str, bad)) + " have no two agreeing readings (`ok`) yet, or cannot be read; if both readers' concerns are fine with you, accept them in writing in the terminal (argus examples-accept)")
+                raise self._no(409, "read", "the numbers of issue " + ", ".join(map(str, bad)) + " have no two agreeing readings (`ok`) yet, or cannot be read; if both readers' concerns are fine with you, run the number readers or accept their concerns in writing with the buttons below (or in the terminal: argus examples-accept)")
             need_ack = [i["n"] for i in cf["items"] if i["warning"]]
             each = float(f["turn"]["max_usd"]) / f["n"]
             need_reason, ratio_text = plans.reasons_needed(cf, each)       # the same call as `go_facts`: a clash list asks for a reason here too (SPEC_LOOSEN_GATE)
@@ -118,6 +118,9 @@ class PlanAccept:
             return {"action": "plan_accept", "why": None, "stage": list(stage), "needs": (["ack"] if need_ack else []) + (["reason"] if need_reason else []),
                     "ack_items": [int(n) for n in need_ack]}
         except self.Refusal as e:
+            offer = self.a.apply_reply.examples_offer(job_id, e.why) if e.gate == "read" else None       # SPEC_CHAT_EXAMPLES_READ 5: the readers first, else the concerns that qualify
+            if offer:
+                return {**offer, "stage": [], "needs": [], "ack_items": []}
             return {"action": None, "why": e.why, "stage": [], "needs": [], "ack_items": []}
         except Exception:
             return {"action": None, "why": "the plan's files cannot be read for a button", "stage": [], "needs": [], "ack_items": []}

@@ -363,3 +363,23 @@ def test_after_evidence_no_card_starts_by_one_tap_whatever_the_route():         
     for k in ("evidenceRead", "oneTapFalseRead", "evidenceWriter", "oneTapFalseWriter"):
         assert out[k] is False, k
     assert out["evidenceFalseWriter"] is True and out["clean"] is True                                                  # only a true flag blocks
+
+
+def test_the_accept_panel_offers_the_number_readers_and_the_acceptance_of_their_concerns_with_the_persons_own_tick_and_reason():          # SPEC_CHAT_EXAMPLES_READ 5, 9
+    out = json.loads(node(HERE / "chat_ui_smoke_examples.js", APP))
+    assert out["read"] == {"text": "the numbers of issue 1 have no two agreeing readings", "buttons": 1}
+    assert out["readSent"] == [{"action": "examples_read_run", "job": "j1"}]
+    assert out["acceptInputs"] == 4 and out["acceptDefaults"] == [True, True] and out["acceptStart"] is True
+    assert out["afterTick"] is True and out["shortReason"] is True and out["ready"] is False
+    assert out["sentBoth"] == [{"action": "examples_accept", "job": "j1", "items": "1,3", "reason": "alasan yang cukup panjang"}]
+    assert out["sentOne"][0]["items"] == "1" and out["noneTicked"] is True and out["sentWhenNoneTicked"] == 0
+    assert out["untickedRead"] is True                                   # un-ticking "I read the concerns" disarms the button again
+    assert out["refused"] == {"text": ["busy"], "buttons": 0}
+
+
+def test_the_page_names_the_new_actions_where_it_must():
+    js = open(APP).read()
+    for needle in ('examples_read_run: "remaining_usd"', 'card.action === "examples_read_run" ? "The two number readers are running', 'body.action === "examples_accept"',
+                   'card.action === "examples_accept" ? "Your acceptance is recorded'):
+        assert needle in js
+    assert "card.readers.note" in js and "reader_ids" in js                     # the new card uses reader_ids: the `readers` object keeps its own meaning

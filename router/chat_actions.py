@@ -64,7 +64,7 @@ RESEARCH_KEY_ENV = "ARGUS_CHAT_RESEARCH_KEY_FILE"   # research uses DeepSeek's o
 UI_ID = re.compile(r"j[0-9]{8}_[0-9]{6}_[0-9a-f]{4}")
 SHA12 = re.compile(r"[0-9a-f]{12}")
 ACTIONS = ("issue_new", "issue_reply", "issue_start", "issue_abandon", "research_new", "project_research_new", "prd_new", "manager_new", "prd_approve", "queue_go", "plan_accept", "queue_step", "draft_approve", "job_approve", "draft_redraft", "job_reject", "job_abandon",
-           "prd_reply", "patch_read_run", "code_apply")   # no retry of a code job from here, and a redraft only as draft_redraft (SPEC_CHAT_REDRAFT: a queue the chat approved, an AGENT_FAILED job, the human's own note); (job_reject and job_abandon are the control UI's); approvals: prd_approve and queue_go (SPEC_CHAT_T4A), plan_accept (SPEC_ACCEPT_PLAN: those two and the first queue_step in one card), queue_step and draft_approve for a queue the chat itself approved (SPEC_CHAT_T4B), and prd_reply, patch_read_run and code_apply (SPEC_CHAT_APPLY_REPLY: no push, no PR, no merge, no deploy)
+           "prd_reply", "patch_read_run", "code_apply", "examples_read_run", "examples_accept")   # no retry of a code job from here, and a redraft only as draft_redraft (SPEC_CHAT_REDRAFT: a queue the chat approved, an AGENT_FAILED job, the human's own note); (job_reject and job_abandon are the control UI's); approvals: prd_approve and queue_go (SPEC_CHAT_T4A), plan_accept (SPEC_ACCEPT_PLAN: those two and the first queue_step in one card), queue_step and draft_approve for a queue the chat itself approved (SPEC_CHAT_T4B), and prd_reply, patch_read_run and code_apply (SPEC_CHAT_APPLY_REPLY: no push, no PR, no merge, no deploy)
 SOURCE_KEYS = {"source_job", "source_turn", "auto"}   # SPEC_CHAT_MANAGER_P2B: the foreman's proposal a form was filled from, as two text fields
 SOURCE_NOTE = "the text was first written by the foreman (a model): read it before you confirm"
 SOURCE_NOTE_EVIDENCE = ("the text was first written by the foreman (a model) after it had text derived from the files of a project in its context (a reading's answer and notes): "
@@ -658,6 +658,10 @@ class Actions:
             return self.apply_reply.build_prd_reply(params)
         if action == "patch_read_run":
             return self.apply_reply.build_read(params)
+        if action == "examples_read_run":
+            return self.apply_reply.build_examples_read(params)
+        if action == "examples_accept":
+            return self.apply_reply.build_examples_accept(params)
         if action == "code_apply":
             return self.apply_reply.build_apply(params)
         w = cfg.get("issue_writer") or {}
@@ -1873,7 +1877,7 @@ class Actions:
     def exposure_of(self, card):
         if card["action"] in ("issue_new", "issue_start", "research_new", "prd_new", "manager_new", "project_research_new"):
             return float(card["job_cap_usd"])
-        if card["action"] in ("prd_reply", "patch_read_run", "code_apply"):
+        if card["action"] in ("prd_reply", "patch_read_run", "code_apply", "examples_read_run", "examples_accept"):
             return self.apply_reply.exposure_of(card)         # counted from the audit net (a paid reply or reading), 0 for an apply
         if card["action"] in ("queue_step", "draft_approve", "job_approve", "draft_redraft"):
             return self.steps.exposure_of(card)              # 0 inside the 24 hours of its queue's approval (that money is counted), else one job cap
@@ -1961,7 +1965,7 @@ class Actions:
             return self.steps.execute(a, card, rp)
         if a == "job_approve":
             return self.steps.execute_job(card, rp)
-        if a in ("prd_reply", "patch_read_run", "code_apply"):
+        if a in ("prd_reply", "patch_read_run", "code_apply", "examples_read_run", "examples_accept"):
             return self.apply_reply.execute(a, card, rp)
         if a == "project_research_new":
             new_id = rj.new_job_id()
