@@ -142,7 +142,7 @@ def test_the_latest_drafted_stage_is_the_one_and_a_failed_stage_is_skipped(tmp_p
     assert rj._previous_draft(job2, 3)[0] == "d2" and rj._previous_draft(job2, 2)[0] == "d1" and rj._previous_draft(job2, 1) is None
 
 
-@pytest.mark.parametrize("what", ["edited", "no_sha_recorded", "missing_file", "garbage", "not_a_dict", "oversize", "symlink", "directory", "bad_run_id"])
+@pytest.mark.parametrize("what", ["edited", "no_sha_recorded", "missing_file", "garbage", "not_a_dict", "oversize", "symlink", "directory", "bad_run_id", "run_dir_is_a_link"])
 def test_a_draft_that_cannot_be_trusted_passes_nothing(tmp_path, what):
     d1 = draft_dict()
     text = json.dumps(d1)
@@ -171,6 +171,15 @@ def test_a_draft_that_cannot_be_trusted_passes_nothing(tmp_path, what):
     if what == "directory":
         (tmp_path / "runs" / "r1" / "draft.json").unlink()
         (tmp_path / "runs" / "r1" / "draft.json").mkdir()
+    if what == "bad_run_id":                                    # a valid draft sits where `..` would reach it: only the id check keeps it out
+        (tmp_path / "r1").mkdir()
+        (tmp_path / "r1" / "draft.json").write_text(text)
+    if what == "run_dir_is_a_link":
+        (tmp_path / "elsewhere").mkdir()
+        (tmp_path / "elsewhere" / "draft.json").write_text(text)
+        (tmp_path / "runs" / "r1" / "draft.json").unlink()
+        (tmp_path / "runs" / "r1").rmdir()
+        os.symlink(tmp_path / "elsewhere", tmp_path / "runs" / "r1")
     assert rj._previous_draft(job, 2) is None
 
 
