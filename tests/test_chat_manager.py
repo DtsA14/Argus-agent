@@ -21,7 +21,10 @@ JOB2 = "j20261115_220100_abce"
 TURN = "/api/manager/turn"
 
 
-def config(daily=2.0):
+CODE_JOB_USD = float(BASE["issue_writer"]["code_max_usd"])    # the code job cap of the real config ($1.00 until 2026-12-10, $1.50 after: PENDING H61)
+
+
+def config(daily=2.0 + CODE_JOB_USD - 1.0):                  # a dearer code job adds its difference to the room the fixtures had
     c = copy.deepcopy(BASE)
     c["chat"]["daily_cap_usd"] = daily
     return c

@@ -36,7 +36,7 @@ LEGAL = {(NEW, WRITING), (NEW, BLOCKED), (WRITING, AWAITING_HUMAN), (WRITING, WR
         {(s, ABANDONED) for s in (NEW, WRITING, AWAITING_HUMAN, WRITE_FAILED, BLOCKED)}
 REPLYABLE = (AWAITING_HUMAN, WRITE_FAILED)
 ISSUE = "issue.txt"
-CODE_MAX_USD = 1.00             # K3: a code job started from an issue job never has a larger cap (checked on the config)
+CODE_MAX_USD = 1.50             # K3: a code job started from an issue job never has a larger cap (checked on the config); 1.00 until 2026-12-10 (Atha, PENDING H61)
 
 
 
