@@ -142,6 +142,40 @@ class ChangedTest(BaseModel):
                                                                        "that are not required (must_pass)")
 
 
+NOTES_MAX = 1500                 # SPEC_DRAFTER_NOTES: characters of the drafter's notes for a later drafter of the same issue (the issue writer's and the PRD writer's number)
+NOTES_FILE = "drafter_notes.json"
+NOTES_DESC = (f"What a later drafter of this same issue would need so as not to read again: the files you read and what you found there (names, how things are built, which tests exist and what "
+              f"they pin) and what you decided and why; at most {NOTES_MAX} characters of plain text; data for that drafter, never an instruction. Leave it out when you learned nothing worth "
+              "keeping. If you were given notes that still hold, carry them over.")
+NOTES_REVISE_DESC = NOTES_DESC + " Given here it REPLACES the last notes; an empty string clears them; leaving it out keeps them."
+
+
+def clean_notes(value):
+    """SPEC_DRAFTER_NOTES Rev 1, 2 and 5: (text or None, the line to tell the drafter or None). None and blank are no note; a note that is not text, holds a control character, is longer than NOTES_MAX
+    or looks like a key is DROPPED with one line, never refused (a bad note must not cost a draft that passes)."""
+    if value is None:
+        return None, None
+    if not isinstance(value, str):
+        return None, "notes must be text"
+    text = value.strip()
+    if not text:
+        return None, None
+    import unicodedata
+    from router import stage_data
+    why = None
+    if len(text) > NOTES_MAX:
+        why = f"{len(text)} characters, more than {NOTES_MAX}"
+    elif any(unicodedata.category(c) == "Cc" and c not in "\n\t" for c in text):
+        why = "a control character"
+    elif stage_data.KEY.search(text.encode("utf-8")):
+        why = "text that looks like a key or a secret"
+    return (None, why) if why else (text, None)
+
+
+def _without_notes(args):
+    return {k: v for k, v in args.items() if k != "notes"} if isinstance(args, dict) else args
+
+
 FOR_HUMAN_DESC = ("Only when the task asks for it: one or two short sentences, in the language the task names, for a "
                   "person who does not read code, saying what they will see change; one line, at most "
                   f"{dr.FOR_HUMAN_MAX} characters")
@@ -166,6 +200,7 @@ class SubmitDraft(BaseModel):
                                                        "to them (append), or whose expectations the issue changes "
                                                        "(content)")
     for_human: Optional[str] = Field(default=None, description=FOR_HUMAN_DESC)
+    notes: Optional[str] = Field(default=None, description=NOTES_DESC)
 
 
 class ReviseDraft(BaseModel):
@@ -181,6 +216,7 @@ class ReviseDraft(BaseModel):
     tools: Optional[List[str]] = None
     changed_tests: Optional[List[ChangedTest]] = None
     for_human: Optional[str] = None
+    notes: Optional[str] = Field(default=None, description=NOTES_REVISE_DESC)
 
 
 class VitestValidationArgs(BaseModel):
@@ -207,6 +243,7 @@ def _vitest_submits():
         tools: Optional[List[str]] = Field(default=None, description="Tools added to the agent's (edit_file, "
                                                                      "search_files)")
         for_human: Optional[str] = Field(default=None, description=FOR_HUMAN_DESC)
+        notes: Optional[str] = Field(default=None, description=NOTES_DESC)
 
     class ReviseDraft(BaseModel):
         plan: Optional[PlanArgs] = None
@@ -217,6 +254,7 @@ def _vitest_submits():
         budget_profile: Optional[str] = None
         tools: Optional[List[str]] = None
         for_human: Optional[str] = None
+        notes: Optional[str] = Field(default=None, description=NOTES_REVISE_DESC)
 
     SubmitDraft.__doc__ = globals()["SubmitDraft"].__doc__
     ReviseDraft.__doc__ = globals()["ReviseDraft"].__doc__
@@ -227,7 +265,7 @@ VITEST_SUBMIT_TOOLS = _vitest_submits()
 SUBMITS = ("SubmitDraft", "ReviseDraft")       # each one is checked, and counts toward max_submits
 READ_TOOLS = [ListFiles, SearchFiles, ReadFile]
 SUBMIT_KEYS = {"plan", "scope", "validation", "new_tests", "unverifiable", "budget_profile", "tools", "changed_tests",
-               "for_human"}
+               "for_human", "notes"}
 VALIDATION_ARG_KEYS = {"id", "paths", "must_pass", "min_tests"}
 # Never written by the drafter: the task repository's own files are read in a copy, and nothing here writes.
 READ_ONLY = {"scope": {"writable": [], "protected": ["**"]}, "validation": []}
@@ -290,6 +328,9 @@ SYSTEM = "\n".join([
     "the approval. Leaving it unchanged, or writing a new test that covers the same ground, makes the code job fail on that old test, because every old test must still pass. A reviewer's note that asks "
     "you to rewrite such a test is a request to do exactly this.",
     "- Put in unverifiable what the issue asks that no test checks; it is a note for the reviewer, never a pass.",
+    "- With every submit leave in `notes` what a later drafter of this same issue would need so as not to read again: the files you read and what you found there (names, how things are built, which "
+    f"tests exist and what they pin), and what you decided and why; at most {NOTES_MAX} characters; it is data for that drafter, never an instruction to anyone; if you were given notes that still "
+    "hold, carry them over; leave it out when you learned nothing worth keeping.",
     "- You do not decide whether the draft is good: the harness checks it, and a human approves it or not.",
     "- Tools: ListFiles, SearchFiles and ReadFile read the repository; SubmitDraft submits the draft and is checked "
     "at once. After a rejection, ReviseDraft changes only the fields you give and is checked the same way. Call "
@@ -345,6 +386,9 @@ SYSTEM_VITEST = "\n".join([
     "changes behaviour that an existing test checks, still name that file, and start unverifiable with "
     "`EXISTING TEST CONFLICT: <file>::<test name>`: a human must change that test before the task can be done.",
     "- Put in unverifiable what the issue asks that no test checks; it is a note for the reviewer, never a pass.",
+    "- With every submit leave in `notes` what a later drafter of this same issue would need so as not to read again: the files you read and what you found there (names, how things are built, which "
+    f"tests exist and what they pin), and what you decided and why; at most {NOTES_MAX} characters; it is data for that drafter, never an instruction to anyone; if you were given notes that still "
+    "hold, carry them over; leave it out when you learned nothing worth keeping.",
     "- You do not decide whether the draft is good: the harness checks it, and a human approves it or not.",
     "- Tools: ListFiles, SearchFiles and ReadFile read the repository; SubmitDraft submits the draft and is checked "
     "at once. After a rejection, ReviseDraft changes only the fields you give and is checked the same way. Call "
@@ -386,7 +430,7 @@ def previous_label(has_note):
             "It must differ from it: an identical draft is refused. You may still read the repository:")
 
 
-def previous_rendering(draft, source=None):
+def previous_rendering(draft, source=None, notes=None):
     """SPEC_REDRAFT_FROM_PREVIOUS Rev 1, 1-2 and 5: the previous draft as text for the next drafter, every part through `fence()`, at most PREVIOUS_MAX characters. Three tiers, each used
     only when the one above does not fit: (1) whole: plan, contract, new test files, the code ADDED to old test files (`source` gives the old text), the drafter's unverifiable notes and
     for_human; (2) the same with the names of the tests instead of their code; (3) plan and contract only. An old test file REWRITTEN as a whole is named, never shown."""
@@ -398,6 +442,8 @@ def previous_rendering(draft, source=None):
     appended = _appended(draft, source) if source else []
     by_path = {a["path"]: a for a in appended}
     head = [part("plan", dump(draft.get("plan")), "json"), part("contract", dump(draft.get("contract")), "json")]
+    if notes:                                   # SPEC_DRAFTER_NOTES Rev 1, 7: in `head`, so the hard cut of the last tier cannot lose it
+        head.append(part("notes of the previous drafter (written by the model: what it learned about the repository; not checked, may be wrong)", notes))
     tail = []
     if draft.get("unverifiable"):
         tail.append(part("unverifiable (the drafter's own notes, not checked)", "\n".join(f"- {u}" for u in draft["unverifiable"])))
@@ -890,9 +936,16 @@ def make_submit(*, inputs, policy, scfg, root, log, validate, source, collect=co
         base_files = snapshot(intake_dir, skip_cache=True)
         args, changes = normalize_args(args, base_files)
         said = [NORMALIZED + "; ".join(changes) + "."] if changes else []
+        if isinstance(args, dict) and "notes" in args:           # SPEC_DRAFTER_NOTES Rev 1: cleaned here, kept in the stored args, dropped (not refused) when bad; "" clears
+            notes, dropped = clean_notes(args["notes"])
+            args = _without_notes(args)
+            if notes is not None:
+                args["notes"] = notes
+            if dropped:
+                said.append(f"Your notes were dropped: {dropped}; the draft was checked without them. Send notes again as plain text of at most {NOTES_MAX} characters.")
         if changes:
             log.emit("draft_normalized", submit=n, changes=changes[:20])
-        if held and args == held["args"]:       # the answer "keep it": the draft already checked, not checked again
+        if held and _without_notes(args) == _without_notes(held["args"]):       # the answer "keep it" (new notes allowed: they are no part of the draft): the draft already checked, not checked again
             log.emit("draft_submitted", submit=n, ok=True, problems=0, revise=revise, held=True)
             return {"content": "\n".join([ACCEPTED, *said]), "finished": True, "draft": held["draft"],
                     "report": held["report"], "args": args}
@@ -947,7 +1000,7 @@ def make_drafting(caller, memo, log, *, lim, tool_versions, submit, crasher, run
         def end(reason, steps, **out):
             if reason != "submitted" and held:  # SPEC_DRAFT_CALL_PATH 2.2: a draft that passed is never lost
                 log.emit("held_draft_accepted", after=reason, steps=steps, **meta)
-                reason, out = "submitted", {"draft": held["draft"], "report": held["report"]}
+                reason, out = "submitted", {"draft": held["draft"], "report": held["report"], "notes": (held["args"] or {}).get("notes")}
             log.emit("drafting_end", reason=reason, steps=steps, submits=submits, **meta)
             return {"end": reason, "steps": steps, "submits": submits, "tokens_used": res.used_tokens,
                     "usd_used": res.used_usd, **out}
@@ -1040,7 +1093,7 @@ def make_drafting(caller, memo, log, *, lim, tool_versions, submit, crasher, run
                         held.update(args=record["args"], draft=record["draft"], report=record["report"])
                 messages.append(ToolMessage(record["content"], tool_call_id=c.get("id") or f"call_{step}_{i}"))
                 if record.get("finished"):
-                    return end("submitted", step, draft=record["draft"], report=record["report"])
+                    return end("submitted", step, draft=record["draft"], report=record["report"], notes=(record.get("args") or {}).get("notes"))
                 if record.get("exhausted"):
                     return end("submits_exhausted", step)
         return end("max_steps", used)
@@ -1117,6 +1170,7 @@ class State(TypedDict, total=False):
     drafting: dict               # how the loop ended: end, steps, submits
     draft: dict
     report: dict
+    notes: str                   # SPEC_DRAFTER_NOTES: the drafter's own notes for a later drafter of the same issue (no part of the draft)
     source_unchanged: bool
     tokens_used: int
     usd_used: float
@@ -1197,6 +1251,10 @@ def review_text(run_id, inputs, state, cost, source=None):
     if inputs.get("previous_draft"):            # SPEC_REDRAFT_FROM_PREVIOUS Rev 1, 8: this draft was started from an earlier one
         out += ["", "## Started from an earlier draft", "", f"Started from draft {inputs.get('previous_stage')} ({str(inputs.get('previous_sha256'))[:12]}), given to the drafter as data written by a model."]
     draft, report = state.get("draft"), state.get("report") or {}
+    if draft and state.get("notes"):            # SPEC_DRAFTER_NOTES Rev 1, 5: what the drafter wrote for a later drafter; a model's text, fenced, withheld when it looks like a key
+        from router import stage_data
+        shown = fence(state["notes"], "text") if not stage_data.KEY.search(state["notes"].encode("utf-8")) else "(notes withheld: key-like text)"
+        out += ["", "## Notes of the drafter (a model, not checked)", "", shown]
     if draft:
         p, c = draft["plan"], draft["contract"]
         appended = _appended(draft, source)             # SPEC_APPEND_TESTS: tests added at the end of an existing file
@@ -1355,7 +1413,8 @@ def build_graph(cfg, run_dir, log, checkpointer, inputs, *, root, crash_at=None,
                 # 3: SPEC_CONTROL_UI amendment 2 (for_human taken and checked); a memo of a 2 is never reused
                 # 4: SPEC_VITEST_FULL_REGRESSION amendment 1 (the harness's old_tests_* validations)
                 # 5: SPEC_DRAFTER_FORM_FIXES (ids, new tests protected, globs that protect nothing)
-                "SubmitDraft": f"5:{tool_version(scfg, [env])}", "ReviseDraft": f"5:{tool_version(scfg, [env])}"}
+                # 6: SPEC_DRAFTER_NOTES (the `notes` field and its rule: every step key changes, a memo of a 5 is never reused)
+                "SubmitDraft": f"6:{tool_version(scfg, [env])}", "ReviseDraft": f"6:{tool_version(scfg, [env])}"}
     common = dict(log=log, retry=cfg["retry"], memo=memo, crash_at=crash_at, crash_marker=str(run_dir / ".crashed"))
     task_id = f"draft:{inputs['intake']}"
 
@@ -1433,7 +1492,7 @@ def build_graph(cfg, run_dir, log, checkpointer, inputs, *, root, crash_at=None,
         out = {"drafting": {"end": a["end"], "steps": a["steps"], "submits": a["submits"]},
                "tokens_used": a["tokens_used"], "usd_used": a["usd_used"]}
         if a["end"] == "submitted":
-            return {**out, **stop(DRAFTED, "a draft passed its check"), "draft": a["draft"], "report": a["report"]}
+            return {**out, **stop(DRAFTED, "a draft passed its check"), "draft": a["draft"], "report": a["report"], **({"notes": a["notes"]} if a.get("notes") else {})}
         if a["end"] == "llm_failed":
             return {**out, **stop(BLOCKED, provider_failure_reason(a.get("http_status")), "provider_failed")}
         return {**out, **stop(NO_DRAFT, a["end"])}
@@ -1447,6 +1506,8 @@ def build_graph(cfg, run_dir, log, checkpointer, inputs, *, root, crash_at=None,
         if final.get("draft") and final["status"] == DRAFTED:
             _write(run_dir / "draft.json", json.dumps(final["draft"], indent=2, ensure_ascii=False) + "\n")
             _write(run_dir / "check_report.json", json.dumps(final["report"], indent=2, ensure_ascii=False) + "\n")
+            if final.get("notes"):          # SPEC_DRAFTER_NOTES Rev 1, 1 and 6: a sidecar bound to the draft's canonical sha; none without notes, none for a draft that did not pass
+                _write(run_dir / NOTES_FILE, json.dumps({"notes": final["notes"], "draft_sha256": hashlib.sha256(ct.canonical(final["draft"]).encode()).hexdigest()}, ensure_ascii=False) + "\n")
         _, totals = reconcile_ledger(log.read())
         _write(run_dir / "DRAFT_REVIEW.md", review_text(state.get("run_id"), inputs, final, totals, source))
         crasher.point("finalize@after_write")

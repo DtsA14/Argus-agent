@@ -169,7 +169,7 @@ def test_the_submit_tools_are_version_5_in_the_step_memo_keys(root, tmp_path):  
     versions = sorted({k[-1] for k in keys if k[0] == "tool"})
     # SubmitDraft "4:<sandbox>" (old_tests_*, SPEC_VITEST_FULL_REGRESSION amendment 1; 3 was for_human), ReadFile "3"
     # (outlines of large files, after argus-ledger 010b)
-    assert len(versions) == 2 and versions[0] == "3" and versions[1].startswith("5:")
+    assert len(versions) == 2 and versions[0] == "3" and versions[1].startswith("6:")
 
 
 def test_a_question_on_the_last_reading_step_is_answered_in_a_submit_step(root, tmp_path):  # noqa: F811
