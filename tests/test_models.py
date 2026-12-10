@@ -10,7 +10,7 @@ from models.registry import (
 )
 from runner import load_config
 
-KEYS = ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "DEEPSEEK_API_KEY", "TOGETHER_API_KEY", "OPENROUTER_API_KEY")
+KEYS = ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "DEEPSEEK_API_KEY", "TOGETHER_API_KEY", "OPENROUTER_API_KEY", "GEMINI_API_KEY")
 
 
 @pytest.fixture
@@ -163,8 +163,8 @@ def test_the_coder_has_a_request_timeout_and_no_hidden_sdk_retries(keys):
     cfg = load_config()
     for role in ("coder", "drafter"):
         model = build_chat_model(cfg, role)
-        timeout = getattr(model, "default_request_timeout", None) or getattr(model, "request_timeout", None)
-        assert timeout == cfg["roles"][role]["timeout_s"] > 0 and model.max_retries == 0, role
+        timeout = getattr(model, "default_request_timeout", None) or getattr(model, "request_timeout", None) or getattr(model, "timeout", None)   # the Gemini drafter's own field
+        assert timeout == cfg["roles"][role]["timeout_s"] > 0 and getattr(model, "max_retries", 0) == 0, role         # the Gemini adapter has no SDK to retry
 
 
 def test_the_coder_and_drafter_go_through_the_pinned_gateway_model_and_the_direct_class_still_sends_reasoning_back(keys):
@@ -175,7 +175,8 @@ def test_the_coder_and_drafter_go_through_the_pinned_gateway_model_and_the_direc
     from models import gateway
     from models.registry import deepseek_class
     cfg = load_config()
-    for role in ("coder", "drafter"):
+    assert cfg["roles"]["drafter"]["model"] == "gemini:gemini-4-hydrogen"           # 2026-12-10 (Atha); it is no gateway model: the coder alone is checked here
+    for role in ("coder",):
         assert cfg["roles"][role]["model"] == "openrouter:deepseek/deepseek-v4.1-flash-1017"
         model = build_chat_model(cfg, role)
         assert type(model) is gateway.chat_class(), role
