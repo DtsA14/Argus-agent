@@ -243,3 +243,11 @@ def test_the_live_check_runs_a_two_step_round_trip_through_the_harness_and_books
     assert out["answer"].startswith("alpha") and out["stopped"] is None and len(out["steps"]) == 3 and len(seen) == 3
     assert [s["signature_parts"] for s in out["steps"]] == [1, 1, 0] and out["steps"][2]["tool_calls"] == []
     assert out["billed_usd"] == pytest.approx(3 * (50 * 1.50 + 50 * 7.50) / 1e6)
+
+
+def test_an_unsigned_function_call_keeps_its_parts_too_and_an_unknown_bind_argument_is_refused():
+    m, _ = model(answers(reply([CALL2])))
+    r = m.bind_tools([ReadFile]).invoke([HumanMessage("go")], max_tokens=100)
+    assert r.additional_kwargs["gemini_parts"] == [CALL2]
+    with pytest.raises(ValueError, match="unknown arguments"):
+        m.bind_tools([ReadFile], strict=True)
