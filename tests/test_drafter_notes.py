@@ -229,3 +229,15 @@ def test_the_notes_part_sits_before_the_tests_and_survives_the_last_tier_and_is_
     part = text[text.index("### notes of the previous drafter"):]
     assert re.match(r"### notes of the previous drafter[^\n]*\n(`{4,})\n", part)
     assert "notes of the previous drafter" not in dt.previous_rendering(d, None)
+
+
+def test_notes_of_astral_characters_are_written_unescaped_so_the_file_stays_under_its_limit_and_reaches_the_redraft(tmp_path):
+    emoji = "\U0001F600" * 1500                                          # 6,000 bytes as UTF-8, about 18,000 with escapes: over NOTES_FILE_MAX if escaped
+    env = Env(tmp_path, draft=[submit(notes=emoji)])
+    env.code()
+    side = env.jobs / "jtest" / "runs" / "jtest-d1" / dt.NOTES_FILE
+    assert side.stat().st_size <= rj.NOTES_FILE_MAX and "\\ud83d" not in side.read_text()
+    env.drafter.script[:] = [td.SUBMIT_CHANGED]
+    rj.redraft("jtest", cfg=env.cfg, deps=env.deps, jobs_dir=env.jobs)
+    inputs = json.loads((env.jobs / "jtest" / "runs" / "jtest-d2" / "inputs.json").read_text())
+    assert emoji in inputs["previous_draft"]
