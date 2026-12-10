@@ -257,7 +257,9 @@ issue_writer:
   # was 40,000 (#415: its price starts at 100,000 tokens, 100,000 x 1.2 / 3, harness/llm.py check_long_context). cap_usd is the bound: one turn never costs more.
   # max_submits 6: the clash check can take two or three rounds (2026-11-11, the first ledger turn ran out at 4).
   turn: {cap_usd: 0.10, attempt_tokens: 1200000, max_input_tokens: 150000, max_steps: 20, max_submits: 6}
-  code_max_usd: 1.00   # K3: the cap of a code job `argus issue start` makes (router/issue.py refuses more than $1.00)
+  # 1.50 since 2026-12-10 (Atha: "Ok adjust pagu job", PENDING H61): with Hydrogen as the drafter a first draft costs $0.23 to $0.39, a redraft about as much, and the approval needs $0.45 left
+  # for the agent's attempt, so $1.00 left no room for a second draft (pos-kafe issue 3: $0.642 left after the first). Draft + redraft + approval room = about $1.17. Rollback: 1.00 here and CODE_MAX_USD 1.00.
+  code_max_usd: 1.50   # K3: the cap of a code job `argus issue start` or a queue makes (router/issue.py refuses more than CODE_MAX_USD, $1.50)
 
 # The chat (router/chat.py, SPEC_CHAT_APP 11.8, SPEC_CHAT_T4A 10 item 5): the exposure one phone may commit in 24 hours. Every job a UI action starts counts its
 # full cap from the confirm: a writer job (issue $0.50, PRD $1.50), a research job ($1.00) and a queue approved with `queue go` (up to $5.00). $7.00 (Atha

@@ -644,8 +644,8 @@ def test_start_only_when_the_writer_waits_for_the_human(tmp_path, monkeypatch, s
     assert fake.calls == []
 
 
-@pytest.mark.parametrize("cap", [0, -1, 1.01, 5])
-def test_a_code_cap_above_one_dollar_is_refused(tmp_path, monkeypatch, cap):
+@pytest.mark.parametrize("cap", [0, -1, ri.CODE_MAX_USD + 0.01, 5])             # the ceiling is CODE_MAX_USD ($1.50 since 2026-12-10, $1.00 before)
+def test_a_code_cap_above_the_ceiling_is_refused(tmp_path, monkeypatch, cap):
     env, fake, sha = written(tmp_path, monkeypatch)
     env.cfg["issue_writer"]["code_max_usd"] = cap
     with pytest.raises(rj.Refused, match="code_max_usd"):
@@ -1167,3 +1167,11 @@ def test_the_environment_proposer_uses_the_issue_writers_flash_role_and_the_prd_
     assert c["prd_writer"]["role"] == "prd_writer_flash" and env_propose.ROLE == "issue_writer_flash" == c["issue_writer"]["role"]
     assert c["roles"][env_propose.ROLE]["model"] == "openrouter:deepseek/deepseek-v4.1-flash-1017"
     assert c["prd_writer"]["role"] != env_propose.ROLE and env_propose.MAX_OUTPUT == 800
+
+
+def test_the_ceiling_and_the_config_agree_and_leave_room_for_a_redraft_and_the_approval():
+    """PENDING H61 (Atha 2026-12-10): a Hydrogen draft is $0.23 to $0.39; draft + redraft + the $0.45 the approval needs must fit in a code job's cap."""
+    from runner import load_config
+    cfg = load_config()
+    assert float(cfg["issue_writer"]["code_max_usd"]) == ri.CODE_MAX_USD == 1.50
+    assert 0.39 * 2 + 0.45 <= ri.CODE_MAX_USD                                  # two drafts at the dearest measured, then the $0.45 the approval needs
