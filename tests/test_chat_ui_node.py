@@ -383,3 +383,16 @@ def test_the_page_names_the_new_actions_where_it_must():
                    'card.action === "examples_accept" ? "Your acceptance is recorded'):
         assert needle in js
     assert "card.readers.note" in js and "reader_ids" in js                     # the new card uses reader_ids: the `readers` object keeps its own meaning
+
+
+def test_the_install_card_offers_the_exception_for_failed_examples_with_a_second_tick_and_the_persons_own_reason():          # SPEC_CHAT_ALLOW_FAILED_EXAMPLES Rev 1, 5
+    out = json.loads(node(HERE / "chat_ui_smoke_allow.js", APP))
+    assert out["plain"] == {"boxes": 1, "has_reason": False, "mentions_failed": False}
+    assert out["plain_sent"] == [{"action": "code_apply", "job": "j1", "sha": "a1b2c3d4e5f6"}]
+    a = out["allow"]
+    assert a["boxes"] == 2 and a["has_reason"] is True and a["shows_example"] is True and a["shows_actual"] is True and a["nothing_skipped"] is True
+    assert out["allow_start"] is True and out["no_allow_tick_go_off"] is True and out["all_ready_go_off"] is False
+    assert out["reason_nine_go_off"] is True and out["patch_tick_off_go_off"] is True
+    assert out["allow_sent"] == [{"action": "code_apply", "job": "j1", "sha": "a1b2c3d4e5f6", "reason": "contoh e3 salah tulis oleh writer", "allow": "e3"}]
+    assert out["unticked_sent"] == 0
+    assert out["withheld"] == {"boxes": 1}

@@ -32,7 +32,7 @@ PORTS = (8711, 8712)                              # SPEC_CHAT_APP 13.4: 8712 whi
 HOSTS = (f"{BIND}:{PORT}",)
 ORIGINS = (f"http://{BIND}:{PORT}",)                  # the one origin a POST may come from (11.2)
 POST_ROUTES = {"/api/prepare": "prepare", "/api/confirm": "confirm", "/api/manager/turn": "manager_turn", "/api/topics/rename": "topic_rename", "/api/topics/archive": "topic_archive"}   # the only POST routes; any other POST is a 405 (the turn route: SPEC_CHAT_MANAGER_P1 5)
-PARAMS = {"repo", "message", "job", "reason", "sha", "ack", "auto_next", "queue", "source_job", "source_turn", "auto", "title", "topic", "note", "items"}
+PARAMS = {"repo", "message", "job", "reason", "sha", "ack", "auto_next", "queue", "source_job", "source_turn", "auto", "title", "topic", "note", "items", "allow"}
 BODY_MAX = 16 * 1024                        # never "localhost": the viewer is localhost:8710 and shares its cookie jar
 UI_ID = re.compile(r"j[0-9]{8}_[0-9]{6}_[0-9a-f]{4}")
 TOTAL_S = 10                                       # a whole request, not one read: a client dripping a byte per 8 s is cut at this
@@ -44,7 +44,7 @@ STATIC_TYPES = {"index.html": "text/html; charset=utf-8", "app.js": "text/javasc
 # The shipped files are pinned (like the viewer's sw.js): changing one means changing this line in the same change.
 STATIC_SHA256 = {
     "index.html": "4e9e04ef267a07f17cd7273529263258d4e26ced578f8667fa1326e7a2850a50",
-    "app.js": "b94db4b8dece2ee1023436dc67e090a733f0b271b0f8d4e61367cbac9864a238",
+    "app.js": "d74fd0d09504a12808648c8fa393720c47ea6663322e68661d5ef2b548732d1c",
     "app.css": "efd4231570636bbd1dc986323651e4e66b7e6acf7a6782b2e595dc9a694cd352",
 }
 
@@ -549,6 +549,8 @@ class Handler(BaseHTTPRequestHandler):
             r = card.get("readers") if isinstance(card.get("readers"), dict) else {}
             if r.get("auto") is True:                                     # SPEC_AUTO_PATCH_READERS 3.4/3.6: the readers' money is in usd above; this says why
                 rec.update(readers_auto=True, readers_cap_usd=r.get("cap_usd"))
+        if action == "code_apply" and card.get("allow_failed"):           # SPEC_CHAT_ALLOW_FAILED_EXAMPLES Rev 1, 6: the ids the human accepted as failed (the reason stays a hash, below)
+            rec.update(allow=list(card["allow_failed"]))
         if action == "code_apply" and card.get("then_step"):              # SPEC_ACCEPT_PLAN 4: the confirmed card says the next issue's drafter starts after the install
             rec.update(then_queue=card["then_step"]["queue"], then_item=card["then_step"]["item"])
         if action == "examples_accept":                                      # SPEC_CHAT_EXAMPLES_READ 9 (Rev 3, 5): no money; the items and the reason only as a hash, never its text

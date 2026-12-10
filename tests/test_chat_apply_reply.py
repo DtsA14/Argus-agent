@@ -112,6 +112,8 @@ def apply_params(s, **kw):
 
 
 REASON = "hanya soal nama berkas tes, kodenya benar"
+FAILED_IDS = ["e2"]                                                    # `audit="fail"` of the fixture fails the `after` example of the issue
+ALLOW_REASON = "contoh e2 salah tulis oleh writer, kodenya benar menurut aturan issue"
 TURN_CAP = float(load_config()["prd_writer"]["turn"]["cap_usd"])          # the PRD writer's turn cap of the real config ($0.50 since SPEC_PRD_LIMITS_300K), never a literal
 
 
@@ -677,10 +679,13 @@ def test_the_install_card_tells_the_page_which_button_to_offer(svc):
     code_job(svc, read=None)
     assert card(svc)["apply"] == {"action": "patch_read_run", "why": None, "started": None}
     d = code_job(svc)
-    assert card(svc)["apply"] == {"action": "code_apply", "why": None, "needs_reason": False, "started": None}
+    assert card(svc)["apply"] == {"action": "code_apply", "why": None, "needs_reason": False, "needs_allow": [], "started": None}
     two_readings(d)
-    assert card(svc)["apply"] == {"action": "code_apply", "why": None, "needs_reason": True, "started": None}
+    assert card(svc)["apply"] == {"action": "code_apply", "why": None, "needs_reason": True, "needs_allow": [], "started": None}
     code_job(svc, audit="fail")
+    a = card(svc)["apply"]
+    assert a["action"] == "code_apply" and a["needs_reason"] is True and a["needs_allow"] == FAILED_IDS and a["why"] is None       # SPEC_CHAT_ALLOW_FAILED_EXAMPLES: offered exactly when the builder accepts
+    code_job(svc, audit="fail", by_reader="claude")
     a = card(svc)["apply"]
     assert a["action"] is None and a["why"]
 
@@ -888,3 +893,135 @@ def test_a_job_with_less_than_the_new_turn_cap_left_refuses_a_reply_even_though_
     assert reply(svc)[0] == 409
     prd_job(svc, max_usd=TURN_CAP)
     assert reply(svc)[0] != 409
+
+
+# ---- the one exception of gate (b): exactly the failing examples, typed (SPEC_CHAT_ALLOW_FAILED_EXAMPLES Rev 1) ---------------------------------------------------------
+
+def failing_job(svc, readings="ok"):
+    d = code_job(svc, audit="fail")
+    if readings == "concerns":
+        two_readings(d)
+    return d
+
+
+def test_without_allow_a_failed_example_still_refuses_at_gate_b(svc):
+    failing_job(svc)
+    s, out = svc.prepare(**apply_params(svc))
+    assert s == 409 and "(b)" in json.dumps(out)
+
+
+def test_allow_exactly_the_failing_ids_with_a_reason_builds_and_the_card_binds_them(svc):
+    failing_job(svc)
+    status, out = svc.prepare(**apply_params(svc, allow="e2", reason=ALLOW_REASON))
+    assert status == 200, out
+    c = out["card"]
+    assert c["allow_failed"] == ["e2"] and [x["id"] for x in c["examples_failed"]] == ["e2"] and c["reason"] == ALLOW_REASON and "accepted_concerns" not in c
+    assert "the server cannot see it" in c["allow_note"]
+
+
+@pytest.mark.parametrize("allow", ["e1", "e2,e1", "e3", "e22"])
+def test_a_wrong_subset_or_superset_of_the_failing_ids_is_a_409_check(svc, allow):
+    failing_job(svc)
+    s, out = svc.prepare(**apply_params(svc, allow=allow, reason=ALLOW_REASON))
+    assert s == 409 and "exactly the examples that failed" in json.dumps(out)
+
+
+@pytest.mark.parametrize("allow", ["", "e2,e2", "E2", "e0", "e01", "e100", "e2, e3", " e2", "e2;e3", "e2,e3,e4,e5,e6,e7,e8", 5])
+def test_an_ill_formed_allow_is_a_400_form(svc, allow):
+    failing_job(svc)
+    s, out = svc.prepare(**apply_params(svc, allow=allow, reason=ALLOW_REASON))
+    assert s == 400 and "token" not in out
+
+
+def test_allow_when_nothing_failed_is_a_409(svc):
+    code_job(svc)
+    s, out = svc.prepare(**apply_params(svc, allow="e2", reason=ALLOW_REASON))
+    assert s == 409 and "nothing to allow" in json.dumps(out)
+
+
+def test_allow_needs_the_humans_reason_even_when_both_readers_said_ok(svc):
+    failing_job(svc)
+    assert svc.prepare(**apply_params(svc, allow="e2"))[0] == 400
+    for bad in ("short", "x" * 501, "sk-ant-" + "a" * 30 + " leaked key text"):
+        assert svc.prepare(**apply_params(svc, allow="e2", reason=bad))[0] == 400
+
+
+def test_a_reason_without_allow_is_still_refused_when_both_readers_said_ok(svc):
+    code_job(svc)
+    assert svc.prepare(**apply_params(svc, reason=ALLOW_REASON))[0] == 400
+
+
+def test_allow_never_passes_another_closed_condition(svc):
+    code_job(svc, audit="fail", protected=("src/shop.py",))              # the patch touches a file the repository protects: another condition is closed
+    s, out = svc.prepare(**apply_params(svc, allow="e2", reason=ALLOW_REASON))
+    assert s == 409 and "(b)" not in json.dumps(out) and "token" not in out
+
+
+def test_two_ok_readers_and_an_allow_send_the_reason_as_the_job_note_and_no_accept_concerns(svc):
+    failing_job(svc)
+    status, out = svc.prepare(**apply_params(svc, allow="e2", reason=ALLOW_REASON))
+    confirm(svc, out)
+    a = argv_of(svc)
+    assert "--allow-failed-examples=e2" in a and f"--note={ALLOW_REASON}" in a and not any(x.startswith("--accept-concerns") for x in a) and a[-2:] == ["--", CJOB]
+    assert "--allow-failed-examples" not in a
+
+
+def test_concerns_and_an_allow_send_one_reason_in_both_flags(svc):
+    failing_job(svc, "concerns")
+    status, out = svc.prepare(**apply_params(svc, allow="e2", reason=ALLOW_REASON))
+    assert status == 200 and out["card"]["accepted_concerns"] is True
+    confirm(svc, out)
+    a = argv_of(svc)
+    assert f"--accept-concerns={ALLOW_REASON}" in a and f"--note={ALLOW_REASON}" in a and "--allow-failed-examples=e2" in a
+
+
+def test_no_allow_means_no_allow_flag(svc):
+    d = code_job(svc)
+    two_readings(d)
+    status, out = svc.prepare(**apply_params(svc, reason=REASON))
+    confirm(svc, out)
+    a = argv_of(svc)
+    assert not any(x.startswith("--allow-failed-examples") or x.startswith("--note") for x in a)
+
+
+def test_the_audit_has_the_allowed_ids_and_only_a_hash_of_the_reason(svc):
+    failing_job(svc)
+    status, out = svc.prepare(**apply_params(svc, allow="e2", reason=ALLOW_REASON))
+    confirm(svc, out)
+    rec = [r for r in svc.audit() if r.get("action") == "code_apply" and r.get("attempt") == "confirm"][0]
+    assert rec["allow"] == ["e2"] and rec["reason_sha256"] == hashlib.sha256(ALLOW_REASON.encode()).hexdigest() and ALLOW_REASON not in json.dumps(svc.audit())
+
+
+def test_the_digest_moves_when_the_failing_list_moves_between_prepare_and_confirm(svc):
+    d = failing_job(svc)
+    status, out = svc.prepare(**apply_params(svc, allow="e2", reason=ALLOW_REASON))
+    assert status == 200
+    code_job(svc)                                                        # the audit is re-run: nothing fails any more (and the patch is the same sha)
+    status2, out2 = confirm(svc, out)
+    assert status2 in (404, 409) and svc.spawner.calls == []
+
+
+def test_allow_is_refused_for_any_other_action(svc):
+    code_job(svc)
+    s, out = svc.prepare(action="issue_new", repo="athena", message="x" * 30, allow="e2")
+    assert s == 400 and "only an install" in json.dumps(out)
+
+
+def test_the_foreman_cannot_pass_allow_through_a_proposal(svc):
+    failing_job(svc)
+    s, out = svc.prepare(**apply_params(svc, allow="e2", reason=ALLOW_REASON, source_job="j20261210_000000_aaaa", source_turn="1"))
+    assert s == 400
+
+
+def test_a_key_like_text_anywhere_in_the_card_withholds_the_failed_examples_and_allow_is_then_a_409(svc):
+    from router.cards import Cards
+    key = "sk-or-v1-" + "a1" * 30
+    card_ = {"examples_failed": [{"id": "e2", "tier": "after", "says": "x", "actual": "7"}], "examples": [{"id": "e2"}], "purpose": {"text": "a key " + key}}
+    out = svc.actions.cards.withhold_keys(card_)
+    assert out["examples_failed"] == {"withheld": True} and out["examples"] == {"withheld": True} and isinstance(Cards.withhold_keys, object)
+    s_, body = None, None
+    with pytest.raises(svc.actions.apply_reply.Refusal) as e:
+        svc.actions.apply_reply._allow_ids({"allow": "e2"}, out)
+    assert e.value.status == 409 and "cannot be shown" in e.value.why
+    clean = svc.actions.cards.withhold_keys({"examples_failed": [{"id": "e2"}]})
+    assert clean["examples_failed"] == [{"id": "e2"}]

@@ -625,6 +625,8 @@ class Actions:
             raise Refusal(400, "form", "only a foreman session takes a title or a topic")
         if "note" in params and action != "draft_redraft":
             raise Refusal(400, "form", "only a redraft takes a note")
+        if "allow" in params and action != "code_apply":
+            raise Refusal(400, "form", "only an install takes a list of examples to allow")
         if SOURCE_KEYS & set(params) and action not in ("research_new", "prd_new", "issue_new", "project_research_new"):
             raise Refusal(400, "form", "only a research, project question, PRD or issue form can start from the foreman's proposal")
         if action in ("job_reject", "job_abandon"):

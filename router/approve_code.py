@@ -188,6 +188,7 @@ class Install:
                                          if sid and rsha else ("error", None))
             checks["a"] = self._check_a(present, problems, parsed, base_kind, base_val)
             checks["b"] = self._check_b(present, problems, parsed, audit_kind, audit_val)
+            examples_failed = self._examples_failed(parsed, audit_kind, audit_val) if present and not problems and parsed else []
             if isinstance(item.get("examples"), list):
                 self._audit_proofs(item["examples"], audit_kind, audit_val)
 
@@ -269,7 +270,7 @@ class Install:
                     "purpose": {"title": c.s(issue.split("\n", 1)[0])[:200], "text": self.approve._cut(c.s(self.approve_text(issue)), ISSUE_MAX)[0],
                                 "by": "ditulis model (issue dari PRD, bukan permintaan Atha kata demi kata)" if res["applicable"] else
                                       "teks issue; pembuatnya tidak tercatat (bukan permintaan Atha kata demi kata)"},
-                    "scope_note": scope_note, "files_cut": cut, "cost": cost, "item": item, "checks": [checks[k] for k in "abcdefghi"],
+                    "scope_note": scope_note, "files_cut": cut, "cost": cost, "item": item, "checks": [checks[k] for k in "abcdefghi"], "examples_failed": examples_failed,
                     "open": all(v["ok"] is not False for v in checks.values()), "files": files,
                     "scope_marks": [f"{f['path']}: {m}" for f in files for m in f["marks"]],
                     "patch_read": None, "patch_read_label": PATCH_LABEL, "fixed_line": FIXED_LINE, "domain_read_label": DOMAIN_LABEL,
@@ -319,6 +320,21 @@ class Install:
         if bad:
             return _chk("a", False, f"contoh gagal di dasar: {', '.join(bad)}")
         return _chk("a", True, "contoh yang harus benar di dasar memang benar")
+
+    @staticmethod
+    def _examples_failed(parsed, kind, val):
+        """The examples that did not pass on THIS patch, for the one exception a human may accept from the chat (SPEC_CHAT_ALLOW_FAILED_EXAMPLES Rev 1, 2): only from a finished audit
+        of this patch (`results`); [] for every other state, which stays a refusal. The tier is the issue's, never the stored file's; `says` is the writer's words, `actual` what the code returned."""
+        if kind != "results" or not isinstance(val, list):
+            return []
+        by_id = {e["id"]: e for e in parsed}
+        out = []
+        for r in val:
+            if r["status"] == ex.PASS:
+                continue
+            e = by_id.get(r["id"], {})
+            out.append({"id": r["id"], "tier": e.get("tier"), "says": ex.clean(str(e.get("says") or ""), 160), "actual": eg._show(r.get("actual"), 300)})
+        return out
 
     @staticmethod
     def _check_b(present, problems, parsed, kind, val):

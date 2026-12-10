@@ -170,7 +170,7 @@
       if (st === "REVIEW_READY") {
         var bad = null;
         checks.forEach(function (x) { if (!bad && x && x.ok === false) { bad = x; } });
-        add("Menunggu kamu", f.open === true ? "Putuskan pasang atau tidak. Kartu pasang terbuka." : "Kartu pasang masih tertutup" + (bad ? ". Belum terpenuhi: " + cutText(bad.label, 120) + "." : "."));
+        add("Menunggu kamu", f.open === true ? "Putuskan pasang atau tidak. Kartu pasang terbuka." : (bad && bad.key === "b" && Array.isArray(f.examples_failed) && f.examples_failed.length && checks.filter(function (x) { return x && x.ok === false; }).length === 1) ? "Kartu pasang tertutup hanya karena contoh yang gagal (b). Kamu bisa menerimanya sendiri di kartu pasang, dengan alasanmu." : "Kartu pasang masih tertutup" + (bad ? ". Belum terpenuhi: " + cutText(bad.label, 120) + "." : "."));
       } else if (st === "APPLIED") { add("Menunggu kamu", "Tidak ada. Sudah dipasang sebagai satu commit di repo di mesin ini. Argus tidak tahu soal push, merge atau deploy."); }
       else if (st === "AWAITING_APPROVAL") { add("Menunggu kamu", "Draf menunggu persetujuan."); }
     } else if (kind === "research") {
@@ -355,6 +355,15 @@
     if (card.change_view) { changeView(c, card.change_view); }
     if (card.then_step) { say(c, "mesin", "then, by itself", "After the install, the drafter of issue " + String(card.then_step.item) + " starts by itself (at most " + usd(card.then_step.drafter_cap_usd) + "). Its draft still waits for you.", "say warn"); }          // F63 (SPEC_ACCEPT_PLAN 4): the card says what the confirm also starts
     if (card.readers) { fact(c, "Then, by itself", String(card.readers.note)); if (card.readers.auto === true) { fact(c, "Readers' money, at most", usd(card.readers.remaining_usd)); } }       // SPEC_AUTO_PATCH_READERS: the server's words, as text       // SPEC_FOREMAN_STEPS D3: the draft in plain blocks, to compare with what you asked for
+    if (card.action === "code_apply" && Array.isArray(card.allow_failed) && card.allow_failed.length) {          // the confirm card says which failed examples are accepted, as text
+      var fbox = el("div", "block");
+      fbox.appendChild(el("h3", null, "You accept that these examples failed: " + card.allow_failed.join(", ")));
+      (card.examples_failed || []).forEach(function (x) {
+        say(fbox, "model", "example " + String(x.id) + " (" + String(x.tier) + "; written by the writer, a model)", String(x.says) + " The code returned: " + String(x.actual), "say");
+      });
+      if (card.allow_note) { fbox.appendChild(el("p", "note", String(card.allow_note))); }
+      c.appendChild(fbox);
+    }
     if (card.action === "examples_read_run") {              // SPEC_CHAT_EXAMPLES_READ: the items the run will read and the two models, as text
       fact(c, "Items to read", (card.items || []).join(", "));
       fact(tech, "Readers", (card.reader_ids || []).join(", then "));
@@ -1169,27 +1178,44 @@
       lab.appendChild(tick);
       lab.appendChild(document.createTextNode(" I have read the patch " + d.patch_sha12 + ". This is my statement, not a proof."));
       box.appendChild(lab);
-      var why = null;
+      var why = null, allowTick = null, allowIds = Array.isArray(a.needs_allow) ? a.needs_allow : [];
+      if (allowIds.length) {                                  // SPEC_CHAT_ALLOW_FAILED_EXAMPLES: the examples of the issue that failed on the patched code, the person's tick, and (below) their own reason
+        var fx = el("div", "block");
+        fx.appendChild(el("h3", null, "Examples that failed on the patched code"));
+        (Array.isArray(d.examples_failed) ? d.examples_failed : []).forEach(function (x) {
+          say(fx, "model", "example " + String(x.id) + " (" + String(x.tier) + "; written by the writer, a model)", String(x.says) + " The code returned: " + String(x.actual), "say");
+        });
+        fx.appendChild(el("p", "note", "Either the patch or the example is wrong, and you decide which. Nothing else is skipped: every other condition still stands."));
+        box.appendChild(fx);
+        var alab = el("label", "small");
+        allowTick = el("input");
+        allowTick.type = "checkbox";
+        alab.appendChild(allowTick);
+        alab.appendChild(document.createTextNode(" I accept that " + allowIds.join(", ") + " failed. This is my statement; the server cannot see this tick."));
+        box.appendChild(alab);
+      }
       if (a.needs_reason) {
         why = el("input", "reason");
         why.type = "text";
         why.maxLength = 500;
         why.autocomplete = "off";
-        why.placeholder = "A reader said concerns. Why do you accept it? (10 to 500 characters)";
+        why.placeholder = allowIds.length ? "Why do you accept the failed example(s)? (10 to 500 characters)" : "A reader said concerns. Why do you accept it? (10 to 500 characters)";
         why.setAttribute("aria-label", "Reason");
         box.appendChild(why);
       }
       var p = el("button", "go", "Prepare install into the repository");
       p.type = "button";
       var shown = false;
-      var ready = function () { p.disabled = !shown || !tick.checked || (why !== null && why.value.trim().length < 10); };
+      var ready = function () { p.disabled = !shown || !tick.checked || (allowTick !== null && !allowTick.checked) || (why !== null && why.value.trim().length < 10); };
       tick.addEventListener("change", ready);
+      if (allowTick) { allowTick.addEventListener("change", ready); }
       if (why) { why.addEventListener("input", ready); }
       ready();
       p.addEventListener("click", function () {
         if (p.disabled) { return; }
         var body = { action: "code_apply", job: id, sha: d.patch_sha12 };
         if (why) { body.reason = why.value.trim(); }
+        if (allowTick) { body.allow = allowIds.join(","); }
         prepare(body);
       });
       box.appendChild(p);
@@ -1375,7 +1401,7 @@
   function drawInstall(d) {                              // F47 phase E: the seven sections of the install card, as one element; shared by the card view and the topic's steps
     var card = el("article", "card install");
     cardHead(card, "Install card", d, d.patch_sha12 ? [{ text: "patch " + d.patch_sha12, cls: "mono" }] : []);
-    card.appendChild(el("p", d.open ? "say" : "note", d.open ? "No condition is closed (conditions that are not applicable or are not recorded are named in the list). This is not a guarantee of safety." : "Install is closed: a condition is not met."));
+    card.appendChild(el("p", d.open ? "say" : "note", d.open ? "No condition is closed (conditions that are not applicable or are not recorded are named in the list). This is not a guarantee of safety." : (d.apply && Array.isArray(d.apply.needs_allow) && d.apply.needs_allow.length ? "Install is closed only by the examples that failed (b): you can accept those yourself below, with your reason." : "Install is closed: a condition is not met.")));
     var s1 = sec(card, "1. What is the purpose?");
     say(s1, /model/.test(String(d.purpose.by)) ? "model" : "tak", d.purpose.by, d.purpose.title, "say");
     if (d.purpose.text) { modelLine(s1, d.purpose.text); }
