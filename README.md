@@ -21,29 +21,44 @@ Status: `docs/Reconciliation.md`; open work: `PENDING.md` and `PENDING_PRIORITAS
 You ask in the chat (or the terminal). The work goes through gates, each one a stage with its own cost cap:
 
 ```text
-you --phone----> chat app (router/chat.py) --+     the foreman (manager) turns talk into one proposal
-you --terminal-> scripts/argus.py -----------+
-                                             v
-                  router/  (job.json = the state of every job)
+you --phone----> chat app --+   the foreman turns talk
+you --terminal-> argus.py --+   into one proposal
+                            v
+          router/ (job.json = state of every job)
 
-  a request ----> PRD writer ---------> issues (up to 15, in order) ----> [you accept the plan]
-  (or one issue)  reads the repo, writes   clash and example checks            |
-                  the issues + examples    run by the machine                   v
-                                                                            QUEUE: one issue at a time
-  per issue:   drafter -> [you approve the draft] -> agent (coder) -> acceptance -> readers -> [you install]
-               tests that     install card gates      works in the      the draft's    numbers + patch     one commit in the
-               fail first     (a to i)                sandbox           tests pass     read by 2 models    registered repo
+request
+  v
+PRD writer: reads the repo, writes up to
+15 ordered issues + examples; the machine
+checks clashes and examples
+  v
+[you accept the plan]
+  v
+QUEUE: one issue at a time, for each:
+  drafter: plan + tests that fail first
+  v
+  [you approve the draft]  (install gates a-i)
+  v
+  agent (coder) works in the sandbox
+  v
+  acceptance: the draft's tests pass
+  v
+  readers: 2 models read numbers + patch
+  v
+  [you install]: one commit in the repo
 
-  also: research job (planner, web workers, synthesis, claim checker), project reader (a question about one project),
-        findings inbox (what the readers flagged after an install), env builder (a sandbox image for a new repo)
+also: research job, project reader,
+findings inbox, env builder
 
 every model call of every stage:
-   harness/llm.py  LLMCaller: reserve > refuse if it does not fit > call
-        |-----> ledger  events.jsonl (before and after each call)
-        '-----> memo    memo.sqlite   (a committed result is never bought twice)
+  harness/llm.py LLMCaller:
+    reserve > refuse if no fit > call
+     |--> ledger events.jsonl
+     '--> memo   memo.sqlite
+          (paid once, never twice)
 
-code the model writes (agent edits, example code, validation)
-   '-----> Docker sandbox: no network, read-only root
+code a model writes runs only in the
+Docker sandbox: no network, read-only
 ```
 
 - **Chat app** (`router/chat.py`, `router/chat_static/`): a phone page on 127.0.0.1. The one door through which capabilities are added, one at a time. What
