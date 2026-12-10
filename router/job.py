@@ -942,6 +942,53 @@ def research_ok(job_id, *, sha, cfg, deps, jobs_dir=JOBS):
 NOTE_MAX = 1000                  # SPEC_DRAFT_CALL_PATH 2.4: characters of a reviewer's note to the drafter
 
 
+PREVIOUS_FILE_MAX = 300 * 1024      # SPEC_REDRAFT_FROM_PREVIOUS Rev 1, 4: bytes of an earlier draft.json a redraft is given (measured max of 345 real drafts: 261 KB)
+
+
+def _previous_draft(job, n):
+    """SPEC_REDRAFT_FROM_PREVIOUS Rev 1, 3-4: (stage id, draft, canonical sha) of the latest earlier DRAFTED draft stage for a NEW stage n, or None. The draft.json is read through
+    descriptors (never a link, a regular file, at most PREVIOUS_FILE_MAX bytes) and used only when its canonical sha is the one the stage recorded when it was drafted: any other
+    state passes nothing, and the redraft behaves as before."""
+    for k in range(n - 1, 0, -1):
+        st = job.data["stages"].get(f"d{k}")
+        if not isinstance(st, dict) or st.get("kind") != "draft" or st.get("status") != "DRAFTED":
+            continue                                                    # the latest earlier DRAFTED one is the one
+        rid = st.get("run_id")
+        if not isinstance(rid, str) or "/" in rid or not rid:
+            return None
+        try:
+            rfd = os.open(str(job.runs / rid), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        except OSError:
+            return None
+        try:
+            fd = os.open("draft.json", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_NOCTTY, dir_fd=rfd)
+        except OSError:
+            return None
+        finally:
+            os.close(rfd)
+        try:
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or info.st_size > PREVIOUS_FILE_MAX:
+                return None
+            with os.fdopen(fd, "rb", closefd=False) as f:
+                raw = f.read(PREVIOUS_FILE_MAX + 1)
+        except OSError:
+            return None
+        finally:
+            os.close(fd)
+        if len(raw) > PREVIOUS_FILE_MAX:
+            return None
+        try:
+            draft = json.loads(raw.decode("utf-8"))
+        except (ValueError, UnicodeDecodeError, RecursionError):
+            return None
+        if not isinstance(draft, dict):
+            return None
+        sha = draft_sha_of(draft)
+        return (f"d{k}", draft, sha) if sha == st.get("draft_sha256") else None
+    return None
+
+
 def _draft(job, cfg, deps, n, note=None, note_by=None, before_move=None, warn=None):
     """Start drafter stage n (its cap fixed now), or resume it with the cap it started with. note: a reviewer's note
     for a redraft, recorded with the stage when it starts (a resume takes the drafter run's own record); note_by "reader": the note is
@@ -966,12 +1013,22 @@ def _draft(job, cfg, deps, n, note=None, note_by=None, before_move=None, warn=No
                         [f"model {scfg['roles'][scfg['drafter']['role']]['model']}; stage cap ${cap:.4f}; one attempt "
                          f"${lim['attempt_usd']:.2f}; {scfg['drafter']['max_submits']} submits",
                          f"overrides: {(cfg.get('router') or {}).get('overrides') or {}}", *environment_lines(job), *([warn] if warn else [])])
+    prev = None
+    if not resume and n > 1:                                            # SPEC_REDRAFT_FROM_PREVIOUS Rev 1: a NEW redraft stage starts from the earlier draft (a resume reads its own inputs.json)
+        got = _previous_draft(job, n)
+        if got is not None:
+            from codetask.drafter import previous_rendering
+            try:
+                prev = (got[0], previous_rendering(got[1], Path(job.root) / "fixtures" / "repos" / BASE), got[2])
+            except (KeyError, TypeError, ValueError, AttributeError, OSError):
+                prev = None
     with live(deps, scfg, [scfg["drafter"]["role"]], text, job=job):
         if not resume:
             if before_move is not None:
                 before_move()
             job.data["stages"][sid] = {"kind": "draft", "run_id": f"{job.id}-{sid}", "cap_usd": cap,
-                                       "started_at": deps.clock(), **({"note": note} if note else {}), **({"note_by": note_by} if note and note_by else {})}
+                                       "started_at": deps.clock(), **({"note": note} if note else {}), **({"note_by": note_by} if note and note_by else {}),
+                                       **({"from": prev[0], "previous_sha256": prev[2]} if prev else {})}
             if note and note_by == "conflict":
                 job.data["conflict_steered"] = True          # the harness's facts about the agent's report
                 if "Reviewer (human): " in note:
@@ -987,7 +1044,8 @@ def _draft(job, cfg, deps, n, note=None, note_by=None, before_move=None, warn=No
         r = run_drafter(run_id=run_id, runs_dir=job.runs, cfg=scfg, intake_name=BASE, issue=job_issue(job),
                         max_usd=cap, resume=again, models=deps.models, validate=deps.validate,
                         preflight=deps.preflight, env_preflight=deps.env_preflight, root=job.root, red=deps.red,
-                        note=job.data["stages"][sid].get("note"), note_by=job.data["stages"][sid].get("note_by"), research=research)
+                        note=job.data["stages"][sid].get("note"), note_by=job.data["stages"][sid].get("note_by"), research=research,
+                        previous=prev[1] if prev else None, previous_stage=prev[0] if prev else None, previous_sha256=prev[2] if prev else None)
     st = job.data["stages"][sid]
     st.update(ended_at=deps.clock(), status=r["status"], usd=r["usd_billed"])
     deps.echo(f"drafter finished: {r['status']} (${r['usd_billed']:.4f})")
@@ -2161,6 +2219,9 @@ def status(job_id, *, jobs_dir=JOBS, cfg=None):
         out.append("human-steered: a redraft was given a reviewer's note")
     if d.get("reader_steered"):                 # `argus queue retry`: the first drafter was given the patch readers' findings (models), not a human's note
         out.append("reader-steered: the drafter was given the patch readers' findings on a rejected attempt of this issue")
+    for sid_, s_ in d["stages"].items():        # SPEC_REDRAFT_FROM_PREVIOUS Rev 1, 8
+        if s_.get("from"):
+            out.append(f"{sid_} started from draft {s_['from']} ({str(s_.get('previous_sha256'))[:12]}), given to the drafter as data written by a model")
     if d.get("conflict_steered"):               # a redraft after the agent reported that the draft's own tests cannot pass
         out.append("conflict-steered: the drafter was given the harness's facts after the agent reported unpassable tests of the draft")
     for sid, s in d["stages"].items():

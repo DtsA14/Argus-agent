@@ -65,7 +65,7 @@ def test_a_test_detection_stop_is_not_redrafted(tmp_path, monkeypatch):
 def test_a_failed_agent_with_no_result_on_disk_follows_the_humans_word(tmp_path, monkeypatch):
     env = Env(tmp_path)
     failed_a1(env, monkeypatch, result=None)
-    env.drafter.script[:] = [td.SUBMIT]
+    env.drafter.script[:] = [td.SUBMIT_CHANGED]
     job, _ = redraft(env, note="start over")
     assert job.data["state"] == rj.AWAITING_APPROVAL
 
@@ -108,7 +108,7 @@ def stopped_agent(tmp_path, monkeypatch):
 
 def test_an_agent_stopped_on_purpose_is_redrafted_with_a_note_and_its_stage_is_closed_as_interrupted(tmp_path, monkeypatch):
     env = stopped_agent(tmp_path, monkeypatch)
-    env.drafter.script[:] = [td.SUBMIT]
+    env.drafter.script[:] = [td.SUBMIT_CHANGED]
     job, _ = redraft(env, note="I stopped it: the draft asks for the wrong thing")
     a1 = job.data["stages"]["a1"]
     assert a1["status"] == "INTERRUPTED" and a1["ended_at"] and a1["usd"] == 0.0
@@ -134,7 +134,7 @@ def test_an_interrupted_stage_keeps_what_it_spent_in_the_job_total(tmp_path, mon
         m.setattr(ctrun, "run_code_task", killed)
         with pytest.raises(KeyboardInterrupt):
             env.approve()
-    env.drafter.script[:] = [td.SUBMIT]
+    env.drafter.script[:] = [td.SUBMIT_CHANGED]
     with_a1 = rj.spent_nano(env.job())
     assert with_a1 == before + 3_000_000                                   # the half-written ledger counts: the finished call at its cost
     job, _ = redraft(env, note="stopped")
@@ -225,7 +225,7 @@ def test_an_integrity_stop_is_not_redrafted(tmp_path, monkeypatch, blocked):
 def test_an_infrastructure_stop_may_be_redrafted_with_a_note_but_status_does_not_suggest_it(tmp_path, monkeypatch, blocked):
     env = agent_ended(Env(tmp_path), monkeypatch, stop_reason=f"{blocked}: x", result={"status": "BLOCKED", "blocked_reason": blocked, "stop_reason": f"{blocked}: x"})
     assert "argus redraft" not in rj.status("jtest", jobs_dir=env.jobs).split("next:")[-1]
-    env.drafter.script[:] = [td.SUBMIT]
+    env.drafter.script[:] = [td.SUBMIT_CHANGED]
     assert redraft(env, note="the sandbox is back")[0].data["state"] == rj.AWAITING_APPROVAL
 
 
@@ -249,7 +249,7 @@ def test_an_interrupted_stage_with_no_result_is_offered_redraft_and_abandon_but_
 def test_the_confirmation_screen_warns_when_the_cap_left_after_the_drafter_cannot_fit_one_more_agent_attempt(tmp_path, monkeypatch):
     env = Env(tmp_path)
     failed_a1(env, monkeypatch)
-    env.drafter.script[:] = [td.SUBMIT]
+    env.drafter.script[:] = [td.SUBMIT_CHANGED]
     redraft(env, note="x")
     screen = env.confirms[-1]
     assert "warning: $" in screen and "less than one agent attempt" in screen and "may end BLOCKED (budget)" in screen
