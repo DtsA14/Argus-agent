@@ -78,6 +78,8 @@ def message_to_json(msg):
         # replayed reply keeps it. Absent when the provider gave none, as before.
         **({"reasoning_content": rc} if (rc := (getattr(msg, "additional_kwargs", None) or {}).get("reasoning_content"))
            is not None else {}),
+        # Gemini: the reply's parts as Google sent them, thought signatures included; they must come back unchanged (SPEC_GEMINI_TOOLS 3 and 5)
+        **({"gemini_parts": gp} if (gp := (getattr(msg, "additional_kwargs", None) or {}).get("gemini_parts")) else {}),
     }
 
 
@@ -91,8 +93,13 @@ def message_from_json(d):
         kw["usage_metadata"] = d["usage_metadata"]
     if d.get("truncated"):
         kw["response_metadata"] = {"truncated": True}
+    extra = {}
     if d.get("reasoning_content") is not None:
-        kw["additional_kwargs"] = {"reasoning_content": d["reasoning_content"]}
+        extra["reasoning_content"] = d["reasoning_content"]
+    if d.get("gemini_parts"):
+        extra["gemini_parts"] = d["gemini_parts"]
+    if extra:
+        kw["additional_kwargs"] = extra
     return AIMessage(**kw)
 
 
