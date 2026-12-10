@@ -354,3 +354,40 @@ def test_a_reading_with_a_severity_is_written_to_the_reads_file(tmp_path, cfg):
     go(tmp_path / "t", cfg, lambda m: reply("concerns", "it writes a file"), limit=1)
     r = json.loads((tmp_path / "t" / pt.READS).read_text().splitlines()[0])
     assert r["verdict"] == "concerns" and r["severity"] == "blocker"
+
+
+# ---- a gemini model (SPEC_GEMINI_NATIVE_PROVIDER, Atha 2026-12-10) --------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("effort", ["low", "medium", "high"])
+def test_a_gemini_model_gets_its_effort_as_its_thinking_level_and_no_gateway_pin_or_extra_body(cfg, effort):
+    before = copy.deepcopy(cfg)
+    c, ref = pt._prepare(cfg, "gemini4h", 1.0, 8000, effort)
+    role = c["roles"][pt.ROLE]
+    assert str(ref) == "gemini:gemini-4-hydrogen" and role["model"] == "gemini:gemini-4-hydrogen" and role["max_output_tokens"] == 8000
+    assert role["params"] == {"thinking_level": effort} and "extra_body" not in role["params"]
+    assert c["gateway_models"] == before["gateway_models"] and c["prices"] == before["prices"] and cfg == before          # priced in config.yaml already; a copy only
+
+
+def test_a_gemini_model_without_an_effort_is_refused_because_it_cannot_think_nothing(tmp_path, cfg):
+    with pytest.raises(rj.Refused, match="--effort"):
+        pt._prepare(cfg, "gemini4h", 1.0, 8000, None)
+    with pytest.raises(rj.Refused, match="--effort"):
+        go(tmp_path / "t", cfg, lambda m: reply(), name="gemini4h")
+    assert not (tmp_path / "t" / pt.READS).exists()
+
+
+def test_other_models_still_get_the_gateway_effort_as_before(cfg):
+    c, _ = pt._prepare(cfg, "ds1017", 1.0, 8000, "low")
+    assert c["roles"][pt.ROLE]["params"]["extra_body"]["reasoning"] == {"effort": "low"}
+    c, _ = pt._prepare(cfg, "ds1017", 1.0, 8000, None)
+    assert "extra_body" not in (c["roles"][pt.ROLE].get("params") or {})
+
+
+def test_a_gemini_trial_records_its_effort_with_every_reading_and_bills_the_thinking_at_the_output_price(tmp_path, cfg):
+    gemini_deps = rj.Deps(confirm=lambda text: True, get_key=lambda: "AQ.Ab8testkeyvalue1234567890", isatty=lambda: True, echo=lambda *a, **k: None)       # the key must look like one: AQ.
+    model = CallableChatModel(respond=lambda m: reply(tokens=(3000, 1300)))
+    s = pt.run(tmp_path / "g", "gemini4h", 1, cfg=cfg, deps=gemini_deps, model=model, effort="medium", limit=2)
+    assert s["recorded"] == 2 and s["model"] == "gemini:gemini-4-hydrogen"
+    reads = [json.loads(l) for l in (tmp_path / "g" / pt.READS).read_text().splitlines()]
+    assert {r["effort"] for r in reads} == {"medium"} and {r["model"] for r in reads} == {"gemini4h"}
+    assert s["billed_usd"] == pytest.approx(2 * (3000 * 1.50 + 1300 * 7.50) / 1e6)

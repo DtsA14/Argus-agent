@@ -40,6 +40,8 @@ MODELS = {
     "hy4flash": ("openrouter:tencent/hy4-flash", {"input": 0.07, "output": 0.281}, ["tencent/fp8"]),     # 2026-11-30 (Atha: keep Tencent): the endpoint's price rose from 0.04/0.15, which the max_price refused (404); checked on openrouter.ai/api/v1/models/tencent/hy4-flash/endpoints
     "glm53flash": ("openrouter:z-ai/glm-5.3-flash", {"input": 0.15, "output": 0.50}, ["z-ai/fp8", "novita/fp8"]),     # checked on openrouter.ai/api/v1/models/z-ai/glm-5.3-flash/endpoints on 2026-11-24: the price is the highest of the two pins
     "kimi27": ("openrouter:moonshotai/kimi-k2.7-code", {"input": 0.75, "output": 3.75}, ["coreweave/int4", "inceptron/int4"]),
+    # SPEC_GEMINI_NATIVE_PROVIDER (Atha 2026-12-10): Google's own endpoint, already priced in config.yaml; no gateway pin, and --effort is its thinking level (required)
+    "gemini4h": ("gemini:gemini-4-hydrogen", None, None),
 }
 
 from router.patch_read import INSTRUCTION, INSTRUCTION_SHA256, TEMPLATE, TEMPLATE_SHA256  # noqa: E402  (one text: the trial tests exactly what the card uses)
@@ -229,7 +231,11 @@ def _prepare(cfg, name, cap_usd, max_output, effort):
     cfg["roles"][ROLE]["model"] = ref_text
     cfg["roles"][ROLE]["max_output_tokens"] = max_output
     cfg["budget"]["max_usd"] = cap_usd
-    if effort:
+    if ref_text.startswith("gemini:"):             # the native provider takes no gateway extra_body: the effort IS its thinking level, and the model always thinks, so one is required
+        if not effort:
+            raise rj.Refused("a gemini model needs --effort (low, medium or high): it is the thinking level, and the model has no way to think nothing")
+        cfg["roles"][ROLE]["params"] = {"thinking_level": effort}
+    elif effort:
         cfg["roles"][ROLE].setdefault("params", {}).setdefault("extra_body", {})["reasoning"] = {"effort": effort}
     return cfg, ModelRef.parse(ref_text)
 
