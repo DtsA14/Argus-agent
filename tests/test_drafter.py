@@ -818,7 +818,8 @@ def test_deepseek_drafters_get_a_larger_reply_and_others_keep_their_own():
     c = load_config()
     assert c["drafter"]["max_output_tokens_by_model"] == {"deepseek:deepseek-flash": 32000,
                                                           "deepseek:deepseek-v4-pro": 32000,
-                                                          "openrouter:deepseek/deepseek-v4.1-flash-1017": 32000}
+                                                          "openrouter:deepseek/deepseek-v4.1-flash-1017": 32000,
+                                                          "gemini:gemini-4-hydrogen": 32000}
     assert with_drafter_output(c)["roles"]["drafter"]["max_output_tokens"] == 32000
     c["roles"]["drafter"]["model"] = "anthropic:claude-sonnet-5-5"
     assert with_drafter_output(c)["roles"]["drafter"]["max_output_tokens"] == c["roles"]["drafter"]["max_output_tokens"]
