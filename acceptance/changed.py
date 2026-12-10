@@ -53,9 +53,9 @@ def pure_addition(old, new):
         return False
     try:                          # SPEC_CHANGED_REPLACE R8: a test extended at the end of the file keeps the old TEXT as a prefix but is no addition
         a, b = ast.parse(old).body, ast.parse(new).body
-    except (SyntaxError, ValueError):
+        return len(b) > len(a) and [ast.dump(x) for x in a] == [ast.dump(x) for x in b[:len(a)]]
+    except (SyntaxError, ValueError, RecursionError, MemoryError):          # F1: a deeply nested expression is no addition (it used to be pure text)
         return False
-    return len(b) > len(a) and [ast.dump(x) for x in a] == [ast.dump(x) for x in b[:len(a)]]
 
 
 def _span(n):
@@ -425,7 +425,8 @@ def _scopes(tree):
 
 
 def _same_shape(old, new, targets, where):
-    """None when `new` (a list of statements) is `old` with only the `targets` (ids of old nodes) replaced by a function of the same name and kind at the same place;
+    """The guarantee is AST equality, not byte equality (a code that opens a string can swallow a comment outside its region; `changed_bytes` counts those bytes, and the diff shows them).
+    None when `new` (a list of statements) is `old` with only the `targets` (ids of old nodes) replaced by a function of the same name and kind at the same place;
     otherwise the reason."""
     if len(old) != len(new):
         return f"{where}: the code changes the number of statements around the replaced test ({len(old)} before, {len(new)} after)"
@@ -434,8 +435,7 @@ def _same_shape(old, new, targets, where):
             if type(o) is not type(n) or o.name != n.name:
                 return f"{where}: the code for {o.name} is not one {'async ' if isinstance(o, ast.AsyncFunctionDef) else ''}function named {o.name}"
         elif isinstance(o, ast.ClassDef) and any(id(m) in targets for m in o.body):
-            if type(n) is not ast.ClassDef or o.name != n.name \
-                    or [ast.dump(x) for x in o.bases + o.decorator_list + o.keywords] != [ast.dump(x) for x in n.bases + n.decorator_list + n.keywords]:
+            if type(n) is not ast.ClassDef or _class_header(o) != _class_header(n):
                 return f"{where}: the code changes the class {o.name} around the replaced test"
             why = _same_shape(o.body, n.body, targets, where)
             if why:
@@ -464,6 +464,8 @@ def _replace(where, path, old, items, limit):
         tree = ast.parse(old)
     except (SyntaxError, ValueError) as ex:
         return None, [f"changed test {path} does not parse in the intake, nothing can be replaced: {ex}"]
+    except (RecursionError, MemoryError):
+        return None, [f"{where}.replace: the intake file is too deeply nested to be checked"]
     scopes, problems, spans = _scopes(tree), [], []
     for x in items:
         got = scopes.get(x["node"])
@@ -491,10 +493,23 @@ def _replace(where, path, old, items, limit):
     text = "\n".join(lines)
     try:
         new_tree = ast.parse(text)
+        why = _same_shape(tree.body, new_tree.body, {id(t[3]) for t in spans}, f"{where}.replace")
     except (SyntaxError, ValueError) as ex:
         return None, [f"{where}.replace: the file with the new code does not parse: {ex}"]
-    why = _same_shape(tree.body, new_tree.body, {id(t[3]) for t in spans}, f"{where}.replace")
-    return (None, [why]) if why else (text, [])
+    except (RecursionError, MemoryError):
+        return None, [f"{where}.replace: the code is too deeply nested to be checked"]
+    if why:
+        return None, [why]
+    # F3: each new test must occupy exactly the lines its own code was put in (one `code` must not change another target's decorators or lines)
+    shift, new_scopes = 0, _scopes(new_tree)
+    for a, b, code, node in sorted(spans, key=lambda t: t[0]):
+        n_lines = len(code.split("\n"))
+        key = next(x["node"] for x in items if scopes[x["node"]][0] is node)
+        got = new_scopes.get(key)
+        if got is None or _span(got[0]) != (a + shift, a + shift + n_lines):
+            return None, [f"{where}.replace {key}: the code does not end where the test ends (it opens a string, a bracket or a decorator that reaches into the next test)"]
+        shift += n_lines - (b - a)
+    return text, []
 
 
 def from_append(entries, read, plain, limit=MAX_BLOCK_BYTES):

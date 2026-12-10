@@ -135,7 +135,7 @@ class ChangedTest(BaseModel):
                                                  "harness puts it in the place of the old one and touches nothing else. Give replace OR content OR append for a file, not two; "
                                                  "list each replaced test in modified (or require it) with a reason. New tests do not go here: new_tests, or append of another entry")
     content: Optional[str] = Field(default=None, description="The complete new file content (when an old test "
-                                   "changes). Give either content or append, never both")
+                                   "changes and most of it changes). Give exactly one of replace, content or append")
     append: Optional[str] = Field(default=None, description="New test code added at the end of the existing file (or, with "
                                   "into_class, at the end of that class); the "
                                   "harness joins it to the file, you never write the rest. Write the imports it needs "
@@ -146,7 +146,7 @@ class ChangedTest(BaseModel):
                                       "of that class; write only its methods (def test_..., no decorator, constant defaults, no "
                                       "helper, setUp or import, and no name the class already has or inherits). Without it, "
                                       "append goes to the end of the file")
-    removed: List[TestNote] = Field(default_factory=list, description="Old tests the new content no longer has")
+    removed: List[TestNote] = Field(default_factory=list, description="Old tests the new content no longer has (with content only)")
     modified: List[TestNote] = Field(default_factory=list, description="Old test functions whose code changes but "
                                                                        "that are not required (must_pass)")
 
@@ -206,8 +206,8 @@ class SubmitDraft(BaseModel):
                                             "enough for one attempt to read what the fix needs and write it")
     tools: Optional[List[str]] = Field(default=None, description="Tools added to the agent's (edit_file, search_files)")
     changed_tests: Optional[List[ChangedTest]] = Field(default=None, description="Existing test files: tests added "
-                                                       "to them (append), or whose expectations the issue changes "
-                                                       "(content)")
+                                                       "to them (append), tests whose code the issue changes (replace), or the "
+                                                       "whole file when most of it changes (content)")
     for_human: Optional[str] = Field(default=None, description=FOR_HUMAN_DESC)
     notes: Optional[str] = Field(default=None, description=NOTES_DESC)
 

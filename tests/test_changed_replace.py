@@ -276,11 +276,12 @@ def test_a_normal_diff_is_made_as_before_and_one_that_is_too_large_is_not_attemp
     assert time.monotonic() - t0 < 5 and "the diff is not made here" in out
 
 
-def test_a_large_file_with_a_small_change_keeps_its_diff():
+@pytest.mark.parametrize("n", [7, 2992])                         # near the start and near the end of the file: both the common head and the common tail are dropped
+def test_a_large_file_with_a_small_change_keeps_its_diff(n):
     old = big_file(tests=3000, pad=10)
-    new = old.replace("assert 7 == 7", "assert 7 == 8")
+    new = old.replace(f"assert {n} == {n}", f"assert {n} == {n + 1}")
     d = ch.unified(PATH, old, new)
-    assert "+    assert 7 == 8" in d and "not made here" not in d
+    assert f"+    assert {n} == {n + 1}" in d and "not made here" not in d
 
 
 def test_the_indentation_is_compared_as_text_so_a_tab_is_not_a_space():
@@ -289,3 +290,77 @@ def test_the_indentation_is_compared_as_text_so_a_tab_is_not_a_space():
     assert not out and problems and "whitespace" in problems[0]
     out, problems = build([{"node": "TestT::test_b", "code": "\tdef test_b(self):\n\t\tassert 5\n"}], old=old)
     assert problems == [] and "\t\tassert 5" in out[0]["content"]
+
+
+# ---- the second review (F1-F4 and the mutants it asked for) ------------------------------------------------------------------------------
+
+DEEP = "X = " + "+".join(["1"] * 20_000) + "\n"
+
+
+def test_a_deeply_nested_expression_is_refused_or_no_addition_and_never_raises():
+    old = DEEP + "\n\ndef test_q():\n    pass\n"
+    out, problems = build([{"node": "test_q", "code": "def test_q():\n    assert 1\n"}], old=old)             # F1: the intake itself is deep
+    assert not out and problems and "deeply nested" in problems[0]
+    out, problems = build([{"node": "test_a", "code": "def test_a():\n    y = " + "+".join(["1"] * 20_000) + "\n"}])
+    assert not out and problems                                                                          # F1: the code is deep
+    assert ch.pure_addition("y = 1\n", "y = 1\n" + DEEP) is False                                       # it was pure text before the AST check
+
+
+@pytest.mark.skipif(sys.version_info < (3, 12), reason="class type parameters need 3.12")
+def test_a_code_that_opens_a_string_cannot_change_a_class_header_even_its_type_parameters():
+    old = "def test_a():\n    pass\n\n\nclass TestB[T]:\n    def test_m(self):\n        pass\n"
+    out, problems = build([{"node": "test_a", "code": "def test_a():\n    x = '''"},
+                           {"node": "TestB::test_m", "code": "    def test_m(self):\n'''\nclass TestB[U]:\n    def test_m(self):\n        assert 0"}], old=old)
+    assert not out and problems and "class TestB" in " ".join(problems)                                   # F2
+
+
+def test_a_code_that_opens_a_string_cannot_change_the_bases_of_a_class():
+    old = "def test_a():\n    pass\n\n\nclass TestB:\n    def test_m(self):\n        pass\n"
+    out, problems = build([{"node": "test_a", "code": "def test_a():\n    x = '''"},
+                           {"node": "TestB::test_m", "code": "    def test_m(self):\n'''\nclass TestB(Evil):\n    def test_m(self):\n        assert 0"}], old=old)
+    assert not out and problems and "class TestB" in " ".join(problems)
+
+
+def test_one_code_cannot_change_the_decorators_of_the_next_target():
+    out, problems = build([{"node": "TestC::test_b", "code": "    def test_b(self):\n        assert 20\n\n    @pytest.mark.skip"},
+                           {"node": "TestC::test_c", "code": "    def test_c(self):\n        assert 30\n"}])
+    assert not out and problems and "does not end where the test ends" in " ".join(problems)             # F3
+
+
+def test_the_schema_text_steers_to_replace_not_only_to_content():
+    d = drafter.SubmitDraft.model_fields["changed_tests"].description
+    assert "(replace)" in d and "whole file when most of it changes (content)" in d
+    assert "replace" in drafter.ChangedTest.model_fields["content"].description and "never both" not in drafter.ChangedTest.model_fields["content"].description
+    assert "content only" in drafter.ChangedTest.model_fields["removed"].description
+
+
+def test_the_total_size_of_the_code_and_of_the_resulting_file_are_limited(monkeypatch):
+    out, problems = ch.from_append([{"path": PATH, "replace": [{"node": "test_a", "code": A_NEW + "# " + "x" * 200 + "\n"}]}], {PATH: OLD}.get, intake._plain, 100)
+    assert not out and problems and "larger than 100 bytes" in problems[0]
+    monkeypatch.setattr(ch, "MAX_CHANGED_BYTES", 50)
+    out, problems = build([{"node": "test_a", "code": A_NEW}])
+    assert not out and problems and "would be larger than" in problems[0]
+
+
+def test_a_change_inside_a_class_is_measured_by_the_method_not_by_the_class():
+    cls = "class TestBig:\n    def test_long(self):\n" + "".join(f"        assert {i} == {i}\n" for i in range(400)) + "\n    def test_short(self):\n        assert 1\n"
+    assert len(cls.encode()) > 4000
+    assert ch.changed_bytes(cls, cls.replace("assert 1\n", "assert 2\n")) < 100
+
+
+def test_the_diff_guard_is_exact_at_its_edge(monkeypatch):
+    monkeypatch.setattr(ch, "UNIFIED_LINES_IN", 10)
+    a = "\n".join(f"a{i}" for i in range(5))
+    b = "\n".join(f"b{i}" for i in range(5))                                                              # 5 + 5 = 10 lines differ: still diffed
+    assert "not made here" not in ch.unified(PATH, a, b)
+    assert "not made here" in ch.unified(PATH, a, b + "\nb5")                                              # 11
+
+
+def test_the_replace_scopes_are_the_tests_pytest_collects_exactly_as_functions_says():
+    import ast
+    src = ("def test_a():\n    pass\n\n\ndef testfoo():\n    pass\n\n\nasync def test_c():\n    pass\n\n\ndef helper():\n    pass\n\n\n"
+           "class TestX:\n    def test_m(self):\n        pass\n\n    def helper(self):\n        pass\n\n\nclass Other:\n    def test_n(self):\n        pass\n")
+    tree = ast.parse(src)
+    assert set(ch._scopes(tree)) == set(ch.functions(tree)) == {"test_a", "testfoo", "test_c", "TestX::test_m"}
+    out, problems = build([{"node": "testfoo", "code": "def testfoo():\n    assert 1\n"}], old=src)
+    assert problems == [] and "assert 1" in out[0]["content"]

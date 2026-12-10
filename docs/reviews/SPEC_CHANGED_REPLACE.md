@@ -44,3 +44,12 @@ Is the statement-level `changed_bytes` sound (a drafter that hides a large chang
 - **R8:** `pure_addition` also requires the old module body to be a prefix of the new one by `ast.dump`, and one statement more (a test extended at the end of a file is no addition); it fixes the same dead end that exists today with `content`.
 - **R9:** the field descriptions and the two rules of the system prompt say `replace`; the versions dict gets "7: SPEC_CHANGED_REPLACE"; PENDING gets the entry; the spec's claim about `previous_rendering` is corrected: a rewrite is shown there as "rewritten as a whole: the code is left out here", so a redraft does not see what was replaced (left as it is).
 - Added mutants: a comment or gap left out of the measure; the multiset turned into a set; a parse error measures 0; the indent compared by count; a lone CR accepted; `replace: None` not dropped; an extended last test classified as an addition.
+
+## Rev 2 (the Opus review of the diff, GO with F1, F2, F4; F3 recommended; all taken)
+
+- **F1:** `RecursionError` and `MemoryError` are caught in `_replace` (the intake parse, the result's check) and in `pure_addition`; a deeply nested expression is refused or is no addition, never an exception in the tool step.
+- **F2:** `_same_shape` compares a class with `_class_header` (name, bases, keywords, decorators, type parameters). The guarantee is AST equality, not byte equality: a code that opens a string can swallow a comment outside its region; `changed_bytes` counts those bytes and the diff shows them (stated in the docstring).
+- **F3:** after the splice every replaced test must occupy exactly the lines its own `code` was put in; a code that reaches into the next test (an open string, bracket or decorator) is refused.
+- **F4:** the field text of `SubmitDraft.changed_tests`, `ChangedTest.content` and `removed` names `replace`.
+- Eight more mutants and their tests: the class header comparison, the code-size limit, `MAX_CHANGED_BYTES` in the replace branch, recursion into classes in `chunks`, the diff guard at its edge, the head trim of the diff guard (a change near the end of a big file), `RecursionError` in `pure_addition`, the per-region span, `_scopes` against `functions` (`testfoo`).
+
