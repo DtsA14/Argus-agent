@@ -1,140 +1,139 @@
 # Argus
 
-Agent harness on LangGraph with a budget, a ledger and crash-resume on every model call. The pipelines in use are the
-code job and the research job (`scripts/argus.py code` / `research`); see `AGENTS.md` for their stages.
+An agent you can leave alone: **its work is proven and its cost is locked.** Argus builds software changes with cheap models, and it will not spend
+more than the cap you gave it, apply a patch you did not see, or lose a paid step to a crash. You drive it from a phone chat or a terminal.
 
-**Two entry points, do not mix them up.** `scripts/argus.py` runs the real pipelines (the code job, the research job, the PRD
-writer, the chat). `main.py` runs a small demo graph on fake nodes: it is the reference for the budget and crash-resume tests, not a
-production path. Quick start for each is [below](#quick-start).
+It is an agent harness on LangGraph. What it guarantees (the part that matters):
 
-Direction (2026-11-15): a specialist in its properties, a generalist on its surface. Argus aims to be an agent you can leave
-alone: its work is proven and its cost is locked. The guarantees below are that core; the chat (`scripts/argus.py chat serve`,
-`router/chat.py`) is the one door through which capabilities are added, one at a time. Status: `docs/Reconciliation.md`;
-open work: `PENDING.md`.
+- **Money is locked.** Every model call reserves its worst case first and is refused if it does not fit; every call is written to a ledger in integer
+  nano-dollars; a step that was paid for is never paid for twice, even after a crash.
+- **Code runs only in a sandbox.** What a model writes is executed in Docker with no network and a read-only root, never on the host.
+- **A human decides what lands.** Nothing is pushed, merged or deployed by Argus. A draft is approved by you, a patch is installed by you, and each
+  chat action is two steps (a card, then a confirm bound to that card).
+- **Work is proven, not claimed.** A draft's tests must fail before the change and pass after it; two independent readers (Hy4 Flash and DeepSeek) read the numbers and
+  the patch; what they flag you see on the card.
 
-Of the guarantees below, the iteration rule is the demo graph's; the per-request, ledger and crash-resume ones hold on every
-pipeline.
+Status: `docs/Reconciliation.md`; open work: `PENDING.md` and `PENDING_PRIORITAS.md`; the rules a reviewer applies: `AGENTS.md`; specs and their reviews:
+`docs/reviews/`; measured pilots: `pilots/`.
 
-## How it fits together
+## How it works today
 
-Every model call of every pipeline passes through one place (`harness/llm.py`), which reserves the budget first and writes the
-ledger around the call. What a stage finished is committed to the memo and never bought twice. Code the model writes runs only in
-the Docker sandbox.
+You ask in the chat (or the terminal). The work goes through gates, each one a stage with its own cost cap:
 
 ```text
-you --phone----> chat app (router/chat.py) --+
+you --phone----> chat app (router/chat.py) --+     the foreman (manager) turns talk into one proposal
 you --terminal-> scripts/argus.py -----------+
                                              v
-                      router/  (job.json = the state of the job)
-             +-----------------+-------------------+
-             v                                     v
-   CODE JOB                                 RESEARCH JOB
-   research r1 (optional)                   planner
-        v                                        v
-   drafter                                  web workers
-        v                                        v
-   [you approve]                            synthesis
-        v                                        v
-   setup > agent > acceptance               claim checker e1
-        v
-   judge (advice)
-        v
-   [you apply]
-        v
-   staging
+                  router/  (job.json = the state of every job)
+
+  a request ----> PRD writer ---------> issues (up to 15, in order) ----> [you accept the plan]
+  (or one issue)  reads the repo, writes   clash and example checks            |
+                  the issues + examples    run by the machine                   v
+                                                                            QUEUE: one issue at a time
+  per issue:   drafter -> [you approve the draft] -> agent (coder) -> acceptance -> readers -> [you install]
+               tests that     install card gates      works in the      the draft's    numbers + patch     one commit in the
+               fail first     (a to i)                sandbox           tests pass     read by 2 models    registered repo
+
+  also: research job (planner, web workers, synthesis, claim checker), project reader (a question about one project),
+        findings inbox (what the readers flagged after an install), env builder (a sandbox image for a new repo)
 
 every model call of every stage:
    harness/llm.py  LLMCaller: reserve > refuse if it does not fit > call
         |-----> ledger  events.jsonl (before and after each call)
         '-----> memo    memo.sqlite   (a committed result is never bought twice)
 
-code the model writes (RunPython, example code, validation)
-   '-----> Docker sandbox: no network, read-only
+code the model writes (agent edits, example code, validation)
+   '-----> Docker sandbox: no network, read-only root
 ```
 
-<details><summary>The same as a Mermaid diagram (GitHub's web page draws it; the phone app shows the code)</summary>
+- **Chat app** (`router/chat.py`, `router/chat_static/`): a phone page on 127.0.0.1. The one door through which capabilities are added, one at a time. What
+  the foreman can propose is in `docs/CHAT_CAPABILITIES.md`.
+- **Code job** (`router/job.py`, `codetask/`): optional research, drafter (`codetask/drafter.py`: a plan, a contract of what may change, and the tests), your
+  approval, the agent in the sandbox (`codetask/run.py`), acceptance, the readers, your install (`argus apply`, one commit in a local registered repo).
+- **PRD writer and queue** (`codetask/prd_writer.py`, `router/queue.py`): one request becomes an ordered list of issues; the queue runs them one at a time.
+- **Research job** (`router/research.py`, `research/`): planner, web workers, synthesis, claim checker; each stage is a one-node graph.
 
-```mermaid
-flowchart LR
-    H([you]) -->|phone| CHAT["chat app<br/>router/chat.py"]
-    H -->|terminal| CLI["scripts/argus.py"]
-    CHAT --> ROUTER["router/<br/>job.json = the job's state"]
-    CLI --> ROUTER
+## Models in use
 
-    subgraph CODE["code job"]
-        direction LR
-        R1["research r1<br/>(optional)"] --> DR[drafter] --> AP{{"human<br/>approve"}} --> RUN["setup → agent → acceptance"] --> JG["judge<br/>(advice)"] --> APPLY{{"human<br/>apply"}} --> STG[staging]
-    end
-    subgraph RESEARCH["research job"]
-        direction LR
-        PL[planner] --> WW["web workers"] --> SY[synthesis] --> E1["claim checker e1"]
-    end
-    ROUTER --> CODE
-    ROUTER --> RESEARCH
+Everything is in `config.yaml` (`providers`, `roles`, `prices`). The cheap models do the work; two different readers check it.
 
-    CODE --> LLM
-    RESEARCH --> LLM
-    LLM["harness/llm.py<br/>LLMCaller: reserve, refuse, call"] --> LEDGER[("ledger<br/>events.jsonl")]
-    LLM --> MEMO[("memo<br/>memo.sqlite")]
-    RUN -.->|"RunPython, example code,<br/>validation"| BOX["Docker sandbox<br/>no network, read-only"]
-```
+| Role | Model | Notes |
+|---|---|---|
+| drafter, PRD writer | Gemini 4 Hydrogen, thinking `medium` | since 2026-12-10; about 10x DeepSeek per token (a draft was $0.23 in the pilot); rollback in the config comments |
+| coder (the agent) | DeepSeek V4.1 Flash via OpenRouter, effort `low` | |
+| issue writer, foreman, project reader | DeepSeek V4.1 Flash via OpenRouter | |
+| number and patch readers | two independent models (Hy4 Flash and DeepSeek) | both read each patch; what either flags shows on the card |
+| judge (advice) | GLM 5.3 via OpenRouter | |
+| research | DeepSeek Flash (direct) and free OpenRouter models | |
 
-</details>
+A model with no price in `config.yaml` is refused while the budget is finite. Prices are public figures; `usd_complete: false` marks a run with an unpriced call.
 
-The demo graph (`graph.py`, run by `main.py`) is a different, smaller thing: an orchestrator plans, workers run in parallel,
-synthesize writes the report, and the evaluator scores it; the loop stops on pass, budget or stagnation.
-
-```text
-orchestrator > workers (parallel) > synthesize > evaluator
-      ^                                              |
-      '------ score too low, budget left ------------'
-evaluator: pass, budget or stagnation > run_end + result.json
-```
-
-<details><summary>Mermaid version</summary>
-
-```mermaid
-flowchart LR
-    O[orchestrator] --> W["workers<br/>(parallel)"] --> S[synthesize] --> V[evaluator]
-    V -->|"score too low,<br/>budget left"| O
-    V -->|"pass / budget / stagnation"| FIN([run_end + result.json])
-```
-
-</details>
 ## Quick start
 
     pip install -r requirements.txt
 
-### 1. The demo (`main.py`): no keys, no cost
+### The chat (the usual way)
 
-The M1–M3 demo graph on a sales report, fake nodes by default.
+    python scripts/argus.py chat serve --port 8711          # 127.0.0.1 only; a user systemd unit keeps it running
 
-    python main.py --scenario fail_then_pass        # pass | fail_then_pass | never_pass | flaky
-    python -m pytest -q
+Keys are never typed into the page: the service is started with key files (see "Keys").
 
-Reproducible check from scratch (fresh venv, pinned versions, full suite): `bash scripts/verify.sh`
+### The terminal
 
-### 2. The real pipelines (`scripts/argus.py`): models, money and a sandbox
+These need a provider key, a pinned sandbox image (see "Tools, path jail and sandbox") and a budget. Each command shows a confirmation screen with the
+limits before anything is spent.
 
-These need a provider key, a pinned sandbox image (see "Tools, path jail and sandbox") and a budget. Each command shows a
-confirmation screen with the limits before anything is spent.
-
-    # a code job: a drafter writes the tests, you approve, an agent works in the sandbox, you apply the patch
+    # one code job: a drafter writes the tests, you approve, an agent works in the sandbox, you apply the patch
     python scripts/argus.py code --repo /path/to/repo --commit <sha> --issue-file issue.md --max-usd 1.5 --environment <name>
-    python scripts/argus.py list                    # jobs and their state
+    python scripts/argus.py list                            # jobs and their state
     python scripts/argus.py status <job>
-    python scripts/argus.py approve <job> --sha <draft sha>    # then: judge, apply, stage (--help of each)
+    python scripts/argus.py approve <job> --sha <draft sha> # then: patch-read-run, apply, stage (--help of each)
 
-    # a research job: planner, web workers, synthesis, claim checker
+    # a request that becomes many issues, run one at a time
+    python scripts/argus.py prd new --repo <name> --message-file request.txt
+    python scripts/argus.py queue new|go|step|status|retry|close   # --help of each; `queue go` approves the list and its money
+
+    # a research job
     python scripts/argus.py research --question "..." --max-usd 1.0
 
-    # the phone's chat app (127.0.0.1 only)
-    python scripts/argus.py chat serve --port 8711
+`python scripts/argus.py --help` lists every command (`prd`, `queue`, `issue`, `findings`, `pread`, `env`, `manager`, `chat`, ...). Each stage's cap
+(`prd_writer.turn`, `drafter.attempt_usd`, `code_task`, ...) is in `config.yaml`.
 
-`python scripts/argus.py --help` lists every command. The stages of each pipeline are in `AGENTS.md`; the specs are in
-`docs/reviews/`.
+### Keys
 
-## What a run leaves behind
+- A terminal asks for the key and never echoes it. Without a terminal use `--key-file PATH` (a 0600 file of yours outside every repository and `jobs/`) and
+  `--yes`; a stage that needs keys of several providers takes `--key-file PROVIDER=PATH` once per provider.
+- The chat service gives each job one key file; a stage whose model belongs to another provider finds that provider's file in the service's environment
+  (`ARGUS_KEY_FILE_<PROVIDER>`, for example `ARGUS_KEY_FILE_GEMINI`). A key of the wrong shape is refused before anything is sent.
+- Keys are registered with a redactor and never reach a log, a job file or an error text. No key goes in a repository.
+
+### Verify
+
+    bash scripts/precheck.sh               # about a minute: the tests of what a change touches (not a proof)
+    bash scripts/verify_at.sh <commit>     # the full suite on that commit in its own worktree (about 17 minutes); evidence goes to verification/
+    bash scripts/verify.sh                 # the same in this checkout: fresh venv, pinned dependencies
+
+A change is not done on `precheck` alone: `verify_at` runs everything, including the Docker sandbox tests (a skipped sandbox test fails the run).
+
+## Where things are
+
+| Path | What |
+|---|---|
+| `router/` | job and queue state, the chat app, cards, install gates, readers, findings |
+| `codetask/` | drafter, code task (setup, agent, acceptance), PRD and issue writers, research stage |
+| `harness/` | `LLMCaller`, ledger, memo, step commit, budget reservation |
+| `models/` | providers (Anthropic, OpenAI, DeepSeek, OpenRouter gateway, Gemini), prices, peak windows |
+| `tools/` | path jail and the Docker sandbox |
+| `scripts/` | `argus.py` (the real entry point), `precheck.sh`, `verify_at.sh`, image builders |
+| `docs/reviews/` | one spec per capability, with the reviews that shaped it |
+| `pilots/` | measured trials (what was tried, what it cost, what it showed) |
+| `graph.py`, `main.py` | the M1-M3 demo graph: the reference for the budget and crash-resume tests, not a production path |
+
+## Reference: guarantees in detail
+
+The sections below describe the harness every pipeline shares. Items marked *(demo graph)* belong to `main.py` only.
+
+### What a run leaves behind
 
 Every run writes `events.jsonl` (the ledger) and `result.json`. The result of the demo run `python main.py --scenario pass`:
 
@@ -168,7 +167,7 @@ One model call in the ledger of a real run (a PRD writer turn; only the main fie
 The first line is written before the request with the worst case the reservation must cover; the second after it, with what
 the provider billed. The same `call_id` ties them together.
 
-## Budget guarantees
+### Budget guarantees
 
 - **Tokens (hard):** an iteration starts only if its worst-case cost (`token_estimates`,
   orchestrator + `max_workers` workers + synthesize + evaluator) fits in what is left, so
@@ -200,14 +199,14 @@ the provider billed. The same `call_id` ties them together.
   `unknown` (timeout or connection error: it may or may not have been processed or billed).
 - Money is accounted in **integer nano-dollars** (`usd_nano`), so the ledger and the reservations sum
   exactly. `meta` passed to a call is limited to `run_id, node, task, iteration, step, tool_call_id`.
-- **Iterations (hard):** checked before each iteration.
-- **Time (soft):** `max_seconds` is the sum of node run times (parallel workers add up),
+- **Iterations (hard, demo graph):** checked before each iteration.
+- **Time (soft, demo graph):** `max_seconds` is the sum of node run times (parallel workers add up),
   checked between iterations only. It does not interrupt a running node.
-- **Stagnation:** a score that is equal or lower than the best so far is a stale round;
+- **Stagnation (demo graph):** a score that is equal or lower than the best so far is a stale round;
   `stagnation_rounds` stale rounds in a row stop the run. Status priority: passed > budget > stagnation.
 - Every run ends with a `run_end` event and `result.json` carrying `status` and `stop_reason`.
 
-## Crash-resume guarantees
+### Crash-resume guarantees
 
 Against a hard crash, "exactly once" is impossible: work can finish and the process can die before
 its result is saved. What the harness guarantees (tested, including 50 parallel-worker crashes):
@@ -234,19 +233,7 @@ then the same command with `--resume`. A fresh run refuses an existing `--run-id
 Inside nodes: `orchestrator@after_llm`, `worker@after_llm` (reply not yet committed),
 `worker@llm_committed`, `worker@tool_committed`.
 
-## Node implementations
-
-`impl` in `config.yaml` picks each node's implementation: `fake` (deterministic, no model calls) or
-`llm` (real model through `harness/llm.py`). Per run: `--impl orchestrator=llm`.
-
-Try the LLM orchestrator offline with the scripted `fake` provider:
-
-    ARGUS_FAKE_SCRIPT=script.json python main.py --impl orchestrator=llm --model orchestrator=fake:scripted
-
-where `script.json` is a list of replies, e.g. `[{"tool_calls": [{"name": "SubmitPlan", "args": {...}, "id": "p1"}]}]`.
-See `tests/test_orchestrator_llm.py` for complete plans. `--config other.yaml` runs with another config file.
-
-## Tools, path jail and sandbox
+### Tools, path jail and sandbox
 
 - **File tools** go through `tools/fs.py` (`PathJail`): paths are relative to an allowed root; absolute
   paths, `..` above the root and NUL bytes are refused. No symlink is followed anywhere below the
@@ -278,17 +265,15 @@ See `tests/test_orchestrator_llm.py` for complete plans. `--config other.yaml` r
   cgroup limits, OOM kill, fork bomb, timeout cleanup). Skipped sandbox tests make `verify.sh` FAIL
   unless `ARGUS_SANDBOX_OPTIONAL=1`.
 
-## Providers and models
+### Providers and models
 
 Everything lives in `config.yaml` (`providers`, `roles`, `prices`).
 
-- Set keys as environment variables: `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `DEEPSEEK_API_KEY`. Never put keys in files.
-- Swap a model for one run: `python main.py --model worker=deepseek:deepseek-flash`
-- Swap permanently: edit `roles.<role>.model` in `config.yaml`.
-- Add an OpenAI-style provider: add an entry with `kind: openai_compatible` and a `base_url`. No code.
-- Add a brand-new kind of provider: `@register_kind("name")` in `models/registry.py`.
+- Keys: see "Keys" above. Environment variables (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `DEEPSEEK_API_KEY`, `OPENROUTER_API_KEY`, `GEMINI_API_KEY`) are what a stage sets for its own run; never put keys in files of a repository.
+- Swap a model for one demo run: `python main.py --model worker=deepseek:deepseek-flash`. Swap permanently: edit `roles.<role>.model` in `config.yaml`.
+- Add an OpenAI-style provider: an entry with `kind: openai_compatible` and a `base_url`. No code. A new kind of provider: `@register_kind("name")` in `models/registry.py`.
 
-### Gemini (native endpoint, since 2026-12-10)
+#### Gemini (native endpoint, since 2026-12-10)
 
 `kind: gemini` (`models/gemini.py`) talks to Google's own `generateContent`, not the OpenAI-compatible endpoint (AI Studio keys start with `AQ.` and that endpoint refuses them).
 Key: `GEMINI_API_KEY`, from a project with an active billing account (paid terms: prompts are not used to improve Google's products). What the adapter does that others do not:
@@ -303,7 +288,7 @@ Key: `GEMINI_API_KEY`, from a project with an active billing account (paid terms
 - **Keys in the chat.** The chat gives each job one key file. A stage whose model is of another provider finds that provider's own file in `ARGUS_KEY_FILE_<PROVIDER>` (for example
   `ARGUS_KEY_FILE_GEMINI`, set in the chat service's environment); a key of the wrong shape is refused before anything is sent (`docs/reviews/SPEC_PROVIDER_KEY_ENV.md`).
 
-## Verify against the real APIs (needs your keys)
+### Verify against the real APIs (needs your keys)
 
     python scripts/smoke_models.py                  # key, model id, chat, tool calling, cost per role
     python scripts/smoke_models.py --list --grep gpt   # which model ids the provider really offers
@@ -311,7 +296,34 @@ Key: `GEMINI_API_KEY`, from a project with an active billing account (paid terms
 The OpenAI model id in `config.yaml` is a placeholder: confirm it with `--list` before trusting it.
 Prices are public figures from mid-Oct 2026; an empty price means cost shows as n/a.
 
-## Notes
+### Node implementations (demo graph)
+
+`impl` in `config.yaml` picks each node's implementation: `fake` (deterministic, no model calls) or
+`llm` (real model through `harness/llm.py`). Per run: `--impl orchestrator=llm`.
+
+Try the LLM orchestrator offline with the scripted `fake` provider:
+
+    ARGUS_FAKE_SCRIPT=script.json python main.py --impl orchestrator=llm --model orchestrator=fake:scripted
+
+where `script.json` is a list of replies, e.g. `[{"tool_calls": [{"name": "SubmitPlan", "args": {...}, "id": "p1"}]}]`.
+See `tests/test_orchestrator_llm.py` for complete plans. `--config other.yaml` runs with another config file.
+
+### The demo graph (`main.py`)
+
+`main.py` runs a small graph on fake nodes: no keys, no cost. It is the reference for the budget and crash-resume tests, not a production path.
+
+    python main.py --scenario fail_then_pass        # pass | fail_then_pass | never_pass | flaky
+    python -m pytest -q
+
+```text
+orchestrator > workers (parallel) > synthesize > evaluator
+      ^                                              |
+      '------ score too low, budget left ------------'
+evaluator: pass, budget or stagnation > run_end + result.json
+```
+
+
+### Notes
 
 - DeepSeek charges 2x on weekdays 01-04 and 06-10 UTC (08-11 and 13-17 WIB); `models/pricing.py` models this.
 - Gemini 4 Hydrogen costs $1.50 input, $7.50 output (thinking included) and $0.075 cached input per million tokens, about 10 times DeepSeek: a drafter draft was $0.23 at `medium` in the pilot,
