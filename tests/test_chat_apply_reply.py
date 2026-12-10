@@ -1025,3 +1025,21 @@ def test_a_key_like_text_anywhere_in_the_card_withholds_the_failed_examples_and_
     assert e.value.status == 409 and "cannot be shown" in e.value.why
     clean = svc.actions.cards.withhold_keys({"examples_failed": [{"id": "e2"}]})
     assert clean["examples_failed"] == [{"id": "e2"}]
+
+
+# ---- gate (h) and an acceptance in writing (SPEC_GATE_H_ACCEPTED Rev 1) ------------------------------------------------------------------------
+
+def test_an_install_of_an_item_whose_examples_are_not_numbers_is_refused_by_h_until_the_person_accepted_the_readers_concerns(svc, monkeypatch):
+    from router import examples_read as er_
+    code_job(svc, examples=(tac.SAME, tac.ODD_AFTER))
+    s, out = svc.prepare(**apply_params(svc))
+    assert s == 409 and "(h)" in json.dumps(out)                          # nothing accepted: today's refusal
+    accepted = {"applicable": True, "ok": True, "kind": "accepted", "why": "x", "rec": None, "prd_job": "jprd", "item": 1, "accepted": {"reason": "pilihan desain penulis, bukan angka yang salah"}}
+    monkeypatch.setattr(er_, "chain", lambda job, jobs_dir, queues_dir=None: accepted)
+    monkeypatch.setattr(er_, "gather", lambda jobs_dir, job_id, item: {"cards": [{"id": "e4", "tier": "after", "showable": False}]})
+    s, out = svc.prepare(**apply_params(svc))
+    assert s == 200 and out["card"]["action"] == "code_apply", out
+    assert card(svc)["apply"]["action"] == "code_apply"                   # and the page offers the button
+    monkeypatch.setattr(er_, "gather", lambda jobs_dir, job_id, item: {"cards": [{"id": "e4", "tier": "after", "showable": True}]})
+    s, out = svc.prepare(**apply_params(svc))
+    assert s == 409 and "(h)" in json.dumps(out)                          # showable in what was accepted: not covered by the acceptance
