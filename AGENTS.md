@@ -107,3 +107,9 @@ small PR is not a goal. So:
 ### Tests
 - A new guarantee needs a test that fails when the guarantee is broken (we mutation-check them).
   A test that is skipped (e.g. Docker unavailable) does not count as passing.
+
+### Casebook (`docs/CASEBOOK.md`, Atha 2026-12-10)
+- A change that says it closes a case of the casebook (a PR text, a spec, a PENDING row) is judged by the casebook's rule 2: a machine gate with a behaviour test closes a case; a test that only checks that a prompt rule's text exists ranks with the prompt rule, and a prompt rule closes a case only after one real run showed the model obeying it. Flag a case marked closed on a weaker closing than that.
+- A real failure of a job (a refusal, a stall, a wasted agent run, a wrong card) is a case before it is a fix: symptom, root cause down to file:line, class, closing mechanism, locking test. Flag a fix that makes the one job pass (a hand edit, a rebase, a retry, a larger limit for that job) and leaves the harness gap that caused it, unless the gap is logged in `PENDING_PRIORITAS.md` with its reason.
+- A case that was found by a spec or a review before any failure belongs in the casebook's section "Dicegah sebelum terjadi", not in its table of incidents.
+- Changing or deleting a gate to close a case is refused as a closing (casebook rule 4); loosening needs Atha's word and its own case.
