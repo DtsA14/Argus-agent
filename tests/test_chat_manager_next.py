@@ -184,3 +184,58 @@ def test_an_issue_job_started_from_a_proposal_of_the_session_is_no_step_and_no_e
     job(svc, R1, "issue", "AWAITING_HUMAN")
     link(svc, R1, action="issue_new")
     assert steps(svc) == []
+
+
+# ---- a process refused before any job directory was made (HANDOFF 2026-12-10) ----------------------------------------------------
+
+def test_a_confirmed_start_whose_process_was_refused_shows_the_refusal_not_nothing(svc):
+    link(svc, P1, "prd_new")                                                       # confirmed, and the job directory never came
+    svc.spawner.outcome = lambda jid: {"code": 2, "line": "queue q1 on this repository is not finished", "action": "prd", "text": "x"}
+    [n] = steps(svc)
+    assert n["job"] == P1 and n["kind"] == "prd" and n["state"] == "REFUSED" and n["hint"] == "none" and n["usd"] is None
+    assert "refused before a job was made" in n["text"] and "queue q1 on this repository is not finished" in n["text"]
+
+
+def test_a_start_with_no_directory_and_no_outcome_yet_shows_nothing_as_before(svc):
+    link(svc, P1, "prd_new")
+    assert steps(svc) == []                                                        # still starting (or the process was lost with a restart): nothing is claimed
+
+
+def test_a_clean_exit_with_no_directory_is_not_called_a_refusal(svc):
+    link(svc, P1, "prd_new")
+    svc.spawner.outcome = lambda jid: {"code": 0, "line": "", "action": "prd", "text": None}
+    assert steps(svc) == []
+
+
+def test_a_refused_step_is_a_fixed_sentence_to_the_foreman():
+    from router import manager_route as mr
+    assert mr.step_hint("prd", mr.REFUSED_STATE) == ("none", "This prd job ended: REFUSED.")
+
+
+@pytest.mark.parametrize("code", [2, 3, 127, -9])
+def test_any_exit_code_but_zero_and_one_is_shown_as_refused(svc, code):
+    link(svc, P1, "prd_new")
+    svc.spawner.outcome = lambda jid: {"code": code, "line": "boom", "action": "prd", "text": None}
+    [n] = steps(svc)
+    assert n["state"] == "REFUSED" and "boom" in n["text"]
+
+
+def test_exit_one_with_no_directory_shows_nothing_as_before(svc):
+    link(svc, P1, "prd_new")
+    svc.spawner.outcome = lambda jid: {"code": 1, "line": "x", "action": "prd", "text": None}
+    assert steps(svc) == []
+
+
+def test_the_refusal_line_is_scrubbed_and_cut(svc):
+    link(svc, P1, "prd_new")
+    svc.spawner.outcome = lambda jid: {"code": 2, "line": "key sk-" + "a1" * 30 + " " + "z" * 400, "action": "prd", "text": None}
+    [n] = steps(svc)
+    assert "sk-a1a1" not in n["text"] and len(n["text"]) < 400
+
+
+def test_more_refused_starts_than_the_steps_limit_are_cut(svc):
+    ids = [f"j20261115_2305{i:02d}_aaa{i % 10}" for i in range(ca.NEXT_MAX + 3)]
+    for j in ids:
+        link(svc, j, "prd_new")
+    svc.spawner.outcome = lambda jid: {"code": 2, "line": "no", "action": "prd", "text": None}
+    assert len(steps(svc)) == ca.NEXT_MAX

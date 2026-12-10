@@ -1,6 +1,7 @@
 """P2a (SPEC_CHAT_MANAGER 13.2, 13.3, 13.8, 13.9): a PRD job typed by the human, from the chat. A real server on a free port; the CLI is a
 recorder; the config is the repository's own, so the card is what the terminal's go-live screen would show."""
 import copy
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -286,3 +287,39 @@ def test_the_cli_passes_via_and_the_id_to_the_job_and_refuses_an_unknown_via(mon
     assert argus.main(base) == 0 and seen["via"] is None
     with pytest.raises(SystemExit):
         argus.main([*base, "--via", "elsewhere"])
+
+
+# ---- an unfinished queue on the repository: said at the card, not after "started" (HANDOFF 2026-12-10) ------------------------
+
+def put_queue(svc, qid, repo_path, **kw):
+    d = svc.actions.cards.queues_dir / qid
+    d.mkdir(parents=True)
+    text = "Do one thing.\n"
+    (d / "issue-1.md").write_text(text)
+    (d / "queue.json").write_text(json.dumps({"id": qid, "repo": str(Path(repo_path).resolve()), "name": REPO, "base_commit": "c" * 40, "jobs_dir": str(svc.jobs),
+                                              "max_usd": 2.0, "job_cap_usd": 0.5, "environment": "e",
+                                              "items": [{"n": 1, "issue_sha256": hashlib.sha256(text.encode()).hexdigest(), "job": None}], **kw}))
+
+
+def repo_path():
+    from router import issue as ri
+    return ri.repo_of(BASE, REPO)[0]
+
+
+def test_an_unfinished_queue_on_the_repository_is_refused_at_the_card_with_the_way_out(svc):
+    put_queue(svc, "q20261208T182021Z-8b70", repo_path())
+    status, out = prep(svc)
+    assert status == 409 and svc.spawner.calls == []
+    assert "q20261208T182021Z-8b70" in json.dumps(out) and "not finished" in json.dumps(out) and "queue close" in json.dumps(out)
+
+
+def test_a_closed_queue_does_not_stand_in_the_way(svc):
+    put_queue(svc, "q20261208T182021Z-8b70", repo_path(), closed={"at": 1, "note": "x"})
+    status, out = prep(svc)
+    assert status == 200 and out["card"]["action"] == "prd_new"
+
+
+def test_an_unfinished_queue_on_another_repository_does_not_stand_in_the_way(svc, tmp_path):
+    put_queue(svc, "q20261208T182021Z-8b70", tmp_path / "somewhere_else")
+    status, _ = prep(svc)
+    assert status == 200
