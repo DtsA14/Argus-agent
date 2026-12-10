@@ -370,6 +370,24 @@ def key_files(value):
     return out
 
 
+PROVIDER_KEY_ENV = "ARGUS_KEY_FILE_"        # + the provider's name in capitals: SPEC_PROVIDER_KEY_ENV
+
+
+def provider_key_files(files, keys, environ):
+    """SPEC_PROVIDER_KEY_ENV: the chat gives every stage ONE key file (the old form). A stage whose models are of another provider than that file's key (the drafter on Gemini, the coder on
+    OpenRouter), or of several, would be refused. A provider's own file may be named in the environment of the process, ARGUS_KEY_FILE_<PROVIDER>: for each provider the stage needs that has one, that file is
+    its key file; the single path then serves the one provider left, if exactly one is. Anything else is as given (the later refusals stand). The named form (PROVIDER=PATH) is exact and never changed."""
+    if not files or isinstance(files, dict):
+        return files
+    over = {name: environ[PROVIDER_KEY_ENV + name.upper()] for name, *_ in keys if environ.get(PROVIDER_KEY_ENV + name.upper())}
+    if not over:
+        return files
+    rest = [name for name, *_ in keys if name not in over]
+    if len(rest) > 1:
+        return files
+    return {**over, **({rest[0]: files} if rest else {})}
+
+
 def _peak_lines(deps, cfg, roles):
     """SPEC_PEAK_EDGES P3: a warning per provider of the stage's models at (or within 30 minutes of) its peak price.
     Only shown: it neither refuses nor delays the stage."""
@@ -425,7 +443,7 @@ def live(deps, cfg, roles, text, job=None, providers=()):
     deps.assume_yes replace the [y/N] (the human approved this run in chat), and the limits are then still printed and
     noted in the job."""
     keys = _needs_key(cfg, roles, providers)
-    files = key_files(deps.key_file)
+    files = provider_key_files(key_files(deps.key_file), keys, os.environ)
     if deps.assume_yes and not files:
         raise Refused("--yes needs --key-file: without a key file the run is confirmed in the terminal")
     if keys and not files and not deps.isatty():

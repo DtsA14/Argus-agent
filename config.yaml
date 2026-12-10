@@ -143,14 +143,15 @@ drafter:
   # budget.max_usd (0.50) still caps a run below this; a pilot raises the cap in its own config.
   # 0.35 since 2026-12-09 (Atha: "setuju semua", Opus audit): a REDRAFT after a failed agent run needs this much of the job cap left, and real drafts cost $0.045 to $0.07, so at 0.70 a job that had spent
   # more than $0.30 could not be redrafted (pos-kafe issue 3 had $0.65 left). Rollback: 0.70 (the corrected-submit case above was at 0.45 with a 40,000 output cap and Sonnet prices).
-  attempt_usd: 0.35
+  # 0.55 since 2026-12-10 (Hydrogen medium drafts cost $0.23 to $0.39 in the pilot; at 0.35 a call was refused before sending). Rollback: 0.35.
+  attempt_usd: 0.55
   # 200,000 since the first DeepSeek drafter run (2026-10-23): it read 13 files and hit 64,000 before any submit.
   # DeepSeek's context is 1M and a cached input token costs $0.003/M, so one call of 200,000 is ~$0.03 at worst.
   max_input_tokens: 200000
   # docs/reviews/SPEC_AGENT_BUDGET_GAPS.md 2.2: the drafter's output cap per model. SWE v0 batch 3 (21612 d1): DeepSeek's
   # reasoning used 16,384 of 16,384 and the drafter ended NO_DRAFT before a submit. 32,000 as the coder (#200); every call
   # is still lowered to what fits the attempt's $0.70 reservation.
-  max_output_tokens_by_model: {"deepseek:deepseek-flash": 32000, "deepseek:deepseek-v4-pro": 32000, "openrouter:deepseek/deepseek-v4.1-flash-1017": 32000}
+  max_output_tokens_by_model: {"deepseek:deepseek-flash": 32000, "deepseek:deepseek-v4-pro": 32000, "openrouter:deepseek/deepseek-v4.1-flash-1017": 32000, "gemini:gemini-4-hydrogen": 32000}
   # 24 since SPEC_DRAFTER_SKIPPED_STEPS (2026-10-27): the 21379 re-run's drafters read 13 steps on sympy before a first
   # submit and ran out at 16 with one problem left, twice. The money bound is unchanged (attempt_usd, the stage cap).
   # 32 since 2026-12-09 (Opus audit): three pos-kafe drafts used 23, 23 and 24 calls against 24, so a 7th submit could not be reached. Rollback: 24.
@@ -491,7 +492,7 @@ providers:
     key_prefix: sk-or-v1-
     base_url: https://openrouter.ai/api/v1
   # SPEC_GEMINI_NATIVE_PROVIDER (Atha 2026-12-10): Google's native generateContent endpoint, text only. AI Studio keys start with `AQ.` and the OpenAI-compatible endpoint refuses
-  # them. The key must come from a project with an ACTIVE BILLING account (paid terms: prompts are not used to improve Google's products). No role uses it yet.
+  # them. The key must come from a project with an ACTIVE BILLING account (paid terms: prompts are not used to improve Google's products). The drafter uses it since 2026-12-10.
   gemini:
     kind: gemini
     api_key_env: GEMINI_API_KEY
@@ -530,9 +531,13 @@ roles:
     # model's thinking (on by default): in pilot w2b1d1 it hit 8,192 with 6,108 of them thinking, before any test was
     # written. 16,384 since then (option A, Atha 2026-10-22); the attempt's USD reservation still bounds every call.
     # DeepSeek V4.1 Flash, thinking mode (as coder). Pilot #2: 1 drafter run instead of 3, at about the same cost.
-    model: "openrouter:deepseek/deepseek-v4.1-flash-1017"
+    # 2026-12-10 (Atha: "Ok langsung pasang hydrogen medium"): Gemini 4 Hydrogen at thinking level medium. Pilot pilots/gemini_drafter_v0 (pos-kafe issue 6, one draft per level): low 72 s $0.106 7 tests
+    # (1 wrong on the real solution, 0 of 2 defects caught), MEDIUM 248 s $0.231 (0 wrong, 1 of 2), high 221 s $0.391 (0 wrong, 2 of 2); DeepSeek 264-454 s $0.03-0.04. One draft per level: not a proof.
+    # Rollback: model "openrouter:deepseek/deepseek-v4.1-flash-1017", delete params, drafter.attempt_usd 0.35.
+    model: "gemini:gemini-4-hydrogen"
     max_output_tokens: 16384
     timeout_s: 180
+    params: {thinking_level: medium}
   researcher:
     # SPEC_RESEARCH_STAGE r1: the drafter's model and thinking mode; its output cap per model is research.max_output_tokens_by_model.
     model: "deepseek:deepseek-flash"
