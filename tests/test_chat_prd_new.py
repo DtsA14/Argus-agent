@@ -23,7 +23,7 @@ REPO = next(iter(BASE["issue_writer"]["repos"]))
 
 def config(**over):
     c = copy.deepcopy(BASE)
-    c["chat"] = {"daily_cap_usd": 2.0}
+    c["chat"] = {"daily_cap_usd": float(BASE["prd_writer"]["max_usd"]) * 4 / 3}       # room for one PRD job and not for two (was 2.0 against 1.5)
     c.update(over)
     return c
 
@@ -39,7 +39,7 @@ def prep(svc, **kw):
     return svc.prepare(**{"action": "prd_new", "repo": REPO, "message": MSG, **kw})
 
 
-def make_prd(jobs, job_id, via="ui", created=t.NOW - 100, max_usd=1.5, kind="prd"):
+def make_prd(jobs, job_id, via="ui", created=t.NOW - 100, max_usd=float(BASE["prd_writer"]["max_usd"]), kind="prd"):
     d = jobs / job_id
     d.mkdir(parents=True)
     (d / "job.json").write_text(json.dumps({"job": job_id, "kind": kind, "state": "AWAITING_HUMAN", "max_usd": max_usd,
@@ -186,13 +186,13 @@ def test_a_confirmed_prd_job_is_counted_once_by_pending_directory_and_audit(svc)
 
 def test_a_prd_is_refused_when_the_cap_would_be_passed(svc):
     make_prd(svc.jobs, "j20261115_100000_aaaa")
-    status, out = prep(svc)                                                   # 1.5 + 1.5 > 2.0
+    status, out = prep(svc)                                                   # one PRD job cap twice > the daily cap
     assert status == 403 and "daily cap" in out["refused"] and "token" not in out and svc.spawner.calls == []
 
 
 def test_two_confirms_back_to_back_cannot_beat_the_cap(svc):
     a = prep(svc)[1]["token"]
-    b = prep(svc)[1]["token"]                                                 # both prepared before either runs: 1.5 each
+    b = prep(svc)[1]["token"]                                                 # both prepared before either runs: one PRD job cap each
     assert svc.confirm(a)[0] == 200
     status, out = svc.confirm(b)
     assert status == 403 and "daily cap" in out["refused"] and len(svc.spawner.calls) == 1

@@ -19,7 +19,7 @@ NAME = "argus-agent"
 
 def config(repo):
     c = copy.deepcopy(load_config(ROOT / "config.yaml"))
-    c["chat"] = {"daily_cap_usd": 3.0}
+    c["chat"] = {"daily_cap_usd": 2 * float(c["prd_writer"]["max_usd"])}       # two PRD jobs (was 3.0 against 1.5)
     c["prd_writer"]["text_only_repos"] = {NAME: {"path": str(repo), "ref": "HEAD"}}
     return c
 
@@ -49,7 +49,7 @@ def test_the_card_shows_the_commit_the_copy_the_model_and_that_it_is_text_only_a
     assert c["action"] == "prd_new" and c["repo"] == NAME and c["commit"] == sha and c["ref"] == "HEAD" and c["message"] == MSG
     assert c["counts"]["kept"] >= 1 and c["snapshot_sha256"] and "environment" not in c and "runs_code" not in c
     assert c["model"] and c["job_cap_usd"] > 0 and d["exposure_usd"] == c["job_cap_usd"]
-    assert "Text only" in c["data_sent"] and "no queue" in c["data_sent"] and "OpenRouter" in c["data_sent"]
+    assert "Text only" in c["data_sent"] and "no queue" in c["data_sent"] and "Google (Gemini)" in c["data_sent"]
     assert c["rules_sha"] == sp.RULES_SHA
 
 

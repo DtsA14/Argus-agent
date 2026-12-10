@@ -143,7 +143,7 @@ def _screen(job, cfg, what):
 def _provider(cfg, model):
     """'OpenRouter -> Anthropic' from the config: the model's provider and, for a gateway model, the upstream pinned for it."""
     prov = model.split(":", 1)[0]
-    name = {"openrouter": "OpenRouter"}.get(prov, prov)
+    name = {"openrouter": "OpenRouter", "gemini": "Google (Gemini)"}.get(prov, prov)
     up = ((cfg.get("gateway_models") or {}).get(model) or {}).get("upstream")
     if isinstance(up, (list, tuple)) and up:
         return f"{name} -> {', '.join(str(u).capitalize() for u in up)}"

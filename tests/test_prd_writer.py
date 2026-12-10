@@ -773,13 +773,13 @@ def test_the_real_config_gives_the_prd_writer_its_own_flash_role_with_room_and_t
     c = load_config()
     role = c["prd_writer"]["role"]
     r = c["roles"][role]
-    assert role == "prd_writer_flash" and r["model"] == "openrouter:deepseek/deepseek-v4.1-flash-1017" and "fallback_models" not in r
-    assert r["params"] == {"extra_body": {"reasoning": {"effort": "low"}}}
+    assert role == "prd_writer_flash" and r["model"] == "gemini:gemini-4-hydrogen" and "fallback_models" not in r          # Atha 2026-12-10; rollback in the config comment
+    assert r["params"] == {"thinking_level": "medium"}
     assert r["max_output_tokens"] == 64000 and r["timeout_s"] >= r["max_output_tokens"] / 145            # a whole reply at the measured 145 tokens a second
     assert c["tools"][role] == c["tools"]["issue_writer"] == ["list_files", "search_files", "read_file", "run_example"]
     assert c["roles"]["issue_writer_flash"]["max_output_tokens"] == 32000                                   # the issue writer's turn cap ($0.10) cannot take two worst cases at 64,000
     lim = iw.settings(rj.stage_config(c, c["prd_writer"]["turn"]["cap_usd"]), "prd_writer")
-    assert lim["max_input_tokens"] == 300000 and lim["attempt_usd"] <= 0.50
+    assert lim["max_input_tokens"] == 300000 and lim["attempt_usd"] <= c["prd_writer"]["turn"]["cap_usd"]
     ri._preflight(c, c["prd_writer"]["max_usd"], "prd_writer")
 
 
@@ -1225,7 +1225,7 @@ def test_the_total_limit_is_exact(tmp_path):
 def test_the_real_prd_writer_settings_pass_the_long_context_guard_on_the_real_model():
     """The fake model of cfg_for has no long_context_above, so the guard never ran in the other tests: run it on the real config and the real role."""
     cfg = rj.stage_config(load_config(), load_config()["prd_writer"]["turn"]["cap_usd"])
-    assert cfg["roles"][cfg["prd_writer"]["role"]]["model"] == "openrouter:deepseek/deepseek-v4.1-flash-1017"
+    assert cfg["roles"][cfg["prd_writer"]["role"]]["model"] == "gemini:gemini-4-hydrogen"
     got = iw.settings(cfg, "prd_writer")
     assert got["max_input_tokens"] == 300000 and pw.VERSIONS["SubmitPRD"] == "4"
 
@@ -1247,8 +1247,8 @@ def test_an_item_that_serves_its_own_endpoints_without_api_passes_the_path_check
 def test_the_issue_writer_role_asks_for_low_reasoning():
     """2026-12-04: a PRD turn spent 19,805 of 32,000 output tokens on reasoning and never submitted; with effort low the same prompt submitted (reasoning at most 4,050)."""
     c = load_config()
-    for role in (c["roles"][c["prd_writer"]["role"]], c["roles"]["issue_writer"]):               # the PRD writer's own role and the one Haiku keeps for the environment proposer
-        assert role["params"] == {"extra_body": {"reasoning": {"effort": "low"}}}
+    assert c["roles"]["issue_writer"]["params"] == {"extra_body": {"reasoning": {"effort": "low"}}}              # the one Haiku keeps for the environment proposer
+    assert c["roles"][c["prd_writer"]["role"]]["params"] == {"thinking_level": "medium"}                       # the PRD writer: Hydrogen medium since 2026-12-10 (was DeepSeek, effort low)
 
 
 # ---- SPEC_PRD_LIMITS_48K: the breakdown of a stored issue and the aim below the limit ----------------------------------------------------
@@ -1338,17 +1338,17 @@ def test_the_prd_writers_turn_limits_are_the_ones_of_the_300k_spec_and_agree_wit
     """SPEC_PRD_LIMITS_300K: the first PRD with screens ended `context_limit` at 171,723 estimated against 150,000 (86,329 billed). The five numbers move together."""
     c = load_config()
     t = c["prd_writer"]["turn"]
-    assert (t["cap_usd"], t["attempt_tokens"], t["max_input_tokens"], t["max_steps"], t["max_submits"]) == (0.50, 2400000, 300000, 36, 6)
+    assert (t["cap_usd"], t["attempt_tokens"], t["max_input_tokens"], t["max_steps"], t["max_submits"]) == (2.00, 2400000, 300000, 36, 6)
     lim = iw.settings(rj.stage_config(c, t["cap_usd"]), "prd_writer")
     assert lim["attempt_tokens"] == 2400000                         # what the writer really gets: settings() clamps it to router.overrides budget.max_tokens (3,000,000), so the config line alone proves nothing
     assert lim["attempt_tokens"] >= 4 * lim["max_input_tokens"] and lim["attempt_usd"] <= t["cap_usd"] <= c["prd_writer"]["max_usd"]
     js = (Path(__file__).resolve().parent.parent / "router" / "chat_static" / "app.js").read_text()
     one_tap = float(re.search(r"ONE_TAP_MAX_USD\s*=\s*([0-9.]+)", js).group(1))
-    assert t["cap_usd"] <= one_tap                                  # a PRD started from the foreman stays one tap only while the turn cap is at or under this (0.5); a later raise is a decision, not a side effect
-    price = c["prices"]["openrouter:deepseek/deepseek-v4.1-flash-1017"]
+    assert t["cap_usd"] > one_tap                                   # 2026-12-10 (Hydrogen, Atha): the cap is above the one-tap limit (0.5), so a PRD from the foreman takes the normal card; this is the decision the old line asked for effect
+    price = c["prices"][c["roles"][c["prd_writer"]["role"]]["model"]]
     worst = lim["max_input_tokens"] * price["input"] / 1e6 + c["roles"][c["prd_writer"]["role"]]["max_output_tokens"] * price["output"] / 1e6
-    assert worst < t["cap_usd"] / 3                                # a call's worst case is a small part of the turn's cap: several calls always fit
-    assert c["prd_writer"]["max_usd"] >= 3 * t["cap_usd"]           # a job holds at least three turns (a turn starts only when the whole cap is left)
+    assert worst < t["cap_usd"] / 2                                # a call's worst case (at the largest context) is under half the turn's cap: at least two calls fit (was a third with DeepSeek)
+    assert c["prd_writer"]["max_usd"] >= 2 * t["cap_usd"]           # a job holds at least two turns (a turn starts only when the whole cap is left; three with DeepSeek)
     ri._preflight(c, c["prd_writer"]["max_usd"], "prd_writer")
 
 
