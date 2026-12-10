@@ -1349,3 +1349,11 @@ def test_the_prd_writers_turn_limits_are_the_ones_of_the_300k_spec_and_agree_wit
     assert worst < t["cap_usd"] / 3                                # a call's worst case is a small part of the turn's cap: several calls always fit
     assert c["prd_writer"]["max_usd"] >= 3 * t["cap_usd"]           # a job holds at least three turns (a turn starts only when the whole cap is left)
     ri._preflight(c, c["prd_writer"]["max_usd"], "prd_writer")
+
+
+def test_the_examples_rules_tell_the_writer_a_same_example_must_survive_the_items_own_change():          # 2026-12-10: pos-kafe issue 1, e3 "the other three ids" (tier same) failed on the right patch, which added a fourth id
+    text = pw.system_for(True, True)
+    assert "must also stay true AFTER the item's own change" in text and "that example is tier `after`" in text and "IN the list, not that the list EQUALS" in text
+    assert text.count("must also stay true AFTER") == 1
+    assert "must also stay true AFTER" not in pw.system_for(False, False)          # an environment that runs no examples is not told about their tiers
+    assert "{" not in text.split("must also stay true AFTER")[1].split("Never write a number")[0]
