@@ -1057,3 +1057,13 @@ def test_the_drafter_prompt_asks_for_a_write_through_the_real_entry_point_and_a_
     text = dt.SYSTEM
     assert "FILE database" in text and "NEW connection" in text
     assert "real entry point" in text
+
+
+def test_the_pytest_drafter_is_told_the_loosen_heading_does_not_mean_leave_the_old_test_as_it_is():          # 2026-12-10: pos-kafe issue 2, two drafts left test_the_other_pages_keep_their_menu_and_their_active_link unchanged ("loosened by a human first, as the issue says") and the code job failed on it
+    from codetask import drafter
+    text = drafter.system("pytest")
+    assert "`A human loosens these existing tests first`" in text and "does NOT tell you to leave them as they are" in text
+    assert "is changed in THIS draft through changed_tests" in text and "a human reads the rewrite at the approval" in text
+    assert "A reviewer's note that asks you to rewrite such a test is a request to do exactly this" in text
+    assert text.count("does NOT tell you to leave") == 1
+    assert "does NOT tell you to leave" not in drafter.system("vitest")           # a JS repository cannot change old tests: its own rule stands

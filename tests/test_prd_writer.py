@@ -1357,3 +1357,11 @@ def test_the_examples_rules_tell_the_writer_a_same_example_must_survive_the_item
     assert text.count("must also stay true AFTER") == 1
     assert "must also stay true AFTER" not in pw.system_for(False, False)          # an environment that runs no examples is not told about their tiers
     assert "{" not in text.split("must also stay true AFTER")[1].split("Never write a number")[0]
+
+
+def test_the_rules_tell_the_writer_to_rewrite_an_old_test_in_the_item_that_breaks_it_not_in_a_later_one():          # 2026-12-10: pos-kafe issue 2 broke tests/test_pages.py::test_the_other_pages_keep_their_menu_and_their_active_link; the rewrite was left to issue 5, so issue 2 could not pass
+    for text in (pw.system_for(True, True), pw.system_for(False, False)):
+        assert "must ITSELF say, in its Rules and in its Tests section, which existing test it rewrites" in text
+        assert "a later item cannot rescue it" in text and "the FIRST of them rewrites it" in text
+        assert text.count("must ITSELF say") == 1
+    assert "{" not in pw.SYSTEM.split("must ITSELF say")[1].split("DECLARE data paths")[0]

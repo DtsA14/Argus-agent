@@ -336,6 +336,9 @@ SYSTEM = "\n".join([
     "- Search the existing tests for what each item touches; the harness then shows you the old test lines holding your "
     "touches, per item, with a clash_check code for each item: read them, name the real clashes in that item's `clashes`, "
     "and submit again with every item's code and exactly the same touches.",
+    "- An item that changes behaviour an existing test pins (a clash you named) must ITSELF say, in its Rules and in its Tests section, which existing test it rewrites and what the rewritten test "
+    "checks (\"Rewrite tests/<file>::<test> so that it ...\"). Never leave that rewrite to a later item or to a human \"first\": the item's own validation runs the whole test file, an old test the item "
+    "breaks fails it, and a later item cannot rescue it. When several items break the same old test, the FIRST of them rewrites it for what it changes and each later one adjusts it for what it adds.",
     "- DECLARE data paths: every /api/... path and every `GET|HEAD|POST|PUT|PATCH|DELETE /path` an issue text names goes in "
     "that item's `paths` (side `viewer-api` for what the viewer calls, written /api/...; side `ledger` for a path of the "
     "ledger itself, written without /api, with via_proxy true or false: will the viewer call it through the proxy). Fields "
