@@ -362,7 +362,9 @@ SYSTEM = "\n".join([
 EXAMPLES_RULES = "\n".join([
     "- `examples` (this environment runs them): give each item concrete examples, as for a single issue (tiers same, whatif, after).{TRY} The harness RUNS the first item's examples on the code, and the others when that item's code job "
     "starts, on the code the items before it left. So an example of a later item that uses a name an earlier item `creates` is "
-    "tier `after`; a `same` example of a later item must be true on today's code. Never write a number you did not see.",
+    "tier `after`; a `same` example of a later item must be true on today's code. A `same` example must also stay true AFTER the item's own change: when the item adds, removes or reorders "
+    "something the example's value contains (a list of ids, a count, a set of links), that example is tier `after`, or it checks only the part the item does not touch (that three ids are "
+    "IN the list, not that the list EQUALS three ids). Never write a number you did not see.",
     "Every item with its examples block and clash list must fit {ITEM_MAX} characters (the examples take up to 3000 of them and count toward the total: give each item only the examples that "
     "pin its rules): keep the "
     "issue text short when you give many examples.",
