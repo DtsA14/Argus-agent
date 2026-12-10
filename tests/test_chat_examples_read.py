@@ -215,9 +215,23 @@ def test_the_limit_is_two_confirmed_runs_a_day_and_it_is_this_actions_own(svc):
 
 
 def test_a_patch_read_on_the_same_audit_does_not_count_here(svc):
-    for _ in range(3):
+    for n in range(3):
+        svc.clock.t += 10
         svc.actions.audit(action="patch_read_run", attempt="confirm", job=PJOB, usd=0.1)
+        ledger_call(svc, f"p{n}", usd=0.001, ts=svc.clock.t + 1)          # a call sits in each window: the patch runs would count if the counter were shared
+    assert svc.actions.apply_reply.examples_reads_today(PJOB, "w1", svc.clock()) == 0
     assert prep_read(svc)[0] == 200
+
+
+def test_a_failed_call_in_the_window_is_not_a_successful_run(svc):
+    for n in range(3):
+        svc.clock.t += 10
+        status, out = prep_read(svc)
+        assert status == 200
+        svc.confirm(out["token"])
+        svc.spawner.busy_ids.discard(PJOB)
+        ledger_call(svc, f"f{n}", usd=0.001, ts=svc.clock.t + 1, status="error")
+    assert svc.actions.apply_reply.examples_reads_today(PJOB, "w1", svc.clock()) == 0
 
 
 def test_a_run_in_which_no_call_succeeded_is_not_counted(svc):
