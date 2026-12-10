@@ -58,6 +58,7 @@ def call(name, args, id):
 
 READ = call("ReadFile", {"path": "src/shop.py"}, "r1")
 SUBMIT = call("SubmitDraft", ARGS, "s1")
+SUBMIT_CHANGED = call("SubmitDraft", args_with(plan={"files": ["src/shop.py"], "steps": ["floor the total at 0, and say so in the docstring"], "risks": ["a discount of 0"]}), "s1")      # a redraft that differs from the first draft (an identical one is refused: SPEC_REDRAFT_FROM_PREVIOUS Rev 1, 3)
 
 
 def git(repo, *args):
