@@ -16,3 +16,5 @@ jobs/
 queues/
 
 findings/
+# the casebook's candidates (SPEC_CASEBOOK_SYNC): reasons copied from job logs, may name private code
+casebook/
