@@ -44,8 +44,8 @@ STATIC_TYPES = {"index.html": "text/html; charset=utf-8", "app.js": "text/javasc
 # The shipped files are pinned (like the viewer's sw.js): changing one means changing this line in the same change.
 STATIC_SHA256 = {
     "index.html": "4e9e04ef267a07f17cd7273529263258d4e26ced578f8667fa1326e7a2850a50",
-    "app.js": "d74fd0d09504a12808648c8fa393720c47ea6663322e68661d5ef2b548732d1c",
-    "app.css": "efd4231570636bbd1dc986323651e4e66b7e6acf7a6782b2e595dc9a694cd352",
+    "app.js": "56a738c9dcd9bbe424304ba5cf0845e119bd0b0f03d0bb5eb22541025a8d8bf4",
+    "app.css": "47c8acd47aeddc12d1d13010ea9a9a23360e61311f868dcacd7a1289abf3318c",
 }
 
 
@@ -349,6 +349,10 @@ class Handler(BaseHTTPRequestHandler):
         m = re.fullmatch(r"/api/cards/prd/([^/?#%]+)", path)
         if a is not None and m:
             got = a.cards.prd(m.group(1))
+            return self._json(200, got) if got is not None else self._refuse(404, "not found")
+        m = re.fullmatch(r"/api/prd-room/([^/?#%]+)", path)            # SPEC_PRD_ROOM: the PRD room of one PRD job, read only, GET only
+        if a is not None and m:
+            got = a.cards.prd_room(m.group(1))
             return self._json(200, got) if got is not None else self._refuse(404, "not found")
         m = re.fullmatch(r"/api/cards/queue/([^/?#%]+)", path)
         if a is not None and m:

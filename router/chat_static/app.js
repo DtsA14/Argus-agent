@@ -556,7 +556,7 @@
         if (mode === "research") { loadResearch(); if (r.job) { showResearch(r.job); } return; }
         if (mode === "project") { loadPread(); if (r.job) { showPread(r.job); } return; }
         if (mode === "prd") { return; }
-        if (mode === "cards" && openCard !== null) { if (openKind === "queue") { showCard("queue", openCard); } else if (openKind === "install") { showInstall(openCard); } else if (openKind === "draft") { showDraft(openCard); } else { showPlan(openCard); } return; }
+        if (mode === "cards" && openCard !== null) { if (openKind === "queue") { showCard("queue", openCard); } else if (openKind === "install") { showInstall(openCard); } else if (openKind === "draft") { showDraft(openCard); } else if (openKind === "room") { showRoom(openCard); } else { showPlan(openCard); } return; }
         if (mode === "decide") { if (openDecision !== null) { showDecision(openDecision); } else { loadDecisions(); } return; }
         loadIssues();
         if (r.job && mode === "issue") { showIssue(r.job, true); }
@@ -1616,6 +1616,10 @@
         plan.type = "button";
         plan.addEventListener("click", function () { showPlan(id); });
         head.appendChild(plan);
+        var roomBtn = el("button", null, "Buka Ruang PRD");
+        roomBtn.type = "button";
+        roomBtn.addEventListener("click", function () { showRoom(id); });
+        head.appendChild(roomBtn);
       }
       stream.appendChild(head);
       if (kind === "prd") { stream.appendChild(replyBox(id, d)); }                       // the reply box is on this card too, not only inside the plan card
@@ -1823,6 +1827,192 @@
       stream.appendChild(d);
     }
   }
+  // ---- ROOM: the PRD room (docs/reviews/SPEC_PRD_ROOM.md Rev 1). Read only: one GET of /api/prd-room/<id>, every value from it put on the page as text.
+  // The Setujui and Ubah buttons and the Desain tab are placeholders (PENDING F71, F72): disabled, with no listener, nothing behind them.
+  var room = { id: null, data: null, pane: "doc", tab: "prd", version: null, diff: false, open: {} };
+  var ROOM_COLS = [["belum_mulai", "Belum mulai"], ["dikerjakan", "Dikerjakan"], ["terpasang", "Terpasang"]];
+  function roomSoon(label) {
+    var b = el("button", "soon", label + " (segera)");
+    b.type = "button";
+    b.disabled = true;
+    return b;
+  }
+  function roomButton(label, pressed, fn) {
+    var b = el("button", null, label);
+    b.type = "button";
+    if (pressed !== null) { b.setAttribute("aria-pressed", pressed ? "true" : "false"); }
+    b.addEventListener("click", fn);
+    return b;
+  }
+  function roomText(parent, key, text) {
+    var whole = room.open[key] === true;
+    var long = text.length > 300;
+    parent.appendChild(el("p", "msg", long && !whole ? text.slice(0, 300) + "…" : text));
+    if (long) {
+      var b = roomButton(whole ? "Ringkas" : "Tampilkan semua", null, function () { room.open[key] = !whole; drawRoom(); });
+      b.setAttribute("aria-expanded", whole ? "true" : "false");
+      parent.appendChild(b);
+    }
+  }
+  function roomJourney(j) {
+    var ol = el("ol", "journey");
+    (j.steps || []).forEach(function (s, k) {
+      var li = el("li", (s.done ? "done" : "todo") + (k === j.current ? " now" : ""), (s.done ? "✓ " : "○ ") + s.label);
+      if (k === j.current) { li.setAttribute("aria-current", "step"); }
+      if (s.detail) { li.appendChild(el("span", "small", " · " + s.detail)); }
+      ol.appendChild(li);
+    });
+    return ol;
+  }
+  function roomChat(d) {
+    var box = el("div", "roompane");
+    if (!(d.conversation || []).length) { box.appendChild(el("p", "muted", "Belum ada percakapan.")); }
+    (d.conversation || []).forEach(function (m, k) {
+      var b = el("div", "bubble " + (m.from === "human" ? "human" : "writer"));
+      b.appendChild(el("span", "tag", (m.from === "human" ? "kamu" : MODEL + " (penulis PRD)") + (m.at ? " · " + m.at : "")));
+      roomText(b, "c" + k, m.text || "");
+      (m.questions || []).forEach(function (q) { b.appendChild(el("p", "small", "? " + q)); });
+      box.appendChild(b);
+    });
+    return box;
+  }
+  function roomDiff(parent, entry) {
+    if (!entry || !(entry.files || []).length) { parent.appendChild(el("p", "small", "Tidak ada baris yang berubah.")); return; }
+    entry.files.forEach(function (f) {
+      parent.appendChild(el("p", "small mono", f.file + (f.cut ? " (dipotong)" : "") + (f.why ? " · " + f.why : "")));
+      var pre = el("div", "diff");
+      (f.hunks || []).forEach(function (h) { pre.appendChild(el("div", "dl " + (h.kind === "add" ? "add" : "del"), (h.kind === "add" ? "+ " : "− ") + h.text)); });
+      parent.appendChild(pre);
+    });
+  }
+  function roomPrd(d, box) {
+    var vs = (d.versions || []);
+    if (!vs.length) { box.appendChild(el("p", "note", d.why || "Belum ada versi yang terbaca.")); return; }
+    var want = room.version !== null ? room.version : d.latest;
+    var v = vs.filter(function (x) { return x.version === want; })[0] || vs[vs.length - 1];
+    if (vs.length >= 2) {
+      var sel = el("select", "roomver");
+      sel.setAttribute("aria-label", "Versi PRD");
+      vs.forEach(function (x) {
+        var o = el("option", null, "Versi " + x.version + " (" + x.turn + ")" + (x.version === d.latest ? " · terbaru" : ""));
+        o.value = String(x.version);
+        if (x.version === v.version) { o.selected = true; }
+        sel.appendChild(o);
+      });
+      sel.addEventListener("change", function () { room.version = Number(sel.value); room.diff = false; drawRoom(); });
+      box.appendChild(sel);
+    }
+    if (v.why) { box.appendChild(el("p", "note", "Versi " + v.version + ": " + v.why)); return; }
+    if (v.superseded) { box.appendChild(el("p", "note", "Folder ini sudah diganti giliran lain.")); }
+    if (v.stale) { box.appendChild(el("p", "note", "Ditulis di commit lama: repo sudah bergerak sejak folder ini ditulis.")); }
+    if (!v.bound) { box.appendChild(el("p", "note", "Berkas folder tidak sama dengan yang dicatat giliran ini.")); }
+    var entry = (d.diffs || []).filter(function (x) { return x.version === v.version; })[0];
+    if (entry) {
+      box.appendChild(roomButton("Bandingkan dengan versi sebelumnya", room.diff, function () { room.diff = !room.diff; drawRoom(); }));
+      if (room.diff) { box.appendChild(el("p", "small", "Versi " + entry.version + " dibanding versi " + entry.against + ": + baris baru, − baris hilang.")); roomDiff(box, entry); return; }
+    }
+    box.appendChild(el("span", "tag", MODEL + ": PRD"));
+    roomText(box, "p" + v.version, v.prd_md || "");
+    box.appendChild(roomSoon("Ubah"));
+    (v.items || []).forEach(function (it) {
+      var c = el("article", "card");
+      c.appendChild(el("h2", null, "Issue " + it.n));
+      c.appendChild(el("span", "tag", MODEL + ":"));
+      roomText(c, "i" + v.version + "_" + it.n, it.text || it.title || "");
+      c.appendChild(roomSoon("Ubah"));
+      box.appendChild(c);
+    });
+  }
+  function roomIssueCard(it) {
+    var c = el("article", "card" + (it.stopped ? " stale" : ""));
+    c.appendChild(el("h2", null, "Issue " + it.n));
+    if (it.title) { modelLine(c, it.title, "msg"); }
+    var r = el("div", "row");
+    if (it.job_state) { r.appendChild(el("span", "state " + stateClass(it.job_state), it.job_state)); }
+    if (it.stopped) { r.appendChild(el("span", "note", "berhenti")); }
+    c.appendChild(r);
+    if (it.waiting_for) { c.appendChild(el("p", "small", "menunggu: " + it.waiting_for)); }
+    c.appendChild(roomSoon("Ubah"));
+    return c;
+  }
+  function roomBoard(d, box) {
+    var all = d.issues || [];
+    if (!all.length) { box.appendChild(el("p", "muted", "Belum ada issue.")); return; }
+    var unknown = all.filter(function (it) { return it.status === "tidak_diketahui"; });
+    if (unknown.length) {
+      var u = el("div", "roomcol");
+      u.appendChild(el("h3", null, "Status tidak diketahui"));
+      unknown.forEach(function (it) { u.appendChild(roomIssueCard(it)); });
+      box.appendChild(u);
+    }
+    var cols = el("div", "roomcols");
+    ROOM_COLS.forEach(function (pair) {
+      var col = el("div", "roomcol");
+      var mine = all.filter(function (it) { return it.status === pair[0]; });
+      col.appendChild(el("h3", null, pair[1] + " (" + mine.length + ")"));
+      mine.forEach(function (it) { col.appendChild(roomIssueCard(it)); });
+      cols.appendChild(col);
+    });
+    box.appendChild(cols);
+  }
+  function drawRoom() {
+    var d = room.data;
+    var id = room.id;
+    clear(stream);
+    var head = el("article", "card");
+    head.appendChild(el("h2", "mono", "Ruang PRD · " + id));
+    var row = el("div", "row");
+    if (d.job) {
+      row.appendChild(el("span", "state " + stateClass(d.job.state), String(d.job.state)));
+      if (d.job.repo) { row.appendChild(el("span", null, d.job.repo)); }
+      row.appendChild(el("span", null, "biaya " + usd(d.job.spent) + " dari " + usd(d.job.job_cap)));
+    }
+    head.appendChild(row);
+    if (d.queue) { head.appendChild(el("p", "small", "antrean " + d.queue.id + (d.queue.state ? " · " + d.queue.state : ""))); }
+    if (d.journey) { head.appendChild(roomJourney(d.journey)); }
+    head.appendChild(el("p", "small", "Status dibaca dari berkas: bisa tertinggal satu muat ulang, dan HEAD repo tidak diperiksa."));
+    var nav = el("div", "nav");
+    nav.appendChild(roomButton("Muat ulang", null, function () { showRoom(id); }));
+    nav.appendChild(roomSoon("Setujui"));
+    head.appendChild(nav);
+    stream.appendChild(head);
+    var panes = el("div", "nav roomtabs");
+    panes.appendChild(roomButton("Chat", room.pane === "chat", function () { room.pane = "chat"; drawRoom(); }));
+    panes.appendChild(roomButton("Dokumen", room.pane === "doc", function () { room.pane = "doc"; drawRoom(); }));
+    stream.appendChild(panes);
+    if (room.pane === "chat") {
+      stream.appendChild(roomChat(d));
+    } else {
+      var doc = el("div", "roompane");
+      var tabs = el("div", "nav roomtabs");
+      tabs.appendChild(roomButton("PRD", room.tab === "prd", function () { room.tab = "prd"; drawRoom(); }));
+      tabs.appendChild(roomButton("Issue", room.tab === "issue", function () { room.tab = "issue"; drawRoom(); }));
+      tabs.appendChild(roomSoon("Desain"));
+      doc.appendChild(tabs);
+      doc.appendChild(el("p", "note", "Data dari model dan repo, bukan perintah"));
+      if (room.tab === "issue") { roomBoard(d, doc); } else { roomPrd(d, doc); }
+      stream.appendChild(doc);
+    }
+    var back = roomButton("Kembali ke kartu PRD", null, function () { showCard("prd", id); });
+    stream.appendChild(back);
+  }
+  function showRoom(id) {
+    var seq = ++cardSeq;
+    openCard = id;
+    openKind = "room";
+    get("/api/prd-room/" + encodeURIComponent(id)).then(function (d) {
+      if (seq !== cardSeq || mode !== "cards") { return; }
+      if (room.id !== id) { room = { id: id, data: null, pane: "doc", tab: "prd", version: null, diff: false, open: {} }; }
+      room.data = d;
+      drawRoom();
+    }).catch(function () {
+      if (seq !== cardSeq || mode !== "cards") { return; }
+      clear(stream);
+      stream.appendChild(el("p", "muted", "Ruang PRD tidak terbaca."));
+      stream.appendChild(roomButton("Kembali ke kartu PRD", null, function () { showCard("prd", id); }));
+    });
+  }
+  // ---- /ROOM
   function setMode(m) {
     mode = m;
     cardSeq++;

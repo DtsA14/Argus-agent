@@ -1,0 +1,106 @@
+// SPEC_PRD_ROOM Rev 1: the real room code of app.js (the slice between "// ---- ROOM" and "// ---- /ROOM"), run in node on a tiny DOM whose nodes record their
+// listeners per event, their attributes and `disabled`, on a room answer shaped as the server sends it.
+const fs = require("fs"), vm = require("vm");
+const src = fs.readFileSync(process.argv[2], "utf8");
+const start = src.indexOf("  // ---- ROOM:"), end = src.indexOf("  // ---- /ROOM");
+if (start < 0 || end < 0) throw new Error("no ROOM markers");
+function grab(name) {
+  const i = src.indexOf("function " + name + "(");
+  if (i < 0) throw new Error("no function " + name);
+  let d = 0, j = src.indexOf("{", i);
+  for (let k = j; k < src.length; k++) { if (src[k] === "{") d++; else if (src[k] === "}") { d--; if (d === 0) return src.slice(i, k + 1); } }
+}
+const helpers = `
+function Node(tag) { this.tag = tag; this.children = []; this.className = ""; this.text = null; this.listeners = {}; this.attrs = {}; this.type = ""; this.disabled = false; this.value = ""; this.selected = false; }
+Node.prototype.appendChild = function (c) { this.children.push(c); return c; };
+Node.prototype.addEventListener = function (e, f) { (this.listeners[e] = this.listeners[e] || []).push(f); };
+Node.prototype.setAttribute = function (k, v) { this.attrs[k] = String(v); };
+Node.prototype.getAttribute = function (k) { return k in this.attrs ? this.attrs[k] : null; };
+Node.prototype.fire = function (e) { (this.listeners[e] || []).forEach(function (f) { f({}); }); };
+Object.defineProperty(Node.prototype, "textContent", { get: function () { return this.text; }, set: function (v) { this.text = String(v); } });
+function html(n) { if (n.tag === "#text") return n.text; var a = Object.keys(n.attrs).sort().map(function (k) { return " " + k + "=" + n.attrs[k]; }).join(""); return "<" + n.tag + (n.className ? "." + n.className : "") + a + (n.disabled ? " disabled" : "") + ">" + (n.text !== null ? n.text : "") + n.children.map(html).join("") + "</" + n.tag + ">"; }
+function walk(n, pred, out) { out = out || []; if (pred(n)) out.push(n); n.children.forEach(function (c) { walk(c, pred, out); }); return out; }
+function texts(n) { return walk(n, function () { return true; }).map(function (x) { return x.text || ""; }).join("|"); }
+function el(tag, cls, text) { var e = new Node(tag); if (cls) e.className = cls; if (text !== undefined && text !== null) e.text = String(text); return e; }
+var document = { createTextNode: function (t) { var n = new Node("#text"); n.text = String(t); return n; }, createElement: function (t) { return new Node(t); } };
+function clear(node) { node.children = []; }
+function usd(n) { return typeof n === "number" ? "$" + n.toFixed(4) : "-"; }
+function stateClass(s) { return /FAILED|REJECTED/.test(String(s)) ? "bad" : "warn"; }
+var MODEL = "written by a model";
+var stream = new Node("section"), mode = "cards", cardSeq = 0, openCard = null, openKind = null;
+var calls = { get: [], fetch: 0, prepare: 0, post: 0, showCard: [] };
+var answer = null, deferred = null;
+function get(path) { calls.get.push(path); return { then: function (f) { if (deferred === "hold") { deferred = function () { f(answer); }; } else { f(answer); } return { catch: function () {} }; } }; }
+function fetch() { calls.fetch++; } function prepare() { calls.prepare++; } function post() { calls.post++; }
+function showCard(kind, id) { calls.showCard.push(kind + ":" + id); }
+`;
+const code = helpers + grab("modelLine") + "\n" + src.slice(start, end);
+const ctx = vm.createContext({ Math, String, Number, Array, JSON, Object });
+vm.runInContext(code, ctx);
+const run = (s) => vm.runInContext(s, ctx);
+const PJ = "j20261211_173646_9864";
+const LONG = "a".repeat(440) + " akhir";
+const DATA = {
+  id: PJ, data_only: true, job: { id: PJ, state: "AWAITING_HUMAN", repo: "argus-agent", text_only: false, spent: 0.845, job_cap: 2 },
+  journey: { steps: [{ key: "ditulis", label: "PRD ditulis", done: true, detail: "$0.8450" }, { key: "disetujui", label: "Disetujui", done: true, detail: "antrean q1" },
+                     { key: "jalan", label: "Antrean jalan", done: false, detail: null }, { key: "terpasang", label: "Terpasang", done: false, detail: null }], current: 2 },
+  conversation: [{ from: "human", at: "2026-12-11T10:00:00Z", text: "bikin ruang <img src=x onerror=alert(1)></script>", questions: [] },
+                 { from: "writer", at: "2026-12-11T10:05:00Z", text: LONG, questions: ["pakai tab?"] }],
+  versions: [{ version: 1, turn: "w1", folder_sha12: "aaaaaaaaaaaa", commit12: "c", superseded: true, stale: false, bound: true, prd_md: "PRD satu", items: [{ n: 1, title: "Satu", text: "Satu\n\nteks lama" }] },
+             { version: 2, turn: "w2", folder_sha12: "bbbbbbbbbbbb", commit12: "c", superseded: false, stale: false, bound: true, prd_md: "PRD dua <script>x</script>", items: [{ n: 1, title: "Satu", text: "Satu\n\nteks baru" }, { n: 2, title: "Dua", text: "Dua" }] }],
+  diffs: [{ version: 2, against: 1, files: [{ file: "issue-1.md", hunks: [{ kind: "del", text: "teks lama" }, { kind: "add", text: "teks baru" }], cut: false, why: null }] }],
+  latest: 2,
+  issues: [{ n: 1, title: "Satu", status: "terpasang", stopped: false, waiting_for: null, job: "j1", job_state: "APPLIED" },
+           { n: 2, title: "Dua", status: "dikerjakan", stopped: true, waiting_for: "item 2: job j2 REJECTED", job: "j2", job_state: "REJECTED" },
+           { n: 3, title: "Tiga", status: "belum_mulai", stopped: false, waiting_for: null, job: null, job_state: null }],
+  queues: ["q1"], queue: { id: "q1", state: "STOPPED", next: "item 2: job j2 REJECTED", same_version: true }, why: null };
+const out = {};
+function buttons() { return run("walk(stream, function (n) { return n.tag === 'button'; })"); }
+out.missing = [];
+function press(label) { const b = buttons().filter((n) => n.text === label); if (b.length !== 1) { out.missing.push(label + " x" + b.length); return; } b[0].fire("click"); }
+run("answer = " + JSON.stringify(DATA) + "; showRoom(" + JSON.stringify(PJ) + ");");
+out.state = run("openCard + '|' + openKind + '|' + cardSeq");
+out.gets = run("calls.get.slice()");
+out.doc = run("html(stream)");
+const steps = run("walk(stream, function (n) { return n.tag === 'li'; })");
+out.steps = steps.map((n) => n.text + "#" + n.className + "#" + (n.attrs["aria-current"] || ""));
+out.pressed = buttons().filter((b) => b.attrs["aria-pressed"]).map((b) => b.text + "=" + b.attrs["aria-pressed"]);
+const soon = buttons().filter((b) => / \(segera\)$/.test(b.text));
+out.soon = soon.map((b) => b.text + "|" + b.disabled + "|" + Object.keys(b.listeners).length);
+soon.forEach((b) => b.fire("click"));
+out.afterSoon = run("JSON.stringify({ get: calls.get.length, fetch: calls.fetch, prepare: calls.prepare, post: calls.post })");
+out.selects = run("walk(stream, function (n) { return n.tag === 'select'; }).length");
+out.img = run("walk(stream, function (n) { return n.tag === 'img' || n.tag === 'script'; }).length");
+press("Bandingkan dengan versi sebelumnya");
+out.diff = run("html(stream)");
+press("Bandingkan dengan versi sebelumnya");
+run("var s = walk(stream, function (n) { return n.tag === 'select'; })[0]; s.value = '1'; s.fire('change');");
+out.v1 = run("html(stream)");
+out.v1diffButton = buttons().filter((b) => b.text === "Bandingkan dengan versi sebelumnya").length;
+press("Chat");
+out.chat = run("html(stream)");
+out.chatImg = run("walk(stream, function (n) { return n.tag === 'img' || n.tag === 'script'; }).length");
+press("Tampilkan semua");
+out.chatOpen = run("html(stream)");
+press("Ringkas");
+out.chatClosed = run("html(stream)");
+press("Dokumen");
+press("Issue");
+out.board = run("html(stream)");
+out.boardCols = run("walk(stream, function (n) { return n.className === 'roomcol'; }).map(function (c) { return texts(c); })");
+press("Muat ulang");
+out.reloadGets = run("calls.get.length");
+press("Kembali ke kartu PRD");
+out.back = run("calls.showCard.slice()");
+// a late answer for another card draws nothing
+run("deferred = 'hold'; clear(stream); showRoom('j20261211_000000_0000'); cardSeq++; deferred();");
+out.late = run("stream.children.length");
+// one version: no selector, no diff button
+run("deferred = null; answer = " + JSON.stringify({ ...DATA, versions: [DATA.versions[0]], diffs: [], latest: 1 }) + "; showRoom('j20261211_000000_0001');");
+out.oneSelects = run("walk(stream, function (n) { return n.tag === 'select'; }).length");
+out.oneDiff = buttons().filter((b) => b.text === "Bandingkan dengan versi sebelumnya").length;
+// unknown statuses get their own list
+run("answer = " + JSON.stringify({ ...DATA, issues: [{ n: 1, title: "Satu", status: "tidak_diketahui", stopped: false, waiting_for: "antrean dari versi lain", job: null, job_state: null }] }) + "; showRoom('j20261211_000000_0002');");
+press("Issue");
+out.unknown = run("html(stream)");
+console.log(JSON.stringify(out));

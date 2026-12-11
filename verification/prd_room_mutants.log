@@ -1,0 +1,37 @@
+# SPEC_PRD_ROOM Rev 1 mutants, run once on 2026-12-11 in a cloud session (x86_64, Python 3.13), tree = branch spec-prd-room plus this change; not the VM.
+KILLED   route: outside the Sec-Fetch-Site gate: 1 failed, 33 passed in 1.35s
+KILLED   journey: a CLOSED queue chosen (Disetujui done): 1 failed, 4 passed in 0.46s
+KILLED   board: a queue of another version mapped: 1 failed, 8 passed in 0.55s
+KILLED   board: terpasang for any job: 1 failed, 3 passed in 0.41s
+KILLED   versions: renumbered after the cut: 1 failed, 21 passed in 0.64s
+KILLED   conversation: not bounded: 1 failed, 15 passed in 0.61s
+KILLED   conversation: any sender: 1 failed, 15 passed in 0.50s
+KILLED   conversation: cut before the scrub: 1 failed, 16 passed in 0.53s
+KILLED   text only: not honoured: 1 failed, 5 passed in 0.43s
+KILLED   folder: a symlink followed: 1 failed, 27 passed in 0.84s
+KILLED   route: 200 for a job that is not a PRD: 1 failed, 29 passed in 0.80s
+KILLED   folder: TURN check dropped: 1 failed, 28 passed in 0.72s
+KILLED   waiting: the colon form only: 1 failed, 1 passed in 0.37s
+KILLED   waiting: item 1 matches item 12: 1 failed, 14 passed in 0.62s
+KILLED   board: stopped missing for a failed job: 1 failed, 3 passed in 0.43s
+KILLED   board: a CLOSED queue shown as belum_mulai: 1 failed, 4 passed in 0.38s
+KILLED   diff: over the raw issue file (examples block): 1 failed, 18 passed in 0.61s
+KILLED   budget: removed: 1 failed, 26 passed in 0.80s
+KILLED   versions: superseded not set: 1 failed, 23 passed in 0.74s
+KILLED   versions: bound not set: 1 failed, 23 passed in 0.71s
+SURVIVED versions: the SUPERSEDED marker kept in the files (equivalent): 36 passed in 0.94s
+KILLED   diff: changed lines not bounded: 1 failed, 24 passed in 0.72s
+KILLED   diff: a too long file compared: 1 failed, 25 passed in 0.66s
+KILLED   page: placeholder without (segera): 1 failed, 3 passed in 0.53s
+KILLED   page: placeholder not disabled: 1 failed, 3 passed in 0.36s
+KILLED   page: a listener on a placeholder: 1 failed, 3 passed in 0.33s
+KILLED   page: a placeholder that prepares: 1 failed, 1 passed in 0.33s
+KILLED   page: the version selector with one version: 1 failed, 12 passed in 0.37s
+KILLED   page: cardSeq not checked: 1 failed, 15 passed in 0.41s
+KILLED   page: the diff drawn with innerHTML: 1 failed, 1 passed in 0.33s
+KILLED   page: openCard not set: 1 failed, 5 passed in 0.36s
+KILLED   page: room falls through to showPlan after a confirm: 1 failed, 2 passed in 0.30s
+KILLED   page: room code outside its markers: 1 failed, 1 passed in 0.30s
+KILLED   page: the diff toggle draws no sign: 1 failed, 10 passed in 0.39s
+KILLED   page: no fold for a long message: 1 failed, 4 passed in 0.37s
+34/35 killed; survived: ['versions: the SUPERSEDED marker kept in the files (equivalent)']

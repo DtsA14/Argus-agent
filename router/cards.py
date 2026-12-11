@@ -11,6 +11,7 @@ Origin of a field: `mesin` (a value the harness validated), `model` (text or cod
 example printed). The cards say which (the page marks `model` text); `pass` only says the example's own code reported a match in the
 sandbox, and that code is written by a model and can forge it (SPEC_EXAMPLE_GATE 5).
 """
+import difflib
 import hashlib
 import json
 import os
@@ -40,6 +41,14 @@ DERIVE_ROWS = ROWS_MAX            # the rows of the list whose queue state is de
 NOT_RUN = "not_run"
 NOT_RUN_WHY = "dijalankan saat job code item ini mulai"
 KINDS = ("none", "stale", "pending", "error", "skipped", "results")
+ROOM_BYTES = 2 * 1024 * 1024        # the PRD room: bytes of folders read for one answer (SPEC_PRD_ROOM Rev 1 R6)
+ROOM_VERSIONS_MAX, ROOM_CONV_MAX, ROOM_TEXT_MAX, ROOM_QUESTION_MAX, ROOM_DIFF_MAX, ROOM_DIFF_LINES_MAX = 6, 40, 6000, 500, 400, 3000
+ROOM_CUT = " [cut]"
+ROOM_TOO_BIG = "terlalu besar untuk ruang (batas 2 MB per jawaban)"
+ROOM_TEXT_ONLY = "PRD teks: dibangun lewat Claude, tidak masuk antrean"
+ROOM_WAIT_PRD = "menunggu persetujuan PRD (prd approve)"
+ROOM_WAIT_GO = "menunggu persetujuan antrean (queue go)"
+ROOM_QUEUE_UNREAD = "status antrean tidak terbaca dari chat"
 OPEN_DIR = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 OPEN_FILE = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
 
@@ -405,6 +414,236 @@ class Cards:
                 return None
             total += st["usd"]
         return round(total, 6)
+
+    # ---- the PRD room (docs/reviews/SPEC_PRD_ROOM.md Rev 1): one read-only answer for one PRD job ---------------------------------
+
+    def _room_folder(self, jfd, turn, items, budget):
+        """(files, why, used) of prd-<turn> as _folder reads it, each file read with the limit min(its own limit, the bytes left of the
+        answer's budget) (Rev 1 R6): a folder that does not fit is refused whole, never read in part."""
+        if not isinstance(turn, str) or not TURN.fullmatch(turn):
+            return None, "nama giliran tidak sah", 0
+        try:
+            dfd = _open_dir(f"prd-{turn}", jfd)
+        except OSError:
+            return None, "folder tidak terbaca", 0
+        used = 0
+        try:
+            names = [("PRD.md", DOC_MAX), ("issues.json", DOC_MAX)] + [(f"issue-{n}.md", ISSUE_MAX) for n in range(1, min(items, ITEMS_MAX) + 1)]
+            files = {}
+            for name, limit in names:
+                left = budget - used
+                if left <= 0:
+                    return None, ROOM_TOO_BIG, 0
+                try:
+                    files[name] = _read(dfd, name, min(limit, left))
+                except FileNotFoundError:
+                    return None, "berkas folder tidak terbaca atau terlalu besar", 0
+                except OSError:
+                    return None, ROOM_TOO_BIG if left < limit else "berkas folder tidak terbaca atau terlalu besar", 0
+                used += len(files[name])
+            files["__superseded__"] = b"1" if _exists(dfd, "SUPERSEDED") else b""
+        finally:
+            os.close(dfd)
+        return files, None, used
+
+    def _room_conversation(self, data):
+        out = []
+        for m in [m for m in data.get("conversation") or [] if isinstance(m, dict) and m.get("from") in ("human", "writer")][-ROOM_CONV_MAX:]:
+            text = self.s(m.get("text"))                          # scrubbed whole, then cut (Rev 1 R5)
+            if len(text) > ROOM_TEXT_MAX:
+                text = text[:ROOM_TEXT_MAX] + ROOM_CUT
+            qs = m.get("questions") if m.get("from") == "writer" and isinstance(m.get("questions"), list) else []
+            out.append({"from": m["from"], "at": self.s(m.get("at")), "text": text,
+                        "questions": [self.s(q)[:ROOM_QUESTION_MAX] for q in qs if isinstance(q, str)][:10]})
+        return out
+
+    @staticmethod
+    def _room_diff(old, new):
+        """{hunks, cut, why} of the changed lines between two scrubbed texts (None: the file is absent in that version)."""
+        a = old.split("\n") if old is not None else []
+        b = new.split("\n") if new is not None else []
+        if len(a) > ROOM_DIFF_LINES_MAX or len(b) > ROOM_DIFF_LINES_MAX:
+            return {"hunks": [], "cut": True, "why": "terlalu panjang untuk dibandingkan"}
+        hunks = []
+        for line in difflib.unified_diff(a, b, n=0, lineterm=""):
+            if line.startswith(("---", "+++", "@@")):
+                continue
+            if line[:1] in ("+", "-"):
+                hunks.append({"kind": "add" if line[0] == "+" else "del", "text": line[1:]})
+        return {"hunks": hunks, "cut": False, "why": None}
+
+    def _room_issue(self, n, title, item, q):
+        """One card of the board from the queue card's item (Rev 0 B, Rev 1 R3 and R4)."""
+        status, stopped, job_state = "belum_mulai", False, None
+        if item is not None:
+            job_state = item.get("job_state") or None
+            if item.get("applied"):
+                status = "terpasang"
+            elif item.get("job") and job_state not in ("NEW", "ABANDONED"):
+                status, stopped = "dikerjakan", job_state in rq.FAILED
+        waiting = None
+        if status != "terpasang":
+            nxt = q.get("next") or ""
+            if re.match(r"item " + str(n) + r"[: ]", nxt):
+                waiting = nxt
+            elif q.get("state") == "PENDING":
+                waiting = ROOM_WAIT_GO
+            if item is not None and item.get("text_matches") is False:
+                waiting = "berkas issue berubah"
+        return {"n": n, "title": title, "status": status, "stopped": stopped, "waiting_for": waiting,
+                "job": item.get("job") if item else None, "job_state": job_state}
+
+    def prd_room(self, job_id):
+        try:
+            return self._prd_room(job_id)
+        except Exception:
+            return None
+
+    def _prd_room(self, job_id):
+        d = self._job_dir(job_id)
+        if d is None:
+            return None
+        sfd, jfd = d
+        try:
+            data = self._job_json(jfd)
+            if data is None or data.get("kind") != "prd" or not isinstance(data.get("inputs"), dict):
+                return None
+            i = data["inputs"]
+            text_only = k2.job_text_only(data)
+            spent = self._spent(data)
+            turns = [t for t in data.get("prd_turns") or [] if isinstance(t, dict)]
+            room = {"id": job_id, "data_only": True,
+                    "job": {"id": job_id, "state": self.s(data.get("state")), "repo": self.s(i.get("repo_name")), "text_only": text_only,
+                            "spent": spent, "job_cap": data.get("max_usd") if isinstance(data.get("max_usd"), (int, float)) and not isinstance(data.get("max_usd"), bool) else None},
+                    "conversation": self._room_conversation(data), "versions": [], "diffs": [], "issues": [], "latest": None,
+                    "queues": [], "queue": None, "why": None}
+            shown = {}                                             # version -> (files as scrubbed texts, turn) of a readable version
+            budget = ROOM_BYTES
+            first = max(len(turns) - ROOM_VERSIONS_MAX, 0)
+            entries = []
+            for pos in range(len(turns) - 1, first - 1, -1):        # newest first: the budget goes to the newest version (Rev 1 R6)
+                t, version = turns[pos], pos + 1
+                n_items = t["items"] if isinstance(t.get("items"), int) and not isinstance(t.get("items"), bool) and 0 < t["items"] <= ITEMS_MAX else 0
+                files, why, used = self._room_folder(jfd, t.get("turn"), n_items, budget)
+                if files is None:
+                    entries.append({"version": version, "turn": self.s(t.get("turn")), "why": why})
+                    continue
+                budget -= used
+                superseded = bool(files.pop("__superseded__"))
+                bound = rp.folder_sha(files) == t.get("folder_sha") if n_items else False
+                texts = {"PRD.md": self.s(files["PRD.md"].decode("utf-8", "replace"))}
+                items = []
+                for n in range(1, n_items + 1):
+                    raw = files[f"issue-{n}.md"].decode("utf-8", "replace")
+                    texts[f"issue-{n}.md"] = self.s(eg.without_block(raw))            # scrubbed whole, never the raw file (Rev 1 R5)
+                    items.append({"n": n, "title": self.s(raw.split("\n", 1)[0]), "text": texts[f"issue-{n}.md"]})
+                shown[version] = (texts, t, bound, items)
+                entries.append({"version": version, "turn": self.s(t.get("turn")), "folder_sha12": self.s(str(t.get("folder_sha"))[:12]),
+                                "commit12": self.s(str(t.get("commit"))[:12]), "superseded": superseded, "stale": t.get("commit") != i.get("commit"),
+                                "bound": bound, "prd_md": texts["PRD.md"], "items": items})
+            room["versions"] = sorted(entries, key=lambda e: e["version"])
+            room["latest"] = len(turns) if turns else None
+            if not turns:
+                room["why"] = "belum ada folder"
+            for v in sorted(shown):
+                if v - 1 not in shown:
+                    continue
+                old, new = shown[v - 1][0], shown[v][0]
+                names = ["PRD.md"] + sorted({k for k in list(old) + list(new) if k.startswith("issue-")}, key=lambda k: int(k[6:-3]))
+                files_out, total = [], 0
+                for name in names:
+                    got = self._room_diff(old.get(name), new.get(name))
+                    if not got["hunks"] and not got["cut"]:
+                        continue
+                    left = ROOM_DIFF_MAX - total
+                    if len(got["hunks"]) > left:
+                        got["hunks"], got["cut"] = got["hunks"][:max(left, 0)], True
+                    total += len(got["hunks"])
+                    files_out.append({"file": name, **got})
+                room["diffs"].append({"version": v, "against": v - 1, "files": files_out})
+            rows = [r for r in self._queue_rows(derive=False)[0] if r.get("prd_job") == job_id]
+            room["queues"] = [r["id"] for r in rows]
+            room["journey"], room["issues"], room["queue"] = self._room_state(job_id, turns, shown, rows, text_only, spent)
+            return room
+        finally:
+            os.close(jfd)
+            os.close(sfd)
+
+    def _room_state(self, job_id, turns, shown, rows, text_only, spent):
+        """(journey, issues, queue) of the room from the newest linked queue that is not CLOSED, read once with _queue (Rev 0 B, Rev 1 R1 and R2)."""
+        latest = len(turns) if turns else None
+        latest_shown = shown.get(latest) if latest is not None else None
+        written = bool(shown)
+        steps = [{"key": "ditulis", "label": "PRD ditulis", "done": written,
+                  "detail": (f"${spent:.4f}" if spent is not None else "biaya tidak diketahui") if written else "belum ada folder yang terbaca"},
+                 {"key": "disetujui", "label": "Disetujui", "done": False, "detail": None},
+                 {"key": "jalan", "label": "Antrean jalan", "done": False, "detail": None},
+                 {"key": "terpasang", "label": "Terpasang", "done": False, "detail": None}]
+        titles = [(it["n"], it["title"]) for it in latest_shown[3]] if latest_shown else []
+        queue, issues = None, []
+
+        def unknown(line):
+            return [{"n": n, "title": t, "status": "tidak_diketahui", "stopped": False, "waiting_for": line, "job": None, "job_state": None} for n, t in titles]
+        if text_only:
+            for s in steps[1:]:
+                s["detail"] = ROOM_TEXT_ONLY
+            issues = [{"n": n, "title": t, "status": "belum_mulai", "stopped": False, "waiting_for": ROOM_TEXT_ONLY, "job": None, "job_state": None} for n, t in titles]
+        elif not rows:
+            steps[1]["detail"] = ROOM_WAIT_PRD
+            issues = [{"n": n, "title": t, "status": "belum_mulai", "stopped": False, "waiting_for": ROOM_WAIT_PRD, "job": None, "job_state": None} for n, t in titles]
+        else:
+            chosen = None
+            for r in rows:                                          # newest first; a CLOSED queue has no per-item facts (Rev 1 R2)
+                q = self._queue(r["id"])
+                if q is not None and q.get("state") == "CLOSED":
+                    continue
+                chosen = (r["id"], q)
+                break
+            if chosen is None:
+                steps[1]["detail"] = "antrean ditutup; PRD perlu disetujui lagi"
+                issues = unknown("antrean ditutup")
+            else:
+                qid, q = chosen
+                if q is None or q.get("state") is None:
+                    queue = {"id": qid, "state": None, "next": None, "same_version": None}
+                    steps[1].update(done=True, detail="antrean " + qid)
+                    steps[2]["detail"] = ROOM_QUEUE_UNREAD
+                    issues = unknown(ROOM_QUEUE_UNREAD)
+                else:
+                    sha = self._queue_prd_sha(qid)
+                    same = (latest_shown is not None and latest_shown[2] and isinstance(sha, str)
+                            and sha == latest_shown[1].get("folder_sha"))
+                    queue = {"id": qid, "state": q["state"], "next": q.get("next"), "same_version": same}
+                    if not same:
+                        steps[1]["detail"] = "antrean dibuat dari versi lain; versi terbaru belum disetujui"
+                        issues = unknown("antrean dari versi lain")
+                    else:
+                        st = q["state"]
+                        steps[1].update(done=True, detail="antrean " + qid)
+                        steps[2].update(done=st in ("WAITING", "STOPPED", "DONE"), detail=q.get("next") or None)
+                        steps[3]["done"] = st == "DONE"
+                        by_n = {it.get("n"): it for it in q.get("items") or [] if isinstance(it, dict)}
+                        issues = [self._room_issue(n, t, by_n.get(n), q) for n, t in titles]
+        if text_only:
+            current = 1 if written else 0
+        else:
+            current = next((k for k, s in enumerate(steps) if not s["done"]), 3)
+        return {"steps": steps, "current": current}, issues, queue
+
+    def _queue_prd_sha(self, qid):
+        """The `prd.sha` a queue recorded (the folder it was made from), or None."""
+        qfd = self._queues_fd()
+        if qfd is None:
+            return None
+        try:
+            got = self._queue_json(qfd, qid)
+            if got is None:
+                return None
+            os.close(got[1])
+            sha = (got[0].get("prd") or {}).get("sha")
+            return sha if isinstance(sha, str) else None
+        finally:
+            os.close(qfd)
 
     # ---- queues -----------------------------------------------------------------------------------------------------------------
 
