@@ -3,8 +3,8 @@
 **Semua butir terbuka (belum `[x]`) dan urutan kerjanya: [`PENDING_PRIORITAS.md`](PENDING_PRIORITAS.md)** (dipindah dari berkas ini 2026-11-24; salinan utuh sebelum dipindah: [`PENDING_ARCHIVE_2026-11-24.md`](docs/reviews/PENDING_ARCHIVE_2026-11-24.md)). Berkas ini menyimpan arah, aturan, riwayat selesai dan catatan.
 
 Arah, aturan dan riwayat Argus, disusun menurut arah 2026-11-15. Keadaan kerja sekarang: `docs/HANDOFF_*.md` terbaru dan
-[`PENDING_PRIORITAS.md`](PENDING_PRIORITAS.md). [`docs/Reconciliation.md`](docs/Reconciliation.md) menyimpan status milestone dan ADR
-beserta buktinya sampai rekonsiliasi terakhirnya (riwayat, bukan lagi satu-satunya tempat status). Riwayat butir yang selesai (bukti, angka, PR) dan butir
+[`PENDING_PRIORITAS.md`](PENDING_PRIORITAS.md). Status milestone dan ADR
+beserta buktinya sampai rekonsiliasi terakhir (2026-11-16) diarsipkan di [`docs/reviews/RECONCILIATION_2026-11-16.md`](docs/reviews/RECONCILIATION_2026-11-16.md) (riwayat, tidak diperbarui lagi). Riwayat butir yang selesai (bukti, angka, PR) dan butir
 yang tidak lagi berkaitan dengan arah: [`docs/reviews/PENDING_ARCHIVE_2026-11-16.md`](docs/reviews/PENDING_ARCHIVE_2026-11-16.md)
 (salinan utuh sebelum dirapikan 2026-11-16: rincian VF O1, `argus apply`, antrean dan tahap PRD),
 [`PENDING_ARCHIVE_2026-11-15.md`](docs/reviews/PENDING_ARCHIVE_2026-11-15.md) (salinan utuh sebelum arah 2026-11-15), [`PENDING_ARCHIVE_2026-10-30.md`](docs/reviews/PENDING_ARCHIVE_2026-10-30.md),
@@ -88,7 +88,7 @@ Peta ini hanya penunjuk; teks butirnya tetap di bagian masing-masing di bawah. S
 
 | | Status | Rinci |
 |---|---|---|
-| Fondasi (M1–M3, budget, ledger, crash-resume, sandbox) | `[x]` | Reconciliation bagian 1 |
+| Fondasi (M1–M3, budget, ledger, crash-resume, sandbox) | `[x]` | [arsip Reconciliation 2026-11-16](docs/reviews/RECONCILIATION_2026-11-16.md) bagian 1 |
 | Jalur kode, issue sampai staging (M6, M9 staging) | `[x]` MVP | repo Argus, sympy (SWE), `argus-ledger`, `argus-viewer`; dua aplikasi di staging; repo luar `athena` (backend saja, tidak di staging Argus) |
 | **Bisa ditinggal** (tanpa Claude di tengah) | `[~]` | mesinnya ada (VF O1, `argus apply`, antrean, tahap PRD, penulis PRD; empat pilot n = 1); **belum terbukti**: di semua pilot Claude menjalankan perintah dan membaca draf serta patch; angka utama baru batas atas 23,8% (`verification/scoreboard-2026-11-15.json`) |
 | Permukaan: chat | `[~]` | C1–C4 live di 8711 (Issue, Riset, Keputusan, Status); C5 terbuka |
@@ -106,7 +106,7 @@ Peta ini hanya penunjuk; teks butirnya tetap di bagian masing-masing di bawah. S
 - **Staging:** satu "go live" per `PLAN.md` yang ter-commit; satu langkah = satu perintah; berhenti di langkah pertama yang meleset.
   Izin tetap (2026-11-11) untuk deploy pull-only tanpa restart, staging, uang atau key.
 - **Angka di dokumen status** disalin dari berkas hasil skrip di `verification/` dan menyebut berkasnya; angka tanpa sumber dihapus.
-- **Pra-cek tes sandbox** sebelum `verify_at`: `bash scripts/precheck.sh [basis]` (Reconciliation bagian 7).
+- **Pra-cek tes sandbox** sebelum `verify_at`: `bash scripts/precheck.sh [basis]` (arsip Reconciliation 2026-11-16 bagian 7).
 
 ## Terbuka sekarang
 

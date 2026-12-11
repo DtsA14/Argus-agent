@@ -13,7 +13,7 @@ It is an agent harness on LangGraph. What it guarantees (the part that matters):
 - **Work is proven, not claimed.** A draft's tests must fail before the change and pass after it; two independent readers (Hy4 Flash and DeepSeek) read the numbers and
   the patch; what they flag you see on the card.
 
-Status: `docs/Reconciliation.md`; open work: `PENDING.md` and `PENDING_PRIORITAS.md`; the rules a reviewer applies: `AGENTS.md`; specs and their reviews:
+Current state: the newest `docs/HANDOFF_*.md`; open work: `PENDING.md` and `PENDING_PRIORITAS.md`; milestone and ADR history up to 2026-11-16: `docs/reviews/RECONCILIATION_2026-11-16.md`; the rules a reviewer applies: `AGENTS.md`; specs and their reviews:
 `docs/reviews/`; measured pilots: `pilots/`.
 
 ## How it works today
