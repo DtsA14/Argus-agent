@@ -1,6 +1,8 @@
-# SPEC_PRD_ROOM: "Ruang PRD", a read-only page for one PRD job (Rev 0, 2026-12-11)
+# SPEC_PRD_ROOM: "Ruang PRD", a read-only page for one PRD job (Rev 1, 2026-12-11)
 
-Status: Rev 0, strict lane (a new GET route of the chat server and a change of the pinned static page). Author: Claude. Decision: Atha 2026-12-11 ("Nah gini keren bro" about the mockup https://claude.ai/artifact/UARKDdFXQ9bDsTkDiT3cgB; "Issue 4-5 buat placeholder nya aja dulu. Tulis spek dan minta review opus lalu kerjakan").
+Rev 1 takes the Opus review of Rev 0 (GO WITH FIXES, 9 major and 7 minor findings, each checked against the code before it was taken): see "Rev 1 changes" at the end, which win over the text above where they differ.
+
+Status: Rev 1 (Rev 0 + the Opus review), strict lane (a new GET route of the chat server and a change of the pinned static page). Author: Claude. Decision: Atha 2026-12-11 ("Nah gini keren bro" about the mockup https://claude.ai/artifact/UARKDdFXQ9bDsTkDiT3cgB; "Issue 4-5 buat placeholder nya aja dulu. Tulis spek dan minta review opus lalu kerjakan").
 Source: a PRD about Argus written by the PRD writer (job `j20261211_173646_9864`, folder `prd-w2`, 5 issues, $0.845 with one failed turn, casebook C18). This spec **changes** that PRD after a read of the code: no new URL namespace (the chat already has `/api/cards/...` and the `cards` mode), the data reuses `Cards`, the "Desain" issue is dropped, and the "Ubah" and "Setujui" issue (4) is only a disabled placeholder here. Reviewed by Opus read-only before the build.
 
 ## 1. Why
@@ -72,3 +74,43 @@ Mutants (written, run once after the build): the route without the existing `/ap
 ## 6. Cost
 
 About 250 lines in `router/cards.py` and `router/chat.py`, 300 lines in `app.js`/`app.css`, about 45 tests, a repin of `STATIC_SHA256`, one restart of the chat after the merge. Strict lane: this spec, Opus review (read only), build, mutants once, `precheck`, `verify_at`, merge, restart.
+
+## Rev 1 changes (binding)
+
+Each finding of the Opus review of Rev 0 (2026-12-11, read only; its text is kept in the project files, not in the repository) was checked against the code at `3040958` before it was taken. All 16 hold; the fix of each is below. Where this section and the text above differ, this section wins.
+
+**R1 (major 1) The queue must come from the shown version.** A queue records `prd: {sha, dir}` (`router/queue.py` `new`, `router/prd.py` approve: `sha` is `rp.folder_sha` of the approved folder), and a PRD job can be replied to after `prd approve`, so a queue made from `w1` can sit next to a newer `w2`. The room maps queue items to issues only when the chosen queue's `prd.sha` equals the latest turn's `folder_sha` AND the latest version is `bound` (R9). Otherwise every issue has `status: "tidak_diketahui"` and `waiting_for: "antrean dari versi lain"`, `Disetujui` is not done (detail `antrean dibuat dari versi lain; versi terbaru belum disetujui`), and the steps after it are not done. The answer carries `queue: {id, state, next, same_version}` of the chosen queue (or `null`), so the queue's own state is still shown.
+
+**R2 (major 2, minor 12) CLOSED and unreadable queues.** `_derive` returns `[None]*n` for a `CLOSED` queue (`cards.py` `_derive`), so per-item facts do not exist. The chosen queue is the NEWEST linked queue that is not `CLOSED`. When every linked queue is `CLOSED`: `Disetujui` is not done with detail `antrean ditutup; PRD perlu disetujui lagi`, and every issue is `tidak_diketahui` with `waiting_for` `antrean ditutup`. When `_queue` answers `None` or a `state` of `None` (unreadable, another jobs directory, too many items): `Disetujui` is done (a queue exists), `Antrean jalan` is not, detail `status antrean tidak terbaca dari chat`, and every issue is `tidak_diketahui` with that same line. The board therefore has a fourth status, `tidak_diketahui`, drawn as its own list above the three columns only when present.
+
+**R3 (major 3) The `next` prefix.** The "can start" line is `item {n} bisa mulai ...` (no colon); the others are `item {n}: ...`. `waiting_for` takes `next` when it matches `^item <n>[: ]` exactly (so `item 1` never matches `item 12`).
+
+**R4 (major 4) Failed jobs.** An issue whose `job_state` is in `rq.FAILED` (other than `ABANDONED`, which stays `belum_mulai` as in Rev 0) is `dikerjakan` with `stopped: true`; the page shows a visible `berhenti` mark next to it. Every issue carries `stopped` (false otherwise).
+
+**R5 (major 5) Scrub first, then cut or diff.** Every text is scrubbed whole (`self.s`) before it is cut or split: the conversation text is cut at 6,000 characters after `self.s`; a question at 500 after `self.s`. The issue text of a version is `self.s(eg.without_block(text))`, the same as the `items[].text` of the PRD card; the diff runs over these scrubbed texts and the scrubbed `PRD.md`, never over the raw files, so the examples block is never diffed line by line.
+
+**R6 (major 6) A byte budget per answer.** The folders are read newest first through `_read` with the limit `min(file limit, bytes left)`, against a budget of 2 MB (`ROOM_BYTES`) for the whole answer; a version whose folder does not fit gets `why: "terlalu besar untuk ruang (batas 2 MB per jawaban)"` and no text (the newest version is read first, so it is the one shown). A file of more than 3,000 lines on either side is not diffed: its entry is `{file, hunks: [], cut: true, why: "terlalu panjang untuk dibandingkan"}`. The Rev 0 sentence "cut at ISSUE_MAX" is dropped: `_read` already refuses a larger file.
+
+**R7 (major 7) Where the room code goes.** Not beside `showPlan` (the T3 block, whose button lists `test_chat_ui_cards.py` pins and `tests/card_render.py` runs). The room's code is one block inside the T2 block, before `function setMode`, between the lines `// ---- ROOM` and `// ---- /ROOM`. There `test_chat_cards.py` already bans `fetch(`, `post(` and `method:`, and `get("/api/cards` stays at two.
+
+**R8 (major 8) State of the page.** `showRoom` sets `openCard = id` and `openKind = "room"` and takes a new `cardSeq`, so the 30-second tick (it reloads only when `openCard === null`) and `loadCards` do not replace the room, and a late answer of another card draws nothing. The reload after a confirm (`if (mode === "cards" && openCard !== null) {...}`) gets a branch `else if (openKind === "room") { showRoom(openCard); }` before its final `showPlan`; its pin in `tests/test_chat_ui.py` is updated in the same change. A "Kembali ke kartu PRD" button opens `showCard("prd", id)`.
+
+**R9 (major 9) Flags per version.** Each readable version carries `superseded` (the folder has a `SUPERSEDED` file; the `__superseded__` key of `_folder` is popped before anything else, so it never reaches a diff), `stale` (`turn.commit != inputs.commit`) and `bound` (`rp.folder_sha(files) == turn.folder_sha`), as the PRD card computes them.
+
+**R10 (minor 10)** Every turn of the latest 6 appears in `versions`; one whose folder cannot be read is `{version, turn, why}`. Rev 0's "turns whose folder reads" is dropped.
+
+**R11 (minor 11) Text-only.** Step 1 (`PRD ditulis`) follows its own rule; steps 2 to 4 are never done, with the text-only line as detail; `current` is 1 when step 1 is done, else 0.
+
+**R13 (minor 13) A job with no turn.** `versions`, `diffs` and `issues` are empty lists, `latest` is `null`, `why` is `belum ada folder` (the PRD card's words), and the journey's step 1 is not done.
+
+**R14 (minor 14) One column.** `#stream` is at most 48rem wide (`app.css`), so two panes do not fit. The room is one column; the `Chat` and `Dokumen` buttons (`aria-pressed`) choose the visible pane, default `Dokumen`. Two panes, if wanted later, are a separate change.
+
+**R15 (minor 15) Labels.** Indonesian stays for the room. The placeholders read `Setujui (segera)`, `Ubah (segera)` and `Desain (segera)` in their visible text (a `title` is not seen on a phone), so the pin `"setujui" not in js` of `tests/test_chat_ui.py` (F60) still holds by meaning, not only by case. No room code contains the words `approve`, `action:`, `location`, `href` or `credentials`, which other pins count.
+
+**R16 (minor 16)** `data_only: true` stays, as a marker for the page; no other card is changed to carry it.
+
+**Tests and harness (from the review).** The UI tests run the real room functions in node with a small DOM whose nodes record listeners per event, attributes and `disabled` (the `chat_ui_smoke_*.js` style, not `card_render.py`). The slice between the ROOM markers is pinned: it has none of `prepare(`, `post(`, `confirm(`, `action:`, `fetch(`, `method:`, `innerHTML`; exactly one `get(`; and every function the room calls that is defined in that slice is inside it. A runtime check clicks each placeholder and asserts that nothing was registered and nothing was fetched.
+
+**Mutants (written, run once)** are those of section 4 plus: a queue of another version mapped; a `CLOSED` board shown as `belum_mulai`; the `next` prefix with a colon only, and `item 1` matching `item 12`; `stopped` missing for `REJECTED`; a cut before the scrub; a diff over the raw issue file; the byte budget removed; `superseded` or `bound` not set; `openCard` not set; `openKind` `"room"` falling through to `showPlan`; the room code outside its markers; the `__superseded__` key reaching `diffs`; a placeholder without `(segera)`; a 200 answer for an `issue` job; the `TURN` check dropped.
+
+**Unchanged from Rev 0:** sections 1, 3, 5 and 6, the route and its gates, the placeholders (now labelled `(segera)`), F71 and F72.
