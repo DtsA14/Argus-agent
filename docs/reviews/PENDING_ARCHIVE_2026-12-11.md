@@ -2,7 +2,7 @@
 
 Butir yang dipindah dari `PENDING_PRIORITAS.md` dan `PENDING.md` saat dirapikan 2026-12-11 (Atha: "Bisa sekalian beres2 pending dan pending prioritas bro?", lalu "Gas, hapus titik cek"). Teks di bawah disalin apa adanya; salinan utuh kedua berkas sebelum dirapikan ada di git, commit `18ce571`.
 
-Yang dipindah: semua butir `[x]`, ditambah dua butir yang ditutup 2026-12-11 setelah dicek terhadap PR yang sudah merge: **C12** (T4 kartu aksi: T4b bagian 1 dan 2 sudah merge) dan **H42** (gerbang alasan #934; sisanya digabung ke H55). Bagian "Rencana pengerjaan" ikut dipindah karena sudah lewat. Ditambahkan kemudian 2026-12-11: **F4** (approve dari HP sudah live; sisa deploy staging jadi F70) dan **F24** (job lama ditolak di VM).
+Yang dipindah: semua butir `[x]`, ditambah dua butir yang ditutup 2026-12-11 setelah dicek terhadap PR yang sudah merge: **C12** (T4 kartu aksi: T4b bagian 1 dan 2 sudah merge) dan **H42** (gerbang alasan #934; sisanya digabung ke H55). Bagian "Rencana pengerjaan" ikut dipindah karena sudah lewat. Ditambahkan kemudian 2026-12-11: **F4** (approve dari HP sudah live; sisa deploy staging jadi F70) dan **F24** (job lama ditolak di VM). Juga **B3** (jangkar Atha basi; tugasnya dipegang dua pembaca patch).
 
 ## Dari `PENDING_PRIORITAS.md`
 
@@ -14,6 +14,12 @@ Yang dipindah: semua butir `[x]`, ditambah dua butir yang ditutup 2026-12-11 set
 | 2 | Kegagalan penyedia tampil dengan kode dan sebabnya; biaya $0 hanya untuk penolakan pasti (402, 401) | 402 tampil "the model provider failed"; Claude salah diagnosis "saldo habis" | kecil | ketat (menyentuh pencatatan biaya) | tidak | [x] selesai 2026-11-23 (#695 tampilan status HTTP; #698 biaya 401/402 = $0, putusan Atha "429 ya"; 17/17 mutan) |
 | 3 | Pembaca terpotong pada diff besar | 1 kali (6 berkas), memblokir apply; akan terulang karena UI memberi diff besar | kecil sampai sedang | ketat | **ya** bila yang diubah batas keluaran (config) | [x] selesai 2026-11-23 (#696, atas kata Atha "No.3 naikan batas"): `--max-output` 64000 -> 100000; belum teruji pada diff besar berikutnya (DeepSeek bisa tetap terpotong) |
 | 4 | Jalan pendek setelah agen gagal atau diinterupsi (`redraft` untuk agen diinterupsi; berhenti setelah `report_conflict`) | 2 kejadian, sekitar 12–14 menit dan $0,07–0,22 | kecil | ketat | tidak | [x] selesai 2026-11-23 (#702, `SPEC_REDRAFT_AFTER_AGENT`): `redraft --note` kini diterima setelah agen yang gagal (bukan setelah konflik tes lama terkonfirmasi, test_detection, atau henti integritas) dan setelah agen yang prosesnya sudah mati (tahap ditutup INTERRUPTED setelah konfirmasi, biayanya tetap terhitung, run yang sudah selesai diarahkan ke `resume`). Mutan 21/21. **Belum:** percobaan kedua otomatis setelah `report_conflict` tentang tes LAMA yang tidak terkonfirmasi (belum ada data pemborosan; kasus data A' sudah tertutup) |
+
+### B. Mutu gerbang, patch dan drafter (dulu "Inti 1")
+
+| # | Butir | Ringkasan dan sisa | Jalur | Kata Atha | Status |
+|---|---|---|---|---|---|
+| B3 | Urutan Fable 2026-11-13 butir 3–4: jangkar Atha | hampir semua selesai (judge mati #485, R1b, validitas v2 #487, nilai buta #505, `knowledge_check.py` #495); **sisa:** Atha sendiri menilai 3–4 patch sebagai jangkar (tidak ada buktinya di git log; pembaca terdelegasi bukan penilaian Atha). Catatan: Atha bukan penilai domain | ringan | **ya** | [~] · dicek 2026-12-11: belum ada PR merge yang menyebut butir ini · **ditutup 2026-12-11 (Atha: "Rapihin bagian B")**: basi; menunggu Atha menilai patch sebagai jangkar, padahal Atha bukan penilai domain dan dua pembaca patch otomatis (#800, #814) sekarang memegang pembacaan tiap patch |
 
 ### C. Bisa ditinggal: tahap T0–T6, apply, antrean, PRD (dulu "Inti 2")
 
