@@ -48,7 +48,11 @@ TOUCHES_MAX, TOUCH_MIN, TOUCH_MAX = 8, 2, 80
 HITS_SHOWN, HITS_PER_FILE = 40, 8
 TEST_DIRS = {"test", "tests", "__tests__", "spec", "specs", "e2e"}         # compared in lower case
 TEST_NAME = re.compile(r"test_.*|.*_(test|spec)\.[^.]+|.*\.(test|spec)\.[^.]+|.*Tests?\.[^.]+|conftest\.py")
-LOOSEN = "A human loosens these existing tests first (the issue writer's clash check, added by the harness):"
+# H64 (SPEC_CLASH_HEADING): the heading says what is true for every runner and not who changes the tests (a pytest drafter rewrites them through changed_tests, a vitest one has none).
+CLASH_HEADING = "These existing tests contradict this issue and change with it (the issue writer's clash check, added by the harness):"
+# READ ONLY, never written: stored issues, queues and PRD folders written before H64 carry it.
+OLD_CLASH_HEADING = "A human loosens these existing tests first (the issue writer's clash check, added by the harness):"
+HEADINGS = (CLASH_HEADING, OLD_CLASH_HEADING)
 
 
 def text_problem(text, name, hi, newlines=True):
@@ -148,11 +152,11 @@ def unchanged_paragraph(issue):
 
 
 def without_clash_list(issue):
-    """The issue without a clash list the harness wrote into it (the LOOSEN line, its `- ` lines and the blank line
+    """The issue without a clash list the harness wrote into it (the heading line, its `- ` lines and the blank line
     before it): a writer that gives back its stored issue does not get the list twice (amendment 5)."""
     lines, out, i = issue.split("\n"), [], 0
     while i < len(lines):
-        if lines[i] == LOOSEN:
+        if lines[i] in HEADINGS:
             if out and not out[-1].strip():
                 out.pop()
             i += 1
@@ -168,7 +172,7 @@ CLASH_LINE = re.compile(r"- (?P<file>[^\s:]+)(?: line (?P<line>[0-9]{1,9}))?: (?
 
 
 def clash_list(issue):
-    """SPEC_LOOSEN_GATE: the clash lines of a stored issue, `[{"file", "line", "why"}]`: the `- ` lines that follow a line EQUAL to LOOSEN (the rule of
+    """SPEC_LOOSEN_GATE: the clash lines of a stored issue, `[{"file", "line", "why"}]`: the `- ` lines that follow a line EQUAL to one of HEADINGS (the rule of
     `without_clash_list`, never decided by whether a line parses). A line that does not match the format `with_clashes` writes keeps its whole text as `why` with an
     empty `file` and still counts. `why` may contain ": ". `[]` for any other text and for non-string input; never raises."""
     try:
@@ -176,7 +180,7 @@ def clash_list(issue):
             return []
         lines, out, i = issue.split("\n"), [], 0
         while i < len(lines):
-            if lines[i] != LOOSEN:
+            if lines[i] not in HEADINGS:
                 i += 1
                 continue
             i += 1
@@ -195,7 +199,7 @@ def with_clashes(issue, clashes):
     if not clashes:
         return issue
     lines = issue.split("\n")
-    block = [LOOSEN] + [f"- {c['file']}" + (f" line {c['line']}" if c["line"] else "") + f": {c['why']}"
+    block = [CLASH_HEADING] + [f"- {c['file']}" + (f" line {c['line']}" if c["line"] else "") + f": {c['why']}"
                         for c in clashes]
     return "\n".join(lines[:-1] + [""] + block + [lines[-1]]) if len(lines) > 1 else issue
 
@@ -464,7 +468,7 @@ def issue_gate(args, *, source, environment, known=frozenset(), strict=False, ex
             final = eg.with_block(final, info["examples"])
         if kept and UNCHANGED.search(unchanged_paragraph(issue)):
             problems.append(f"you named {len(kept)} clash(es), so the issue cannot say the existing tests keep passing "
-                            "unchanged: drop that claim (the harness adds the tests a human loosens first), or change "
+                            "unchanged: drop that claim (the harness adds the tests that change with this issue), or change "
                             "the issue so nothing clashes")
         if len(final) > MAX_ISSUE - 1:
             problems.append(f"the issue with the clash list the harness adds has {len(final)} characters, more than "
@@ -508,7 +512,7 @@ SYSTEM = "\n".join([
     "'contains', never an exact list of every class an element has: a later issue must be able to add one.",
     "- Then a paragraph that starts with 'Nothing else changes:' naming what stays as it is, ending with 'The existing "
     "tests keep passing unchanged.' when nothing clashes. When something clashes, never claim the old tests keep "
-    "passing: the harness adds to the issue the list of your clashes, the tests a human loosens first.",
+    "passing: the harness adds to the issue the list of your clashes, the tests this issue contradicts and that change with it.",
     "- Then a paragraph that starts with 'Tests' listing the tests to write, with the values of the examples.",
     "- The last line is exactly 'Environment: <environment>' with the environment you are given.",
     "",
@@ -516,7 +520,7 @@ SYSTEM = "\n".join([
     "- Read the code the change touches and SEARCH THE EXISTING TESTS for every text, selector, class, element and "
     "behaviour the change touches (SearchFiles over the test files). A change that WILL make an old test fail, with "
     "that test's own fixtures and data, is a clash: put each one in `clashes` with its file and line, and say in the "
-    "reply that a human must loosen that test first, or change the issue so it does not clash. A test that only might "
+    "reply that that test changes with this issue, or change the issue so it does not clash. A test that only might "
     "fail, or would fail only with data it does not have (e.g. a field its fixtures lack), is no clash: leave it out.",
     "- Name in `touches` the existing texts, selectors, classes, keys and names the change alters or relies on. The "
     "harness then shows you every line of the old tests that holds one, with a clash_check code: read the lines that "

@@ -1065,6 +1065,7 @@ def test_the_pytest_drafter_is_told_the_loosen_heading_does_not_mean_leave_the_o
     from codetask import drafter
     text = drafter.system("pytest")
     assert "`A human loosens these existing tests first`" in text and "does NOT tell you to leave them as they are" in text
+    assert "`These existing tests contradict this issue and change with it`" in text       # H64: the heading the harness writes now
     assert "is changed in THIS draft through changed_tests" in text and "a human reads the rewrite at the approval" in text
     assert "A reviewer's note that asks you to rewrite such a test is a request to do exactly this" in text
     assert text.count("does NOT tell you to leave") == 1

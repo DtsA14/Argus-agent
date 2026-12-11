@@ -477,5 +477,5 @@ def test_a_clash_list_asks_for_the_reason_at_the_first_stage_before_any_queue_ex
     assert status == 409 and "issue 2 lists existing tests" in out["refused"] and svc.cli == []     # nothing was approved, no queue made
     reason = "the listed test only reads the old column and is not touched by this issue"
     status, out = accept(svc, **ACK, auto_next="0", reason=reason)
-    assert status == 200 and out["card"]["reason"] == reason and any("loosen first" in f for f in out["card"]["flags"])
+    assert status == 200 and out["card"]["reason"] == reason and any("contradict it" in f for f in out["card"]["flags"])
     assert svc.actions.accept.state(PJOB)["needs"] == ["ack", "reason"] if hasattr(svc.actions.accept, "state") else True

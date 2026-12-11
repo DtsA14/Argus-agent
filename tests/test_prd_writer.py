@@ -295,7 +295,7 @@ def test_the_clash_round_trip_per_item(tmp_path):
     assert "item 1" in r[0] and "item 2" in r[0] and ca in r[0] and cb in r[0]          # one message, every item
     assert "item 1" in r[1] and "item 2" in r[1]                                          # a code of another item is refused
     text = (folder(job) / "issue-1.md").read_text()
-    assert iw.LOOSEN in text and "src/list.test.js line 2: reads the cell" in text         # the clash list is in the stored text
+    assert iw.CLASH_HEADING in text and "src/list.test.js line 2: reads the cell" in text         # the clash list is in the stored text
 
 
 def test_the_issue_with_its_clash_list_may_not_pass_the_per_issue_limit(tmp_path):

@@ -333,8 +333,8 @@ SYSTEM = "\n".join([
     "Never add a skip or xfail. Only test_*.py files can be changed; at most " + str(ch.MAX_FILES) + ". One entry "
     "per existing file, with replace (changed tests), content (the whole new file) or append (the code to add); a file that does not exist yet is a new test (new_tests), never "
     "a changed one; leave changed_tests out when no existing test changes.",
-    "- The issue may end with a clash list headed `A human loosens these existing tests first`. That heading is the harness's wording for a list of old tests the issue contradicts. It does NOT tell you to leave "
-    "them as they are: such a test is changed in THIS draft through changed_tests, with replace (its new source describes the behaviour the issue asks for; it is required and must fail now), and a human reads the rewrite at "
+    "- The issue may end with a clash list headed `These existing tests contradict this issue and change with it` (an older stored issue: `A human loosens these existing tests first`). Either heading is the harness's wording for a list of old tests the issue contradicts. "
+    "The older one does NOT tell you to leave them as they are: such a test is changed in THIS draft through changed_tests, with replace (its new source describes the behaviour the issue asks for; it is required and must fail now), and a human reads the rewrite at "
     "the approval. Leaving it unchanged, or writing a new test that covers the same ground, makes the code job fail on that old test, because every old test must still pass. A reviewer's note that asks "
     "you to rewrite such a test is a request to do exactly this.",
     "- Put in unverifiable what the issue asks that no test checks; it is a note for the reviewer, never a pass.",

@@ -283,7 +283,7 @@ class Plan:
                 if cf is None or cf.get("cost_reason", True):
                     why.append("the cost is " + (ratio_text or "without a reference to compare with"))
                 if cf is not None and self.clash_of(cf):
-                    why.append("issue " + ", ".join(str(n) for n, _ in self.clash_of(cf)) + " lists existing tests a human must loosen first")
+                    why.append("issue " + ", ".join(str(n) for n, _ in self.clash_of(cf)) + " lists existing tests that contradict it (the draft rewrites them, or loosen them first)")
                 raise self._no(409, "reason", "; ".join(why) + ": type why you accept it")
             try:
                 reason = reason_rule.check(reason, "the reason", "nothing was approved")
@@ -306,7 +306,7 @@ class Plan:
                 out.append(f"issue {i['n']}: the numbers have no two agreeing readings, or cannot be read")
         for i in cf["items"]:
             if i.get("clash"):
-                out.append(f"issue {i['n']}: lists existing tests that a human must loosen first ({'; '.join(i['clash'])}): a reason of yours is needed to release the money")
+                out.append(f"issue {i['n']}: lists existing tests that contradict it ({'; '.join(i['clash'])}): a reason of yours is needed to release the money")
         cost_reason = cf.get("cost_reason", need_reason)
         if ratio_text:
             out.append("cost: " + ratio_text + (" (a reason is required)" if cost_reason else ""))
