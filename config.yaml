@@ -339,7 +339,7 @@ chat:
 # PRD job, turn one writer turn (a PRD turn writes up to max_items issues); max_items 5 (D7), 15 since 2026-12-04 (queue and cards allow 15) because one submit must fit
 # the role's max_output_tokens. Changing this block is a strict-lane PR.
 prd_writer:
-  role: prd_writer_flash   # 2026-12-06 (Atha "Penulis prd deepseek bro", SPEC_PRD_LIMITS_36K). Rollback: `role: issue_writer`, turn.max_input_tokens 40000 (and item_max 4000, codetask/prd_writer.py TOTAL_MAX 28000) together.
+  role: prd_writer_flash   # its own role since 2026-12-06 (Atha "Penulis prd deepseek bro", SPEC_PRD_LIMITS_36K); the role's model is Gemini 4 Hydrogen since 2026-12-10 (roles.prd_writer_flash). Rollback of the role: `role: issue_writer`, turn.max_input_tokens 40000 (and item_max 4000, codetask/prd_writer.py TOTAL_MAX 28000) together.
   max_usd: 4.00   # two turns of the cap below (was 1.50 with 0.50: the job must hold the whole turn cap, `prd_job` refuses below it; the chat daily cap counts this number per PRD job)
   message_max: 4000
   reply_max: 2000
