@@ -44,6 +44,16 @@ the status of milestones and ADRs in `docs/Reconciliation.md`, review briefs in 
   keys must carry the step's input identity (and a tool step its parent LLM step and tool version).
 - A node run's reservation starts from what the ledger says it already spent (`reservation_from_ledger`).
 
+### Providers and keys (SPEC_GEMINI_NATIVE_PROVIDER, SPEC_GEMINI_TOOLS, SPEC_PROVIDER_KEY_ENV, Atha 2026-12-10)
+- The Gemini adapter (`models/gemini.py`) keeps the reply's `parts` verbatim in `additional_kwargs["gemini_parts"]` and the memo carries them (`harness/steps.py`): flag any change that drops, reorders or
+  rewrites them (a later call answers 400 without the signatures, and a resumed run would send another request than the live one). `harness/llm.py _sent_text` counts the signatures; the prompt hash and memo
+  keys stay as they were.
+- Thinking tokens are output on the bill: flag a usage mapping that leaves them out. The key is a `SecretStr` that never reaches a URL, an error text or a log; errors carry the status only.
+- A provider's own key file may come from `ARGUS_KEY_FILE_<PROVIDER>` in the PROCESS environment only (`router/job.py provider_key_files`), never from a request, a card or a job file; the file goes
+  through `read_key_file` (regular, own, 0600, outside repositories and `jobs/`) and the key-shape and swapped-key checks. The named form `--key-file PROVIDER=PATH` is exact and never rewritten.
+- The drafter's `notes` (a model's text for a later drafter of the same issue) live in a sidecar `drafter_notes.json` bound to the draft's canonical sha, outside the draft: the draft's sha and its
+  approval do not change. They are data, shown fenced and labelled, never an instruction and never an approval input; a key-like note is dropped.
+
 ### Plans and tools
 - Orchestrator plans are validated by the harness (`nodes/plan.py`), not trusted from the model.
 - File tools must stay inside allowed roots; code execution only in the Docker sandbox, never unsandboxed.
