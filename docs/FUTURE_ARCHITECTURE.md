@@ -1,10 +1,11 @@
 # Argus — Pending Architecture Specification
 
 > **Status: draft spec for a future project (Atha, 2026-10-15).** These are proposed decisions from discussion with
-> GPT, **not** a description of what the repository implements. **The status of every ADR and milestone against the
-> code was last reconciled on 2026-11-16 and is archived in [`reviews/RECONCILIATION_2026-11-16.md`](reviews/RECONCILIATION_2026-11-16.md)**; the current state of work is in the newest `docs/HANDOFF_*.md` and `PENDING_PRIORITAS.md`. As of that archive (status updated 2026-11-11, direction 2026-11-15): M3 and the M6 MVP
-> done, including a first repository outside Argus; M5, M9 (staging only) and ADR-002/004/005/006/007 partial, for code tasks; M4, M7, M8,
-> ADR-001/003 and the capability packs not started). No code from this file without a reality check and a reviewed plan.
+> GPT, **not** a description of what the repository implements. **The current state of work is in the newest
+> `docs/HANDOFF_*.md` and in `PENDING_PRIORITAS.md`;** the last reconciliation of every ADR and milestone against the code
+> (2026-11-16) is archived in [`reviews/RECONCILIATION_2026-11-16.md`](reviews/RECONCILIATION_2026-11-16.md). M4, M7, M8,
+> ADR-001/003 and the capability packs are still deferred until evidence asks for them. No code from this file without a
+> reality check and a reviewed plan.
 >
 > **Direction (2026-11-15, Atha): "a specialist in its properties, a generalist on its surface."** Argus's strength is
 > **"an agent you can leave alone: its work is proven, its cost is locked."** The specialism is the property, not a domain:
@@ -46,9 +47,12 @@ Execution strategy: hybrid local + API + cloud. Tool discovery is semi-autonomou
 inspect schemas, and test in a sandbox, but discovery does not grant trust or permissions. Every tool must be
 registered and pass policy checks before production execution.
 
-Near-term priority: make the code job something that can be left alone (a verdict that cannot be forged, `argus apply`,
-approval on the final patch), measured as the share of issues that reach staging without Claude stepping in. Then widen the
-surface from the chat, one capability at a time. Open work is in `PENDING.md` and `PENDING_PRIORITAS.md`; the current state is in the newest `docs/HANDOFF_*.md`.
+Near-term priority (Atha, confirmed 2026-12-11): the foreman roadmap, section R of `PENDING_PRIORITAS.md` (2026-12-06): the
+chat's foreman takes over, step by step, what Claude still does in the working session, so that Argus depends less on Claude.
+The earlier near-term priority, a code job that can be left alone, has its three named pieces built: a verdict that cannot be
+forged (canary and agreement, #550), `argus apply` (#551 to #553), and approval on the final patch (the install card, #613,
+with two patch readers, #624). Open work is in `PENDING.md` and `PENDING_PRIORITAS.md`; the current state is in the newest
+`docs/HANDOFF_*.md`.
 
 ## 2. Agreed architecture decisions
 
@@ -168,6 +172,9 @@ Execution flow:
   all at once.
 
 ## 6. M6 MVP acceptance criteria
+
+> Met since 2026-10-27 (table in [`reviews/RECONCILIATION_2026-10-27.md`](reviews/RECONCILIATION_2026-10-27.md); later
+> evidence in [`reviews/RECONCILIATION_2026-11-16.md`](reviews/RECONCILIATION_2026-11-16.md) section 3). Kept as written.
 
 - Accept a scoped issue and repository target.
 - Produce a typed plan and explicit acceptance criteria.
