@@ -85,6 +85,10 @@ A model with no price in `config.yaml` is refused while the budget is finite. Pr
 
 ## Quick start
 
+Needs Python 3.13 (`requirements.txt` is pinned to the versions the suite was verified with on it) and Docker: every code a model
+writes runs in the Docker sandbox, and the sandbox tests are skipped (SANDBOX NOT AVAILABLE) when Docker is missing.
+
+    python3.13 -m venv .venv && . .venv/bin/activate
     pip install -r requirements.txt
 
 ### The chat (the usual way)
@@ -139,7 +143,13 @@ A change is not done on `precheck` alone: `verify_at` runs everything, including
 | `harness/` | `LLMCaller`, ledger, memo, step commit, budget reservation |
 | `models/` | providers (Anthropic, OpenAI, DeepSeek, OpenRouter gateway, Gemini), prices, peak windows |
 | `tools/` | path jail and the Docker sandbox |
+| `research/`, `acceptance/` | research stages (planner, workers, synthesis, claim checker); the code task's contract, intake, verdict and leak checks |
 | `scripts/` | `argus.py` (the real entry point), `precheck.sh`, `verify_at.sh`, image builders |
+| `environments/` | one sandbox environment per target repository (a base image and pinned dependencies), e.g. `ledger_py312`, `pwa_node22` |
+| `deploy/systemd/` | user systemd units: the chat and control services, the staging proxy, monitor and restart, the workspace report (deletes nothing) |
+| `evals/` | eval sets and their runner (`v1`, `budget_v1`, `research_v0`, `search_v1`) |
+| `verification/` | evidence: `verify_at` logs, mutant runs, live eval and calibration runs, scoreboards |
+| `docs/` | the newest `HANDOFF_*.md` (current state), `CASEBOOK.md`, `CHAT_CAPABILITIES.md` (the foreman's sheet, pinned by sha256) |
 | `docs/reviews/` | one spec per capability, with the reviews that shaped it |
 | `pilots/` | measured trials (what was tried, what it cost, what it showed) |
 | `graph.py`, `main.py` | the M1-M3 demo graph: the reference for the budget and crash-resume tests, not a production path |
@@ -172,7 +182,8 @@ Every run writes `events.jsonl` (the ledger) and `result.json`. The result of th
 means some call had no known price, so `usd_billed` is a lower bound. `llm_calls_unknown` counts calls that were started and never
 answered (the process died mid-request); they are charged at their worst case.
 
-One model call in the ledger of a real run (a PRD writer turn; only the main fields), written in integer nano-dollars:
+One model call in the ledger of a real run (a PRD writer turn from the weeks when that role ran Haiku 5.5 through OpenRouter; it runs Gemini now; only
+the main fields), written in integer nano-dollars:
 
 ```json
 {"event": "llm_call_started", "call_id": "3bd961c069b1", "model": "openrouter:anthropic/claude-haiku-5.5", "est_input": 5178, "worst_usd_nano": 8709800}
@@ -308,8 +319,10 @@ Key: `GEMINI_API_KEY`, from a project with an active billing account (paid terms
     python scripts/smoke_models.py                  # key, model id, chat, tool calling, cost per role
     python scripts/smoke_models.py --list --grep gpt   # which model ids the provider really offers
 
-The OpenAI model id in `config.yaml` is a placeholder: confirm it with `--list` before trusting it.
-Prices are public figures from mid-Oct 2026; an empty price means cost shows as n/a.
+No role uses the direct OpenAI provider today; confirm a model id with `--list` before pointing a role at it.
+Prices are public figures; each block of `prices` in `config.yaml` says where and when it was checked (Anthropic 2026-10-22, DeepSeek
+2026-10-23, OpenRouter 2026-11-04 to 2026-11-10, Gemini 2026-12-10). A call to a model with no price is refused unless the budget is unlimited and
+`budget.allow_unpriced` is on.
 
 ### Node implementations (demo graph)
 

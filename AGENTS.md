@@ -6,8 +6,15 @@ is proven, its cost is locked". A new capability enters through the chat, one at
 The guarantees hold on every pipeline:
 
 - **Code job** (`scripts/argus.py code`, `router/job.py`): optional research r1 (`codetask/research.py`) → drafter
-  (`codetask/drafter.py`) → human approve → code task (`codetask/run.py`: setup → agent → acceptance) → `argus judge`
-  (advice) → applied by a human → staging (`argus stage`).
+  (`codetask/drafter.py`) → human approve → code task (`codetask/run.py`: setup → agent → acceptance) → the two patch
+  readers (`argus patch-read-run`, Hy4 Flash and DeepSeek) and `argus judge` (advice) → installed by a human (`argus apply`,
+  one commit) → staging (`argus stage`).
+- **PRD and queue** (the chat or `argus prd new|reply`, `codetask/prd_writer.py`, `router/queue.py`): the PRD writer turns one
+  request into ordered issues with examples → the two number readers (`argus examples-read-run`) → the human
+  accepts the plan (`prd approve` + `queue go`, or the chat's `plan_accept`) → the queue runs one code job per issue, as above.
+- **Chat** (`router/chat.py`, `argus chat serve`): the foreman (`argus manager turn`) turns a message into one proposal from
+  `docs/CHAT_CAPABILITIES.md`; a route that changes a job, spends money or starts a process takes two steps (a card, then a
+  confirm bound to it), with the exceptions and per-route rules below.
 - **Research job** (`scripts/argus.py research`, `router/research.py`): planner p1 → web workers → synthesis s1 →
   claim checker e1 (`research/stages.py`); each stage is its own one-node graph (`research/loop.py`).
 - **`graph.py`** (`main.py`, `runner.py`): the M1–M3 demo (orchestrator → parallel workers → synthesize → evaluator on a
