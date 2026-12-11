@@ -148,3 +148,25 @@ Tiap butir selesai: centang, tulis nomor PR dan hasil verifikasinya di kolom Sta
 - [x] **A': agen berhenti pada laporan tes draf yang mustahil lulus, redraft setelahnya, re-approve sebagai `task2`** (2026-11-22, `aa99252`, `docs/reviews/SPEC_DRAFT_TEST_CONFLICT.md`; tinjau Opus GO WITH CHANGES dengan 9 temuan diterapkan, mutan 22 dari 22, regresi 1.023 lulus, `verify_at` PASS): menutup sebagian dua butir di bawah (percobaan kedua otomatis setelah `report_conflict`, dan redraft setelah agen gagal) untuk kasus "tes draf mustahil lulus". **Belum:** agen yang dihentikan manual masih tertinggal `AGENT_RUNNING`; laporan konflik tentang tes lama (bukan tes draf) tetap menjalankan percobaan kedua; green probe umum.
 - [x] **Catatan hook (2026-11-21):** — rincian di `docs/reviews/PENDING_ARCHIVE_2026-11-22.md`.
 - [x] **T6 PR1 (pengerasan builder, 2026-11-21, #670; spek T6 rev 1 di-merge sebagai catatan #668):** (#670, #668) — rincian di `docs/reviews/PENDING_ARCHIVE_2026-11-22.md`.
+
+## Digabung 2026-12-11
+
+Baris utuh sebelum digabung; isinya kini ada di butir tujuan.
+
+### F15 digabung ke F8 (F. Permukaan: chat (pintu depan))
+
+| # | Butir | Ringkasan dan sisa | Jalur | Kata Atha | Status |
+|---|---|---|---|---|---|
+| F15 | NEXUS di dalam Argus: tanya-jawab di chat dengan tombol simpan (Parkiran, usul Atha 2026-11-24) | **pemicu:** NEXUS-lite belum dipakai Atha: menangkap link dan catatan lewat salin-tempel terlalu ribet, dan Atha jarang membuka situs, sumber pengetahuannya jawaban AI. **Usul:** bukan aplikasi kedua; chat Argus (8711) jadi tempat bertanya, jawaban bisa disimpan (satu berkas atau tabel kecil, cari ulang), lalu klaim dan bukti dari jalur riset (pemeriksa klaim `SUPPORTED`, kutipan, biaya terkunci); irisan kedua NEXUS (klaim, bukti, insight) menjadi kemampuan Argus. **Dijawab Atha 2026-11-24: ya, ia mau bertanya lewat chat Argus**, dan chat bukan hanya ngobrol tetapi juga manajer/orkestrator yang merutekan job: ini **digabung dengan F8** (mandor, `SPEC_CHAT_MANAGER.md`): satu percakapan = ngobrol (+ tombol simpan, F15) + usulan rute berupa kartu + kartu langkah berikutnya; tetap tanpa approve, apply atau merge dari chat (spek 1). **Ganjalan:** akses HP hanya lewat SSH forward (443/80 ditutup, M9 ditunda); kemampuan baru + memori (M8, ditunda) = diputuskan Atha; harus punya gerbang atau kartu konfirmasi (arah 2026-11-15). **Langkah terkecil untuk dicoba:** mode tanya-jawab di chat (lihat G3) + tombol simpan + cari ulang, tanpa klaim dan tanpa AI tambahan. NEXUS-lite dibiarkan beku (tidak dikembangkan lagi). Murah pelengkap: ?tambah=<link> dan Pintasan iPhone ditunda sampai Atha memutuskan | ketat | **ya** | [ ] |
+
+### H6 digabung ke H59 (H. Pilot dan repo luar (bulking-app, NEXUS-lite))
+
+| # | Butir | Ringkasan dan sisa | Besar (H33 ke atas: severity) | Jalur (H33 ke atas: besar) | Kata Atha | Status |
+|---|---|---|---|---|---|---|
+| H6 | Pilot POS (2026-12-04/05), review Opus: **pembaca patch DeepSeek tanpa batas reasoning** | satu bacaan memakai 26.872 dari 26.872 token keluaran untuk reasoning dan tidak memberi vonis; 20.000-33.000 token reasoning per bacaan; tidak ada panggilan lebih dari 271 detik, jadi bukan "provider lambat"; `issue_writer` punya `reasoning effort`, pembaca patch tidak (`router/patch_trial.py`). **Dicoba dan ditarik 2026-12-05** (`SPEC_READER_EFFORT.md` bagian 8): effort `low` menurunkan reasoning DeepSeek 33.015 -> 6.084 (271 s -> 52 s) dan lulus uji 31 kasus, tapi pada patch 145407 (cacat nyata) pasangan melewatkannya 1 dari 4 bacaan (default: 0 dari 5). Gejala "habis tanpa vonis" ditutup 2026-12-05 dengan ulang otomatis sekali (`SPEC_READER_NO_VERDICT_RETRY.md`, PR di bawah). Belum dicoba: effort `medium` | kecil | ketat | **ya** (config) | [~] ditarik |
+
+### H49 digabung ke H48 (H. Pilot dan repo luar (bulking-app, NEXUS-lite))
+
+| # | Butir | Ringkasan dan sisa | Besar (H33 ke atas: severity) | Jalur (H33 ke atas: besar) | Kata Atha | Status |
+|---|---|---|---|---|---|---|
+| H49 | Gerbang pembaca angka membakar limit tanpa menemukan banyak: 32 pembacaan Sonnet (satu putaran mati kena limit mingguan, satu putaran penuh) untuk 8 issue | 2026-12-08: aturan 3 ('aturan hanya dari penulis = concerns') membuat 16 dari 16 `concerns` sebelum dibaca; penampil angka menolak setup dengan `import datetime` jadi contoh tidak tampil; hasil nyata cuma satu cacat. Limit Atha habis 7% mingguan + 42% harian dalam satu sesi. Usul: izinkan modul standar di penampil; aturan kecil yang wajar (harga seed repo, batas input) tampil sebagai daftar sekali, bukan concerns; satu pembaca saja untuk aritmetika teks; jangan jalankan putaran ulang tanpa memberi tahu biayanya | tinggi | sedang | tidak | [ ] |
