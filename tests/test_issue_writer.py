@@ -325,7 +325,7 @@ def test_the_harness_writes_the_clashes_into_the_issue_before_its_environment_li
     problems, r = gate(source, clashes=clashes)
     lines = r["issue"].rstrip("\n").split("\n")
     assert problems == [] and lines[-1] == f"Environment: {ENV}"
-    assert lines[-4:-1] == [iw.LOOSEN, "- src/a.test.js line 4: reads the cell", "- src/b.test.js: counts the cells"]
+    assert lines[-4:-1] == [iw.CLASH_HEADING, "- src/a.test.js line 4: reads the cell", "- src/b.test.js: counts the cells"]
     assert lines[-5] == "" and r["issue"].startswith(ISSUE.rsplit("\n", 1)[0])
 
 
@@ -1129,10 +1129,10 @@ def test_a_large_file_that_is_no_test_neither_wants_a_code_nor_hides_a_missing_t
 def test_an_issue_given_back_with_its_clash_list_is_stored_with_one_list(source):
     clash = [{"file": "src/a.test.js", "line": 1, "why": "reads x"}]
     stored = gate(source, clashes=clash)[1]["issue"]
-    assert stored.count(iw.LOOSEN) == 1
+    assert stored.count(iw.CLASH_HEADING) == 1
     for clashes in (clash, [{"file": "src/a.test.js", "line": 2, "why": "reads y"}]):
         again = gate(source, issue=stored, clashes=clashes)[1]["issue"]
-        assert again == iw.with_clashes(ISSUE, clashes) + "\n" and again.count(iw.LOOSEN) == 1
+        assert again == iw.with_clashes(ISSUE, clashes) + "\n" and again.count(iw.CLASH_HEADING) == 1
     assert gate(source, issue=stored)[1]["issue"] == ISSUE + "\n"   # no clash now: the old list goes too
     assert iw.without_clash_list("a\n- b\n\nc") == "a\n- b\n\nc"      # a list of the writer's own stays
 
@@ -1175,3 +1175,13 @@ def test_the_ceiling_and_the_config_agree_and_leave_room_for_a_redraft_and_the_a
     cfg = load_config()
     assert float(cfg["issue_writer"]["code_max_usd"]) == ri.CODE_MAX_USD == 1.50
     assert 0.39 * 2 + 0.45 <= ri.CODE_MAX_USD                                  # two drafts at the dearest measured, then the $0.45 the approval needs
+
+
+def test_an_issue_given_back_with_the_old_heading_is_stored_with_one_new_block_and_no_old_one(source):
+    """H64: a stored issue from before the new heading, given back by the writer, must not keep both."""
+    clash = [{"file": "src/a.test.js", "line": 1, "why": "reads x"}]
+    old_stored = iw.with_clashes(ISSUE, clash).replace(iw.CLASH_HEADING, iw.OLD_CLASH_HEADING)
+    assert iw.OLD_CLASH_HEADING in old_stored and iw.clash_list(old_stored) == clash
+    again = gate(source, issue=old_stored, clashes=clash)[1]["issue"]
+    assert again == iw.with_clashes(ISSUE, clash) + "\n" and again.count(iw.CLASH_HEADING) == 1 and iw.OLD_CLASH_HEADING not in again
+    assert gate(source, issue=old_stored)[1]["issue"] == ISSUE + "\n"

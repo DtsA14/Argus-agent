@@ -31,13 +31,13 @@ def test_clash_list_reads_back_what_with_clashes_writes_with_and_without_a_line(
 
 
 def test_clash_list_is_empty_for_everything_that_is_not_a_block():
-    loosen = iw.LOOSEN
+    loosen = iw.OLD_CLASH_HEADING
     for text in (PLAIN, "", loosen, loosen + "\nnot a clash line", f"before {loosen} after\n- tests/a.py: x", f"```\n{loosen} \n- tests/a.py: x\n```", None, b"x", 5):
         assert iw.clash_list(text) == [], text
 
 
 def test_an_unparsable_clash_line_keeps_its_text_and_still_counts():
-    got = iw.clash_list(iw.LOOSEN + "\n- just some words with no file")
+    got = iw.clash_list(iw.OLD_CLASH_HEADING + "\n- just some words with no file")
     assert got == [{"file": "", "line": 0, "why": "just some words with no file"}]
 
 
@@ -66,7 +66,7 @@ def test_a_long_line_and_a_long_text_are_cut():
 
 
 def test_a_huge_line_number_is_a_line_that_does_not_parse_and_still_counts_never_no_clash():
-    text = iw.LOOSEN + "\n- tests/a.py line " + "9" * 5000 + ": a clash"
+    text = iw.OLD_CLASH_HEADING + "\n- tests/a.py line " + "9" * 5000 + ": a clash"
     got = iw.clash_list(text)
     assert len(got) == 1 and got[0]["file"] == "" and "tests/a.py line" in got[0]["why"]
 
@@ -97,7 +97,7 @@ def test_go_refuses_a_clash_list_without_a_reason_and_writes_nothing(qe):
 
 
 def test_a_clash_line_that_does_not_parse_still_asks_for_the_reason_at_go(qe):
-    odd = PLAIN.replace("\n\nEnvironment: demo", f"\n\n{iw.LOOSEN}\n- just some words with no file\n\nEnvironment: demo")
+    odd = PLAIN.replace("\n\nEnvironment: demo", f"\n\n{iw.OLD_CLASH_HEADING}\n- just some words with no file\n\nEnvironment: demo")
     q = qe.new(issues=[odd, PLAIN])
     with pytest.raises(rj.Refused, match="issue 1 lists existing tests"):
         qe.go(q)
@@ -141,7 +141,7 @@ def test_queue_go_asks_for_a_reason_on_a_clash_list_and_the_cost_line_does_not(s
     status, out = tp.prep_go(svc, ack="1,2", reason=GOOD)
     assert status == 200
     flags = out["card"]["flags"]
-    assert any("loosen first" in f and "issue 2" in f for f in flags) and not any("a reason is required" in f for f in flags)
+    assert any("contradict it" in f and "issue 2" in f for f in flags) and not any("a reason is required" in f for f in flags)
     assert out["card"]["issues"][0]["clash"] == [] and out["card"]["issues"][1]["clash"] and "test_db.py line 54" in out["card"]["issues"][1]["clash"][0]
 
 
@@ -150,7 +150,7 @@ def test_a_clash_list_and_a_high_cost_name_both_in_one_refusal_and_one_reason_co
     status, out = tp.prep_go(svc, ack="1")
     assert status == 409 and "the cost is" in out["refused"] and "issue 2 lists" not in out["refused"] and "issue 1 lists existing tests" in out["refused"]
     status, out = tp.prep_go(svc, ack="1", reason=GOOD)
-    assert status == 200 and any("a reason is required" in f for f in out["card"]["flags"]) and any("loosen first" in f for f in out["card"]["flags"])
+    assert status == 200 and any("a reason is required" in f for f in out["card"]["flags"]) and any("contradict it" in f for f in out["card"]["flags"])
 
 
 def test_a_plan_without_a_clash_list_still_refuses_a_reason_it_does_not_need(svc):
@@ -169,3 +169,55 @@ def test_a_clash_text_the_writer_wrote_is_scrubbed_on_the_card(svc):
     tp.setup(svc, texts=[clashy(tc.issue_text(title="One"), [{"file": "tests/a.py", "line": 3, "why": f"a key {key} in the text"}]), tc.issue_text(title="Two")])
     out = tp.prep_go(svc, ack="1,2", reason=GOOD)[1]
     assert key not in str(out)
+
+
+# ---- SPEC_CLASH_HEADING (H64): the new heading, the old one still read ---------------------------------------------------------
+
+OLD = iw.OLD_CLASH_HEADING
+
+
+def old_clashy(clashes=CL):
+    """A stored issue as written before H64: the old heading, by hand."""
+    lines = PLAIN.split("\n")
+    block = [OLD] + [f"- {c['file']}" + (f" line {c['line']}" if c["line"] else "") + f": {c['why']}" for c in clashes]
+    return "\n".join(lines[:-1] + [""] + block + [lines[-1]])
+
+
+def test_with_clashes_writes_the_new_heading_and_never_the_old_one():
+    text = clashy()
+    assert iw.CLASH_HEADING in text.split("\n") and OLD not in text
+
+
+def test_the_new_heading_is_one_line_of_at_most_300_characters_and_says_nothing_about_who_changes_the_tests():
+    h = iw.CLASH_HEADING
+    assert "\n" not in h and 0 < len(h) <= 300 and iw.HEADINGS == (h, iw.OLD_CLASH_HEADING) and h != iw.OLD_CLASH_HEADING
+    assert "changed_tests" not in h and "human loosens" not in h and "first" not in h      # true for pytest and vitest alike
+
+
+def test_an_issue_with_the_old_heading_is_read_as_before_and_one_with_the_new_heading_the_same_way():
+    for text in (old_clashy(), clashy()):
+        assert iw.clash_list(text) == CL
+        assert OLD not in iw.without_clash_list(text) and iw.CLASH_HEADING not in iw.without_clash_list(text)
+        assert iw.without_clash_list(text) == PLAIN
+
+
+def test_a_text_with_both_headings_has_both_lists_and_loses_both():
+    both = old_clashy([{"file": "tests/a.py", "line": 1, "why": "old"}]).replace("\nEnvironment: demo",
+          "\n\n" + iw.CLASH_HEADING + "\n- tests/b.py line 2: new\nEnvironment: demo")
+    assert [c["file"] for c in iw.clash_list(both)] == ["tests/a.py", "tests/b.py"]
+    assert iw.without_clash_list(both) == PLAIN
+
+
+def test_a_heading_sentence_that_is_not_a_whole_line_is_no_clash_list():
+    for h in (iw.CLASH_HEADING, OLD):
+        assert iw.clash_list(PLAIN + "\nsee: " + h + "\n- tests/a.py: x") == []
+        assert iw.clash_list("```\n" + h + " \n- tests/a.py: x\n```") == []
+        assert iw.clash_list(PLAIN + "\n" + h) == []                  # a heading with no `- ` line
+
+
+def test_the_refusal_names_both_ways_out_and_no_longer_says_a_human_must_loosen_first():
+    texts = [(1, PLAIN), (2, clashy())]
+    assert rq.clash_items(texts) == [2] and rq.clash_items([(1, old_clashy())]) == [1]
+    msg = rq.clash_refusal(texts, "q1")
+    assert "contradict it" in msg and "must loosen first" not in msg
+    assert "loosen them in the repository" in msg and "--reason-file" in msg and "the draft of the issue rewrites them" in msg

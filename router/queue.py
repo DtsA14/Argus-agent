@@ -283,9 +283,9 @@ def clash_refusal(texts, qid=None):
     """SPEC_LOOSEN_GATE: why `go` wants a reason of the human's own for these issues, with both ways out (the terminal's wording)."""
     which = ", ".join(str(n) for n in clash_items(texts))
     close = f"argus queue close {qid} first, then " if qid else ""
-    return (f"issue {which} lists existing tests that a human must loosen first ({clash_summary(texts)}). Either loosen them in the repository (one commit), then rewrite the "
-            f"PRD at the new commit ({close}argus prd reply <job> --rebase, or a new PRD), or release the queue with your own reason (--reason-file) saying why the listed tests "
-            "do not really break; nothing was approved")
+    return (f"issue {which} lists existing tests that contradict it ({clash_summary(texts)}). Either loosen them in the repository (one commit), then rewrite the "
+            f"PRD at the new commit ({close}argus prd reply <job> --rebase, or a new PRD), or release the queue with your own reason (--reason-file) saying that the draft of the issue rewrites "
+            "them (pytest) and you read the rewrite at the approval, or why they do not really break; nothing was approved")
 
 
 def go(qid, *, sha, deps, queues_dir=QUEUES, via=None, reason=None, ack_items=None, auto_next=False):
