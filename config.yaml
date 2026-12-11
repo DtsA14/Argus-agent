@@ -340,7 +340,7 @@ chat:
 # the role's max_output_tokens. Changing this block is a strict-lane PR.
 prd_writer:
   role: prd_writer_flash   # 2026-12-06 (Atha "Penulis prd deepseek bro", SPEC_PRD_LIMITS_36K). Rollback: `role: issue_writer`, turn.max_input_tokens 40000 (and item_max 4000, codetask/prd_writer.py TOTAL_MAX 28000) together.
-  max_usd: 1.50
+  max_usd: 4.00   # two turns of the cap below (was 1.50 with 0.50: the job must hold the whole turn cap, `prd_job` refuses below it; the chat daily cap counts this number per PRD job)
   message_max: 4000
   reply_max: 2000
   max_items: 15   # was 5 (D7); Atha 2026-12-04 for the POS prompt, which hit the output limit at 5. Needs roles.prd_writer_flash.max_output_tokens >= ~24000 (64,000 since 2026-12-06) for a full 15-item submit.
@@ -352,7 +352,7 @@ prd_writer:
   # while the input really billed was 86,329 of the model's 1,000,000 (the harness estimate runs about 1.65 times the bill). 300,000 estimated is about 180,000 billed; attempt_tokens 2,400,000 (that turn
   # used 916,038); max_steps 36 (it used 23 of 24 with a submit-heavy tail still to come); cap_usd 0.50: the worst case of one call is now about $0.098 (300,000 x $0.20/M + 64,000 x $0.60/M), well inside it.
   # A turn needs the whole cap left in the job (`prd_job` refuses to start below it): with max_usd 1.50 a job now has room for three turns at the cap, not five. Rollback: the five numbers below together.
-  turn: {cap_usd: 0.50, attempt_tokens: 2400000, max_input_tokens: 300000, max_steps: 36, max_submits: 6}
+  turn: {cap_usd: 2.00, attempt_tokens: 2400000, max_input_tokens: 300000, max_steps: 36, max_submits: 6}
   # SPEC_K2_STEP1 Rev 1 (Atha 2026-12-02): repositories the PRD writer may write TEXT about and nothing else: no queue, no code job, no install (every step after the
   # writer refuses such a PRD; `prd approve` keys the refusal on the folder's own repo name). Never also in issue_writer.repos (router/k2.py checks it at load).
   text_only_repos:
@@ -572,11 +572,14 @@ roles:
   # (PRD.md 8,000 + issues up to 48,000 as stored + the reply, notes and the JSON around them: 60,000 to 67,000 characters, 24,000 to 34,000 tokens at 2.75 to 2.0 characters a token), and the pilot's first drafts spent 18,000 to 27,000 tokens
   # reasoning although the effort is low: at 32,000 two of six first drafts were cut silently (pilots/prd_writer_models_v0). 64,000 output (the provider allows 384,000); timeout_s 480 as
   # or_deepseek_checker: a 64,000-token reply takes about 440 s at the measured 145 tokens a second. Worst case per call $0.068; three timed-out attempts charge $0.205, under the $0.30 turn cap.
+  # 2026-12-10 (Atha: "Pasang sekalian ke penulis prd"): Gemini 4 Hydrogen, thinking level medium, as the drafter. NOT measured as a PRD writer: a PRD turn read about 916,000 input tokens on DeepSeek ($0.126);
+  # at $1.50 / $7.50 per million (cache read $0.075) a turn is estimated at $0.5 to $1.4, so turn.cap_usd and prd_writer.max_usd are raised (worst case of one call: 64,000 x $7.50/M = $0.48 of output).
+  # Rollback: model "openrouter:deepseek/deepseek-v4.1-flash-1017", params {extra_body: {reasoning: {effort: low}}}, prd_writer.turn.cap_usd 0.50, prd_writer.max_usd 1.50. The turn cap is 2.00 because one call can reserve about $0.93 at the largest context (300,000 x $1.50/M + 64,000 x $7.50/M); above 0.50 a PRD started from the foreman is no longer one tap (app.js ONE_TAP_MAX_USD).
   prd_writer_flash:
-    model: "openrouter:deepseek/deepseek-v4.1-flash-1017"
+    model: "gemini:gemini-4-hydrogen"
     max_output_tokens: 64000
     timeout_s: 480
-    params: {extra_body: {reasoning: {effort: low}}}
+    params: {thinking_level: medium}
   # SPEC_PROJECT_RESEARCH (F67, Atha 2026-12-02): the project reader reads a frozen copy of a project and submits a report with checked quotes.
   # Haiku 5.5 at first (the issue writer's model), DeepSeek V4.1 Flash since 2026-12-06 (one run each on pos-kafe: Flash read wider and cheaper: SPEC_READER_DEFAULT_FLASH); no fallback_models (a fallback would be a free model that may
   # train on the project's files: gateway.check_use refuses those for a role with repository tools). Compared with other models after PR 3.

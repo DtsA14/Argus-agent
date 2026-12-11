@@ -50,7 +50,7 @@ def svc(tmp_path, monkeypatch):
     s.stop()
 
 
-def prd_job(s, job_id=PJOB, state="AWAITING_HUMAN", via="ui", max_usd=1.5, **kw):
+def prd_job(s, job_id=PJOB, state="AWAITING_HUMAN", via="ui", max_usd=float(load_config()["prd_writer"]["max_usd"]), **kw):
     log = [{"at": t.iso(t.NOW - 100), "what": "created", "via": via}] if via else []
     d = s.jobs / job_id
     d.mkdir(parents=True, exist_ok=True)
@@ -190,7 +190,7 @@ def test_a_reply_to_an_issue_job_is_refused_here_and_a_busy_job_too(svc):
 def test_a_reply_needs_the_writers_key_and_one_turn_of_budget_and_a_repository_the_cli_would_accept(svc, monkeypatch):
     prd_job(svc, max_usd=0.2)
     assert reply(svc)[0] == 409                                         # $0.2 left < one turn (the cap)
-    prd_job(svc, max_usd=1.5)
+    prd_job(svc, max_usd=float(load_config()["prd_writer"]["max_usd"]))
     svc.actions.environ = {}
     assert reply(svc)[0] == 409
     svc.actions.environ = {ca.WRITER_KEY_ENV: t.WKEY}
@@ -259,7 +259,7 @@ def test_a_reply_to_a_prd_about_argus_still_needs_the_state_the_key_and_a_turn_o
     assert reply(svc)[0] == 409
     tac.edit_job(d, lambda j: j.update(state="AWAITING_HUMAN", max_usd=0.2))
     assert reply(svc)[0] == 409
-    tac.edit_job(d, lambda j: j.update(max_usd=1.5))
+    tac.edit_job(d, lambda j: j.update(max_usd=float(load_config()["prd_writer"]["max_usd"])))
     svc.actions.environ = {}
     assert reply(svc)[0] == 409
 

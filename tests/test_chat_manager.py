@@ -21,10 +21,11 @@ JOB2 = "j20261115_220100_abce"
 TURN = "/api/manager/turn"
 
 
-CODE_JOB_USD = float(BASE["issue_writer"]["code_max_usd"])    # the code job cap of the real config ($1.00 until 2026-12-10, $1.50 after: PENDING H61)
+PRD_JOB_USD = float(BASE["prd_writer"]["max_usd"])          # the PRD job cap of the real config ($1.50 until 2026-12-10, $4.00 with Hydrogen)
+CODE_JOB_USD = float(BASE["issue_writer"]["code_max_usd"])  # the code job cap of the real config ($1.00 until 2026-12-10, $1.50 after: PENDING H61)
 
 
-def config(daily=2.0 + CODE_JOB_USD - 1.0):                  # a dearer code job adds its difference to the room the fixtures had
+def config(daily=PRD_JOB_USD * 4 / 3 + CODE_JOB_USD - 1.0):  # room for one PRD job and not for two (was 2.0 against 1.5); a dearer code job adds its difference
     c = copy.deepcopy(BASE)
     c["chat"]["daily_cap_usd"] = daily
     return c

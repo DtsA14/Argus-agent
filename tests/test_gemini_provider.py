@@ -236,11 +236,11 @@ def test_listing_models_is_not_supported_for_this_provider():
         reg.list_models(load_config(), "gemini")
 
 
-def test_the_live_config_has_the_provider_and_the_price_and_only_the_drafter_uses_them():
+def test_the_live_config_has_the_provider_and_the_price_and_only_the_drafter_and_the_prd_writer_use_them():
     cfg = load_config()
     assert cfg["providers"]["gemini"] == {"kind": "gemini", "api_key_env": "GEMINI_API_KEY", "key_prefix": "AQ.", "base_url": "https://generativelanguage.googleapis.com/v1beta"}
     assert cfg["prices"]["gemini:gemini-4-hydrogen"] == {"input": 1.50, "output": 7.50, "cache_read": 0.075}
-    assert [r for r, v in cfg["roles"].items() if str(v.get("model", "")).startswith("gemini:")] == ["drafter"]            # Atha 2026-12-10: Hydrogen medium
+    assert sorted(r for r, v in cfg["roles"].items() if str(v.get("model", "")).startswith("gemini:")) == ["drafter", "prd_writer_flash"]            # Atha 2026-12-10: Hydrogen medium
     assert cfg["roles"]["drafter"]["params"] == {"thinking_level": "medium"} and cfg["drafter"]["attempt_usd"] == 0.55
 
 
