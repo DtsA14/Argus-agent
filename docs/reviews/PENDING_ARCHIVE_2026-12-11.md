@@ -2,7 +2,7 @@
 
 Butir yang dipindah dari `PENDING_PRIORITAS.md` dan `PENDING.md` saat dirapikan 2026-12-11 (Atha: "Bisa sekalian beres2 pending dan pending prioritas bro?", lalu "Gas, hapus titik cek"). Teks di bawah disalin apa adanya; salinan utuh kedua berkas sebelum dirapikan ada di git, commit `18ce571`.
 
-Yang dipindah: semua butir `[x]`, ditambah dua butir yang ditutup 2026-12-11 setelah dicek terhadap PR yang sudah merge: **C12** (T4 kartu aksi: T4b bagian 1 dan 2 sudah merge) dan **H42** (gerbang alasan #934; sisanya digabung ke H55). Bagian "Rencana pengerjaan" ikut dipindah karena sudah lewat.
+Yang dipindah: semua butir `[x]`, ditambah dua butir yang ditutup 2026-12-11 setelah dicek terhadap PR yang sudah merge: **C12** (T4 kartu aksi: T4b bagian 1 dan 2 sudah merge) dan **H42** (gerbang alasan #934; sisanya digabung ke H55). Bagian "Rencana pengerjaan" ikut dipindah karena sudah lewat. Ditambahkan kemudian 2026-12-11: **F4** (approve dari HP sudah live; sisa deploy staging jadi F70).
 
 ## Dari `PENDING_PRIORITAS.md`
 
@@ -54,6 +54,7 @@ Yang dipindah: semua butir `[x]`, ditambah dua butir yang ditutup 2026-12-11 set
 | F36 | Cek (h) menolak job di luar antrean | `standalone` → (h) null (#782, 2026-11-28); terbukti di ledger-cli | ketat | ya | [x] |
 | F43 | Morph fp8 pertama untuk V4.1 Flash 1017 | Atha 2026-11-28 (#791): pin `[morph/fp8, deepinfra/fp8]` untuk coder, drafter, foreman, pembaca patch kedua; riset tetap DeepInfra dulu. Satu sampel (F42). Foreman di Morph: `route_eval` 59 sampai 63 dari 63, sama dengan DeepInfra (RESULT.md rev 2) | ketat (config) | ya | [x] |
 | F44 | Satu ketukan Prepare dari usulan `issue` foreman | #792, 2026-11-28; usulan memberi Prepare (dengan sumber) dan Edit first; `issue_new` boleh membawa sumber foreman. Bukti ponsel belum | ketat | ya | [x] |
+| F4 | Approve dari HP lewat chat | ditahan; syarat buka: Atha menolak 4 dari 5 draf buruk yang ditanam; tombol staging butuh operator kedua | ketat | **ya** | [~] (diperiksa 2026-12-09): `draft_approve` dan `queue_step` dari chat ada (T4B); syarat lama "ditahan" mungkin basi; tombol staging belum diperiksa · dicek 2026-12-11: perlu kata Atha: syarat lama "ditahan" kemungkinan basi karena approve dan langkah antrean dari chat sudah ada · **ditutup 2026-12-11 (Atha: "Ya, ubah F4")**: syarat "ditahan" basi; approve dari HP sudah live: `prd_approve` dan `queue_go` (#663, #664), `queue_step` dan `draft_approve` (#722), `job_approve` (#785), `code_apply` (#777, #778). Sisa (deploy staging dari chat) pindah ke F70 |
 
 ### H. Pilot dan repo luar (bulking-app, NEXUS-lite)
 
