@@ -13,7 +13,8 @@ The guarantees hold on every pipeline:
   request into ordered issues with examples → the two number readers (`argus examples-read-run`) → the human
   accepts the plan (`prd approve` + `queue go`, or the chat's `plan_accept`) → the queue runs one code job per issue, as above.
 - **Chat** (`router/chat.py`, `argus chat serve`): the foreman (`argus manager turn`) turns a message into one proposal from
-  `docs/CHAT_CAPABILITIES.md`; every action that spends or changes a job is a card, then a confirm bound to it (rules below).
+  `docs/CHAT_CAPABILITIES.md`; a route that changes a job, spends money or starts a process takes two steps (a card, then a
+  confirm bound to it), with the exceptions and per-route rules below.
 - **Research job** (`scripts/argus.py research`, `router/research.py`): planner p1 → web workers → synthesis s1 →
   claim checker e1 (`research/stages.py`); each stage is its own one-node graph (`research/loop.py`).
 - **`graph.py`** (`main.py`, `runner.py`): the M1–M3 demo (orchestrator → parallel workers → synthesize → evaluator on a
