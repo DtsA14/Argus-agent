@@ -144,6 +144,7 @@ Catatan tabel H:
 
 ## Cara menambah kasus
 
+0. Cari kandidat: `argus casebook sync` lalu `argus casebook list --by-signature` (satu baris per jenis kegagalan, dengan hitungannya: yang berulang paling berharga). Kandidat ada di `casebook/candidates.json` di samping direktori job; ia bukan kasus. Setelah akarnya ditemukan dan kasusnya ditulis di sini, `argus casebook mark ID --case C<n>`; penolakan normal yang bukan celah: `argus casebook mark ID --noise --reason-file F` (alasan 10 sampai 500 karakter). `SPEC_CASEBOOK_SYNC`.
 1. Tulis kejadiannya: job, tanggal, apa yang terlihat (salin pesan harness apa adanya).
 2. Cari akar sampai ke kode (file:baris) dan sebut kelasnya. Bila belum ketemu, tulis "akar belum ditemukan" dan jangan menutup.
 3. Pilih penutup dari urutan kekuatan (aturan 2). Jalur ketat bila kodenya bisa merusak (AGENTS.md).
