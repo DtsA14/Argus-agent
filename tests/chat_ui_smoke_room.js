@@ -103,4 +103,16 @@ out.oneDiff = buttons().filter((b) => b.text === "Bandingkan dengan versi sebelu
 run("answer = " + JSON.stringify({ ...DATA, issues: [{ n: 1, title: "Satu", status: "tidak_diketahui", stopped: false, waiting_for: "antrean dari versi lain", job: null, job_state: null }] }) + "; showRoom('j20261211_000000_0002');");
 press("Issue");
 out.unknown = run("html(stream)");
+// a late answer after the user left the cards mode draws nothing
+run("deferred = 'hold'; clear(stream); showRoom('j20261211_000000_0003'); mode = 'chat'; deferred(); mode = 'cards';");
+out.lateMode = run("stream.children.length");
+// the document is shown whole, never folded (Rev 0 C); only the chat folds
+run("deferred = null; answer = " + JSON.stringify({ ...DATA, versions: [{ ...DATA.versions[0], prd_md: "p".repeat(500) + " ujung", items: [{ n: 1, title: "Satu", text: "i".repeat(500) + " ekor" }] }], diffs: [], latest: 1 }) + "; showRoom('j20261211_000000_0004');");
+out.docLong = run("html(stream)");
+// a new version on a reload shows the newest, not the version picked before it
+run("answer = " + JSON.stringify(DATA) + "; showRoom('j20261211_000000_0005');");
+run("var s = walk(stream, function (n) { return n.tag === 'select'; })[0]; s.value = '1'; s.fire('change');");
+const v3 = { ...DATA.versions[1], version: 3, turn: "w3", prd_md: "PRD tiga" };
+run("answer = " + JSON.stringify({ ...DATA, versions: [...DATA.versions, v3], latest: 3 }) + "; showRoom('j20261211_000000_0005');");
+out.newest = run("html(stream)");
 console.log(JSON.stringify(out));

@@ -353,3 +353,72 @@ def test_the_prd_card_is_unchanged(svc):
     before = svc.request("GET", f"/api/cards/prd/{PJOB}")[1]
     room(svc)
     assert svc.request("GET", f"/api/cards/prd/{PJOB}")[1] == before and "data_only" not in before
+
+
+# ---- 6. the Opus review of the build (2026-12-11) ---------------------------------------------------------------------------------
+
+def test_a_rule_line_or_a_double_plus_line_is_a_changed_line_like_any_other(svc):
+    write_turns(svc.jobs, [([T1], b"Intro\n---\nold\n"), ([T1], b"Intro\nnew\n++x\n")])
+    (entry,) = room(svc)[1]["diffs"]
+    assert entry["files"] == [{"file": "PRD.md", "cut": False, "why": None,
+                               "hunks": [{"kind": "del", "text": "---"}, {"kind": "del", "text": "old"},
+                                         {"kind": "add", "text": "new"}, {"kind": "add", "text": "++x"}]}]
+
+
+def test_once_the_shown_lines_are_used_up_no_file_is_compared(svc, monkeypatch):
+    old = "\n".join(f"line {k}" for k in range(450))
+    new = "\n".join(f"LINE {k}" for k in range(450))
+    write_turns(svc.jobs, [([T1, T2], old.encode()), ([T2, T1], new.encode())])
+    calls = []
+    real = rcards.difflib.SequenceMatcher
+    monkeypatch.setattr(rcards.difflib, "SequenceMatcher", lambda *a, **k: calls.append(1) or real(*a, **k))
+    (entry,) = room(svc)[1]["diffs"]
+    assert len(calls) == 1                                                                   # PRD.md alone fills the 400 lines
+    assert [(f["file"], f["hunks"], f["cut"]) for f in entry["files"][1:]] == [("issue-1.md", [], True), ("issue-2.md", [], True)]
+
+
+def test_the_lines_compared_in_one_answer_are_bounded(svc, monkeypatch):
+    write_turns(svc.jobs, [([T1], b"a\n" * 50), ([T2], b"b\n" * 50)])
+    monkeypatch.setattr(rcards, "ROOM_DIFF_WORK", 105)                          # PRD.md takes 102
+    files = room(svc)[1]["diffs"][0]["files"]
+    assert files[0]["file"] == "PRD.md" and len(files[0]["hunks"]) == 100
+    assert files[1] == {"file": "issue-1.md", "hunks": [], "cut": True, "why": rcards.ROOM_DIFF_LONG}
+
+
+def test_a_queue_that_cannot_be_read_leaves_the_room_and_says_so(svc, monkeypatch):
+    _, files = write_turns(svc.jobs, [([T1, T2], None)])
+    write_q(svc, [T1, T2], files=files[0], approved={"sha": "x"})
+
+    def boom(self, qid):
+        raise ValueError("broken queue")
+    monkeypatch.setattr(rcards.Cards, "_queue", boom)
+    status, r = room(svc)
+    assert status == 200 and journey(r) == ([True, True, False, False], 2)
+    assert r["queue"] == {"id": QID, "state": None, "next": None, "same_version": None} and r["journey"]["steps"][2]["detail"] == rcards.ROOM_QUEUE_UNREAD
+    assert [(i["status"], i["waiting_for"]) for i in r["issues"]] == [("tidak_diketahui", rcards.ROOM_QUEUE_UNREAD)] * 2
+
+
+def test_a_queue_of_the_latest_turn_whose_folder_was_edited_is_not_mapped(svc):
+    d, files = write_turns(svc.jobs, [([T1, T2], None)])
+    write_q(svc, [T1, T2], files=files[0], approved={"sha": "x"})                           # made from w1, which is the latest turn
+    (d / "prd-w1" / "issue-2.md").write_text(T3)                                             # the folder no longer matches its folder_sha
+    r = room(svc)[1]
+    assert r["versions"][0]["bound"] is False and r["queue"]["same_version"] is False and journey(r) == ([True, False, False, False], 1)
+    assert r["journey"]["steps"][1]["detail"] == rcards.ROOM_LATEST_UNMAPPED
+    assert [(i["status"], i["waiting_for"]) for i in r["issues"]] == [("tidak_diketahui", rcards.ROOM_LATEST_UNMAPPED)] * 2
+
+
+def test_a_symlinked_issue_file_is_unreadable_not_too_big(svc, tmp_path):
+    d, _ = write_turns(svc.jobs, [([T1], None)])
+    real = tmp_path / "issue.md"
+    real.write_text(T1)
+    (d / "prd-w1" / "issue-1.md").unlink()
+    os.symlink(real, d / "prd-w1" / "issue-1.md")
+    assert room(svc)[1]["versions"][0]["why"] == "berkas folder tidak terbaca atau terlalu besar"
+
+
+def test_the_title_of_a_withheld_issue_is_withheld_too(svc):
+    key = "sk-ant-" + "C" * 40
+    write_turns(svc.jobs, [([f"Plain title\n\nbody {key}"], None)])                       # the key is in the body: the whole text is withheld
+    (item,) = room(svc)[1]["versions"][0]["items"]
+    assert key not in json.dumps(item) and "Plain title" not in json.dumps(item) and item["title"] == item["text"].split("\n", 1)[0]

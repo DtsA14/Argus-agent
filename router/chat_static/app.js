@@ -1870,7 +1870,7 @@
     (d.conversation || []).forEach(function (m, k) {
       var b = el("div", "bubble " + (m.from === "human" ? "human" : "writer"));
       b.appendChild(el("span", "tag", (m.from === "human" ? "kamu" : MODEL + " (penulis PRD)") + (m.at ? " · " + m.at : "")));
-      roomText(b, "c" + k, m.text || "");
+      roomText(b, "c" + m.from + "|" + (m.at || k), m.text || "");     // keyed by the message, not its place in the sliding window
       (m.questions || []).forEach(function (q) { b.appendChild(el("p", "small", "? " + q)); });
       box.appendChild(b);
     });
@@ -1912,13 +1912,13 @@
       if (room.diff) { box.appendChild(el("p", "small", "Versi " + entry.version + " dibanding versi " + entry.against + ": + baris baru, − baris hilang.")); roomDiff(box, entry); return; }
     }
     box.appendChild(el("span", "tag", MODEL + ": PRD"));
-    roomText(box, "p" + v.version, v.prd_md || "");
+    box.appendChild(el("p", "msg", v.prd_md || ""));                   // the document is shown whole (Rev 0 C); only the chat folds
     box.appendChild(roomSoon("Ubah"));
     (v.items || []).forEach(function (it) {
       var c = el("article", "card");
       c.appendChild(el("h2", null, "Issue " + it.n));
       c.appendChild(el("span", "tag", MODEL + ":"));
-      roomText(c, "i" + v.version + "_" + it.n, it.text || it.title || "");
+      c.appendChild(el("p", "msg", it.text || it.title || ""));
       c.appendChild(roomSoon("Ubah"));
       box.appendChild(c);
     });
@@ -2003,6 +2003,7 @@
     get("/api/prd-room/" + encodeURIComponent(id)).then(function (d) {
       if (seq !== cardSeq || mode !== "cards") { return; }
       if (room.id !== id) { room = { id: id, data: null, pane: "doc", tab: "prd", version: null, diff: false, open: {} }; }
+      else if (!room.data || room.data.latest !== d.latest) { room.version = null; room.diff = false; }   // a new version: show the newest
       room.data = d;
       drawRoom();
     }).catch(function () {

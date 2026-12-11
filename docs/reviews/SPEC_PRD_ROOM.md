@@ -114,3 +114,19 @@ Each finding of the Opus review of Rev 0 (2026-12-11, read only; its text is kep
 **Mutants (written, run once)** are those of section 4 plus: a queue of another version mapped; a `CLOSED` board shown as `belum_mulai`; the `next` prefix with a colon only, and `item 1` matching `item 12`; `stopped` missing for `REJECTED`; a cut before the scrub; a diff over the raw issue file; the byte budget removed; `superseded` or `bound` not set; `openCard` not set; `openKind` `"room"` falling through to `showPlan`; the room code outside its markers; the `__superseded__` key reaching `diffs`; a placeholder without `(segera)`; a 200 answer for an `issue` job; the `TURN` check dropped.
 
 **Unchanged from Rev 0:** sections 1, 3, 5 and 6, the route and its gates, the placeholders (now labelled `(segera)`), F71 and F72.
+
+## Opus review of the build (2026-12-11, read only): GO WITH FIXES
+
+The review of the code on `prd-room-rev1` (15c7edc) found the route GET only and behind the `/api/` gates, nothing written, every model and repo text scrubbed whole before it is cut or diffed, and the slice inert. Its nine findings, all taken:
+
+1. **Major. The diff dropped changed lines.** Lines were parsed from `unified_diff` text and every line starting `---`, `+++` or `@@` was skipped, so a removed `---` rule (`----`) or an added `++x` (`+++x`) vanished. The hunks now come from `SequenceMatcher(..., autojunk=False).get_opcodes()`.
+2. **The serial lock.** Once the 400 shown lines are used up, the remaining changed files are listed as `{hunks: [], cut: true}` without running difflib, and one answer compares at most `ROOM_DIFF_WORK` = 20,000 lines (old plus new); a file past it gets `terlalu panjang untuk dibandingkan`.
+3. The queue is read through the guarded `queue()`: an error is R2's `status antrean tidak terbaca dari chat`, not a 404 for the whole room.
+4. Tests for the "latest bound" half of R1, an unreadable queue, and a late answer after leaving the cards mode.
+5. A queue of the latest turn whose folder is unread or edited says `versi terbaru tidak terbaca atau berubah; antrean tidak dipetakan`, not "antrean dari versi lain".
+6. The PRD and the issue texts are shown whole (Rev 0 C); only the conversation folds.
+7. A reload that brings a new version shows the newest (the picked version and the diff toggle are reset); the conversation's folds are keyed by the message, not its place in the window.
+8. `terlalu besar` only when the file is a regular file larger than the bytes left; a symlink or FIFO reads as unreadable.
+9. An issue's title is the first line of its scrubbed text, so a withheld text shows no line of it.
+
+The survivor `__superseded__` kept in the files is equivalent (the review confirmed it). Twelve mutants were added for these fixes (`verification/prd_room_mutants.log`).

@@ -55,6 +55,29 @@ M = [
     ("page: room code outside its markers", J, [("  // ---- /ROOM\n", ""), ("  function showRoom(id) {\n", "  // ---- /ROOM\n  function showRoom(id) {\n")], TU),
     ("page: the diff toggle draws no sign", J, [('(h.kind === "add" ? "+ " : "− ") + h.text', 'h.text')], TU),
     ("page: no fold for a long message", J, [("    var long = text.length > 300;", "    var long = false;")], TU),
+    # the Opus review of the build (2026-12-11)
+    ("diff: parsed from diff text, a '---' or '++x' line dropped", C, [("""        for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+            if op in ("replace", "delete"):                       # from the opcodes, never by parsing diff text: a "---" line is content
+                hunks += [{"kind": "del", "text": x} for x in a[i1:i2]]
+            if op in ("replace", "insert"):
+                hunks += [{"kind": "add", "text": x} for x in b[j1:j2]]""",
+        """        for line in difflib.unified_diff(a, b, n=0, lineterm=""):
+            if line.startswith(("---", "+++", "@@")):
+                continue
+            if line[:1] in ("+", "-"):
+                hunks.append({"kind": "add" if line[0] == "+" else "del", "text": line[1:]})""")], TP),
+    ("diff: files still compared after the shown lines are used up", C, [("                    if total >= ROOM_DIFF_MAX:", "                    if False:")], TP),
+    ("diff: no bound on the lines compared in one answer", C, [("                    if work + lines > ROOM_DIFF_WORK:", "                    if False:")], TP),
+    ("queue: read unguarded (an error is a 404)", C, [('                q = self.queue(r["id"])', '                q = self._queue(r["id"])')], TP),
+    ("queue: an unreadable queue not counted as approved", C, [('                    steps[1].update(done=True, detail="antrean " + qid)\n                    steps[2]["detail"] = ROOM_QUEUE_UNREAD',
+                                                                '                    steps[2]["detail"] = ROOM_QUEUE_UNREAD')], TP),
+    ("board: R1 without 'latest bound'", C, [("latest_shown is not None and latest_shown[2] and isinstance(sha, str)", "latest_shown is not None and isinstance(sha, str)")], TP),
+    ("board: the latest turn's queue called another version", C, [('                    if not same and isinstance(sha, str) and turns and sha == turns[-1].get("folder_sha"):', "                    if False:")], TP),
+    ("folder: any error called too big", C, [("ROOM_TOO_BIG if _bigger(dfd, name, left, limit) else", "ROOM_TOO_BIG if True else")], TP),
+    ("title: from the raw file", C, [('"title": texts[f"issue-{n}.md"].split("\\n", 1)[0]', '"title": self.s(raw.split("\\n", 1)[0])')], TP),
+    ("page: the mode not checked on a late answer", J, [('      if (seq !== cardSeq || mode !== "cards") { return; }\n      if (room.id !== id)', '      if (seq !== cardSeq) { return; }\n      if (room.id !== id)')], TU),
+    ("page: the document folded", J, [('    box.appendChild(el("p", "msg", v.prd_md || ""));', '    roomText(box, "p" + v.version, v.prd_md || "");')], TU),
+    ("page: the picked version kept after a new version", J, [("      else if (!room.data || room.data.latest !== d.latest) { room.version = null; room.diff = false; }", "")], TU),
 ]
 
 if __name__ == "__main__":

@@ -49,6 +49,9 @@ ROOM_TEXT_ONLY = "PRD teks: dibangun lewat Claude, tidak masuk antrean"
 ROOM_WAIT_PRD = "menunggu persetujuan PRD (prd approve)"
 ROOM_WAIT_GO = "menunggu persetujuan antrean (queue go)"
 ROOM_QUEUE_UNREAD = "status antrean tidak terbaca dari chat"
+ROOM_LATEST_UNMAPPED = "versi terbaru tidak terbaca atau berubah; antrean tidak dipetakan"
+ROOM_DIFF_WORK = 20_000          # lines (old + new) difflib may compare in one answer: the room is built under the chat's serial lock
+ROOM_DIFF_LONG = "terlalu panjang untuk dibandingkan"
 OPEN_DIR = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 OPEN_FILE = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
 
@@ -76,6 +79,15 @@ def _read(dir_fd, name, limit):
         return raw
     finally:
         os.close(fd)
+
+
+def _bigger(dir_fd, name, left, limit):
+    """True when `name` is a regular file that fits its own limit but not the bytes left of the room's budget (Rev 1 R6)."""
+    try:
+        st = os.stat(name, dir_fd=dir_fd, follow_symlinks=False)
+    except OSError:
+        return False
+    return stat.S_ISREG(st.st_mode) and left < st.st_size <= limit
 
 
 def _exists(dir_fd, name):
@@ -439,7 +451,7 @@ class Cards:
                 except FileNotFoundError:
                     return None, "berkas folder tidak terbaca atau terlalu besar", 0
                 except OSError:
-                    return None, ROOM_TOO_BIG if left < limit else "berkas folder tidak terbaca atau terlalu besar", 0
+                    return None, ROOM_TOO_BIG if _bigger(dfd, name, left, limit) else "berkas folder tidak terbaca atau terlalu besar", 0
                 used += len(files[name])
             files["__superseded__"] = b"1" if _exists(dfd, "SUPERSEDED") else b""
         finally:
@@ -463,13 +475,13 @@ class Cards:
         a = old.split("\n") if old is not None else []
         b = new.split("\n") if new is not None else []
         if len(a) > ROOM_DIFF_LINES_MAX or len(b) > ROOM_DIFF_LINES_MAX:
-            return {"hunks": [], "cut": True, "why": "terlalu panjang untuk dibandingkan"}
+            return {"hunks": [], "cut": True, "why": ROOM_DIFF_LONG}
         hunks = []
-        for line in difflib.unified_diff(a, b, n=0, lineterm=""):
-            if line.startswith(("---", "+++", "@@")):
-                continue
-            if line[:1] in ("+", "-"):
-                hunks.append({"kind": "add" if line[0] == "+" else "del", "text": line[1:]})
+        for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+            if op in ("replace", "delete"):                       # from the opcodes, never by parsing diff text: a "---" line is content
+                hunks += [{"kind": "del", "text": x} for x in a[i1:i2]]
+            if op in ("replace", "insert"):
+                hunks += [{"kind": "add", "text": x} for x in b[j1:j2]]
         return {"hunks": hunks, "cut": False, "why": None}
 
     def _room_issue(self, n, title, item, q):
@@ -536,7 +548,7 @@ class Cards:
                 for n in range(1, n_items + 1):
                     raw = files[f"issue-{n}.md"].decode("utf-8", "replace")
                     texts[f"issue-{n}.md"] = self.s(eg.without_block(raw))            # scrubbed whole, never the raw file (Rev 1 R5)
-                    items.append({"n": n, "title": self.s(raw.split("\n", 1)[0]), "text": texts[f"issue-{n}.md"]})
+                    items.append({"n": n, "title": texts[f"issue-{n}.md"].split("\n", 1)[0], "text": texts[f"issue-{n}.md"]})
                 shown[version] = (texts, t, bound, items)
                 entries.append({"version": version, "turn": self.s(t.get("turn")), "folder_sha12": self.s(str(t.get("folder_sha"))[:12]),
                                 "commit12": self.s(str(t.get("commit"))[:12]), "superseded": superseded, "stale": t.get("commit") != i.get("commit"),
@@ -545,6 +557,7 @@ class Cards:
             room["latest"] = len(turns) if turns else None
             if not turns:
                 room["why"] = "belum ada folder"
+            work = 0                                               # lines handed to difflib in this answer (ROOM_DIFF_WORK)
             for v in sorted(shown):
                 if v - 1 not in shown:
                     continue
@@ -552,7 +565,20 @@ class Cards:
                 names = ["PRD.md"] + sorted({k for k in list(old) + list(new) if k.startswith("issue-")}, key=lambda k: int(k[6:-3]))
                 files_out, total = [], 0
                 for name in names:
-                    got = self._room_diff(old.get(name), new.get(name))
+                    a, b = old.get(name), new.get(name)
+                    if a == b:
+                        continue
+                    lines = (a or "").count("\n") + (b or "").count("\n") + 2
+                    if max((a or "").count("\n"), (b or "").count("\n")) + 1 > ROOM_DIFF_LINES_MAX:
+                        lines = 0                                  # _room_diff refuses it without difflib
+                    if total >= ROOM_DIFF_MAX:                     # the shown lines are used up: no more difflib under the lock
+                        files_out.append({"file": name, "hunks": [], "cut": True, "why": None})
+                        continue
+                    if work + lines > ROOM_DIFF_WORK:
+                        files_out.append({"file": name, "hunks": [], "cut": True, "why": ROOM_DIFF_LONG})
+                        continue
+                    work += lines
+                    got = self._room_diff(a, b)
                     if not got["hunks"] and not got["cut"]:
                         continue
                     left = ROOM_DIFF_MAX - total
@@ -594,7 +620,7 @@ class Cards:
         else:
             chosen = None
             for r in rows:                                          # newest first; a CLOSED queue has no per-item facts (Rev 1 R2)
-                q = self._queue(r["id"])
+                q = self.queue(r["id"])                                # guarded: an unreadable queue is R2's "tidak terbaca", not a 404
                 if q is not None and q.get("state") == "CLOSED":
                     continue
                 chosen = (r["id"], q)
@@ -614,7 +640,10 @@ class Cards:
                     same = (latest_shown is not None and latest_shown[2] and isinstance(sha, str)
                             and sha == latest_shown[1].get("folder_sha"))
                     queue = {"id": qid, "state": q["state"], "next": q.get("next"), "same_version": same}
-                    if not same:
+                    if not same and isinstance(sha, str) and turns and sha == turns[-1].get("folder_sha"):
+                        steps[1]["detail"] = ROOM_LATEST_UNMAPPED           # the queue is of the latest turn, but its folder is unread or edited
+                        issues = unknown(ROOM_LATEST_UNMAPPED)
+                    elif not same:
                         steps[1]["detail"] = "antrean dibuat dari versi lain; versi terbaru belum disetujui"
                         issues = unknown("antrean dari versi lain")
                     else:

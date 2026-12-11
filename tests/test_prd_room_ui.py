@@ -125,3 +125,18 @@ def test_the_board_puts_each_issue_in_its_column_with_its_line(out):
 
 def test_refresh_reads_again_back_opens_the_prd_card_and_a_late_answer_draws_nothing(out):
     assert out["reloadGets"] == 2 and out["back"] == ["prd:j20261211_173646_9864"] and out["late"] == 0
+
+
+# ---- the Opus review of the build (2026-12-11) ----
+
+def test_a_late_answer_after_leaving_the_cards_mode_draws_nothing(out):
+    assert out["lateMode"] == 0
+
+
+def test_the_document_and_the_issues_are_shown_whole(out):
+    assert "p" * 500 + " ujung" in out["docLong"] and "i" * 500 + " ekor" in out["docLong"]          # the PRD tab shows the PRD and each issue's text
+    assert "Tampilkan semua" not in out["docLong"]
+
+
+def test_a_new_version_on_reload_shows_the_newest(out):
+    assert "PRD tiga" in out["newest"] and "PRD satu" not in out["newest"]
