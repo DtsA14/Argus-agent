@@ -325,6 +325,23 @@ def main(argv=None, deps=None):
             fp.add_argument("--text-file", required=True)
             fp.add_argument("--label", required=True, help="who noticed it, e.g. 'Claude reader, issue 5'")
         fp.add_argument("--via", choices=rj.VIA)
+    cbp = sub.add_parser("casebook", help="the casebook's candidates: failures found in the jobs and queues directories, to be investigated into cases (SPEC_CASEBOOK_SYNC); files only, no model")
+    cbs = cbp.add_subparsers(dest="casebook_cmd", required=True)
+    for name in ("sync", "list", "show", "mark"):
+        cp = cbs.add_parser(name)
+        cp.add_argument("--casebook-dir", help="default: `casebook` beside the jobs directory")
+        if name == "sync":
+            cp.add_argument("--queues-dir-scan", dest="queues_scan", help="default: `queues` beside the jobs directory")
+        if name == "list":
+            cp.add_argument("--all", action="store_true", help="also the marked candidates")
+            cp.add_argument("--by-signature", action="store_true", help="one line per kind of failure, with its count: what repeats")
+        if name in ("show", "mark"):
+            cp.add_argument("id")
+        if name == "mark":
+            cm = cp.add_mutually_exclusive_group(required=True)
+            cm.add_argument("--case", help="it became this case of docs/CASEBOOK.md, e.g. C16")
+            cm.add_argument("--noise", action="store_true", help="an expected refusal, not a gap: needs --reason-file")
+            cp.add_argument("--reason-file")
     isp = sub.add_parser("issue", help="the issue writer: a conversation that writes an issue (SPEC_ISSUE_WRITER)")
     isub = isp.add_subparsers(dest="issue_cmd", required=True)
     for name in ("new", "reply"):
@@ -774,6 +791,30 @@ def main(argv=None, deps=None):
                 job = ri.reply(o.job, message, cfg=cfg, deps=deps, jobs_dir=o.jobs_dir, via=o.via)
             print(rj.status(job.id, jobs_dir=o.jobs_dir, cfg=cfg))
             return 0 if job.data["state"] == ri.AWAITING_HUMAN else 1
+        elif o.cmd == "casebook":
+            from router import casebook_sync as cbk
+            try:
+                cdir = o.casebook_dir or cbk.default_dir(o.jobs_dir)
+                if o.casebook_cmd == "sync":
+                    print(json.dumps(cbk.sync(jobs_dir=o.jobs_dir, queues_dir=o.queues_scan or cbk.default_queues(o.jobs_dir), casebook_dir=cdir, deps=deps)))
+                    return 0
+                with cbk.Store(cdir) as st:
+                    if o.casebook_cmd == "list":
+                        print(cbk.list_text(st.doc, all_=o.all, by_signature=o.by_signature))
+                    elif o.casebook_cmd == "show":
+                        print(cbk.show_text(st.find(o.id)))
+                    elif o.case:
+                        c = cbk.mark_case(st, o.id, o.case, deps=deps)
+                        print(f"candidate {c['id']}: {c['status']} {c['case']['id']}")
+                    else:
+                        if not o.reason_file:
+                            ap.error("--noise needs --reason-file")
+                        c = cbk.mark_noise(st, o.id, Path(o.reason_file).read_text(encoding="utf-8"), deps=deps)
+                        print(f"candidate {c['id']}: {c['status']}")
+                return 0
+            except rj.Refused as e:
+                print(f"refused: {e}", file=sys.stderr)
+                return 2
         elif o.cmd == "findings":
             from router import findings as fnd
             from router import issue as ri
