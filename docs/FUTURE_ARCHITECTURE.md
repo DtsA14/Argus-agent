@@ -2,7 +2,7 @@
 
 > **Status: draft spec for a future project (Atha, 2026-10-15).** These are proposed decisions from discussion with
 > GPT, **not** a description of what the repository implements. **The status of every ADR and milestone against the
-> code is kept in one place: [`docs/Reconciliation.md`](Reconciliation.md)** (status updated 2026-11-11, direction 2026-11-15; M3 and the M6 MVP
+> code was last reconciled on 2026-11-16 and is archived in [`reviews/RECONCILIATION_2026-11-16.md`](reviews/RECONCILIATION_2026-11-16.md)**; the current state of work is in the newest `docs/HANDOFF_*.md` and `PENDING_PRIORITAS.md`. As of that archive (status updated 2026-11-11, direction 2026-11-15): M3 and the M6 MVP
 > done, including a first repository outside Argus; M5, M9 (staging only) and ADR-002/004/005/006/007 partial, for code tasks; M4, M7, M8,
 > ADR-001/003 and the capability packs not started). No code from this file without a reality check and a reviewed plan.
 >
@@ -17,7 +17,7 @@
 > (2026-10-28). The hierarchical pipeline (job → planner → research/code/deploy tasks) is still not justified by evidence:
 > three probes (`pilots/from_research_v0`, `research_need_v0`, `chain_probe_v0`) did not need a planner; M4, M7, M8, the
 > capability packs and production stay deferred until evidence asks for them. The earlier direction notes are kept in
-> `Reconciliation.md` section 7 and in [`reviews/RECONCILIATION_2026-11-11.md`](reviews/RECONCILIATION_2026-11-11.md).
+> section 7 of [`reviews/RECONCILIATION_2026-11-16.md`](reviews/RECONCILIATION_2026-11-16.md) and in [`reviews/RECONCILIATION_2026-11-11.md`](reviews/RECONCILIATION_2026-11-11.md).
 > Section 1 below was rewritten for this direction (the original is in git history, `7d2532d:docs/FUTURE_ARCHITECTURE.md`);
 > sections 2 to 9 are unchanged and are read through it: an ADR or milestone is built when it makes work more proven,
 > cost more locked, or Argus easier to leave alone.
@@ -48,7 +48,7 @@ registered and pass policy checks before production execution.
 
 Near-term priority: make the code job something that can be left alone (a verdict that cannot be forged, `argus apply`,
 approval on the final patch), measured as the share of issues that reach staging without Claude stepping in. Then widen the
-surface from the chat, one capability at a time. Open work is in `PENDING.md`; status is in `Reconciliation.md`.
+surface from the chat, one capability at a time. Open work is in `PENDING.md` and `PENDING_PRIORITAS.md`; the current state is in the newest `docs/HANDOFF_*.md`.
 
 ## 2. Agreed architecture decisions
 

@@ -16,8 +16,8 @@ The guarantees hold on every pipeline:
 How to verify: `bash scripts/verify.sh` (fresh venv, pinned deps, full suite incl. crash-resume
 repeats and stress), or `bash scripts/verify_at.sh <commit>`: the same on that commit in its own git worktree, so
 this checkout and its `.venv-verify` stay usable meanwhile; the log is copied into `verification/`. Evidence logs are kept in `verification/`. Open work and its priorities are in `PENDING.md` and
-`PENDING_PRIORITAS.md` (the H/F/R rows); the current state is in the newest `docs/HANDOFF_*.md`; `docs/Reconciliation.md` keeps the
-milestone and ADR history (last reconciled 2026-11-16, basis #444); review briefs are in `docs/reviews/`.
+`PENDING_PRIORITAS.md` (the H/F/R rows); the current state is in the newest `docs/HANDOFF_*.md`; the milestone and ADR history (last reconciled
+2026-11-16, basis #444) is archived in `docs/reviews/RECONCILIATION_2026-11-16.md`; review briefs are in `docs/reviews/`.
 
 ## Code Review Rules
 
