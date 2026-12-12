@@ -18,7 +18,7 @@ def test_the_block_draws_only_text_nodes_and_never_a_html_sink():
 
 def test_the_block_reads_nothing_for_a_label_and_starts_nothing():
     assert 'method: "POST"' not in BLOCK and "post(" not in BLOCK and "prepare(" not in BLOCK and "confirm" not in BLOCK.lower()
-    assert "match(" not in BLOCK and "RegExp" not in BLOCK and ".test(" not in BLOCK and "approve" not in BLOCK.lower() and BLOCK.count("prd_ok") == 1      # the one use: the server's flag shows the fill-in button
+    assert "match(" not in BLOCK and "RegExp" not in BLOCK and ".test(" not in BLOCK and "approve" not in BLOCK.lower() and "prd_ok" not in BLOCK      # F80: the PRD fill-in button moved to the reading's answer in the foreman chat
 
 
 def test_the_form_prepares_the_project_and_the_question_only():
@@ -64,14 +64,19 @@ def test_a_late_answer_is_dropped_before_anything_is_drawn_and_the_question_is_c
     assert "if (q) { message.maxLength = 2000; }" in JS
 
 
-def test_use_as_prd_input_only_fills_the_form_and_sends_nothing():
-    i = BLOCK.index('var use = el("button"'); seg = BLOCK[i:BLOCK.index("c.appendChild(use);")]
-    assert "d.prd_ok === true" in BLOCK[i - 200:i] and "!rp.withheld" in BLOCK[i - 200:i]
-    for bad in ("post(", "prepare(", "source_job", "source_turn", "fromProposal", "oneTap", "fetch("):
-        assert bad not in seg
-    assert 'setMode("prd")' in seg and "message.value = text" in seg and ".slice(0, PRD_FILL_MAX)" in seg and "repoSel.value = d.repo" in seg
-    assert seg.index("repoSel.value = d.repo") < seg.index('setMode("prd")') < seg.index("message.value = text")
-    assert "var PRD_FILL_MAX = 4000;" in BLOCK and "Jawaban riset (bacaan model, belum dicek)" in seg
+def test_the_project_question_screen_has_no_prd_button_any_more_and_the_fill_lives_in_the_foreman_chat():
+    """F80 (Atha 2026-12-12: "Pindahin input as prd"): one place only, under the reading's answer in the foreman chat."""
+    assert "Use as PRD input" not in JS and "Filled from project question" not in JS and "Jawaban riset (bacaan model, belum dicek)" not in JS
+    show = BLOCK.split("function showPread")[1]
+    assert "PRD" not in show and "setMode(\"prd\")" not in show
+    assert JS.count('setMode("prd")') == 1 and JS.count("preadPrdButton(") == 2           # the definition and its one use
+    btn = JS.split("function preadPrdButton")[1].split("\n  }\n")[0]
+    assert 'd.prd_ok !== true' in btn and "rp.withheld" in btn and 'rp.answer === ""' in btn
+    for bad in ("post(", "prepare(", "source_job", "source_turn", "fromProposal", "oneTap", "fetch(", "get(", "innerHTML"):
+        assert bad not in btn
+    inline = JS.split("function preadInline")[1].split("function openRoomButton")[0]
+    assert "var pb = preadPrdButton(d);" in inline and inline.count(" full(d);") == 1          # only the full answer gets the button; withheld or unreadable answers call full() without it
+    assert "var PRD_FILL_MAX = 4000;" in BLOCK
 
 
 def test_the_fill_limit_is_the_servers_prd_limit():

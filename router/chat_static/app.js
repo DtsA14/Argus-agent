@@ -823,19 +823,6 @@
           (rp.unknown || []).forEach(function (u) { say(c, "model", "not found out (written by a model)", u, "say"); });
         }
       }
-      if (d.prd_ok === true && rp && typeof rp.answer === "string" && rp.answer !== "" && !rp.withheld) {       // only a fill-in of the PRD form: nothing is sent, nothing starts, no source is recorded
-        var use = el("button", null, "Use as PRD input");
-        use.type = "button";
-        use.addEventListener("click", function () {
-          var text = Array.from("Pertanyaan: " + d.question + "\n\nJawaban riset (bacaan model, belum dicek): " + rp.answer).slice(0, PRD_FILL_MAX).join("");
-          repoSel.value = d.repo;
-          setMode("prd");
-          message.value = text;
-          grow();
-          showNote("Filled from project question " + d.id + ". It is a model's reading, not proof. Edit it, then tap Prepare as always.");
-        });
-        c.appendChild(use);
-      }
       if (d.last_run && d.last_run.code !== 0 && d.last_run.line) { c.appendChild(el("p", "note", "Last run: " + d.last_run.line)); }
       stream.appendChild(c);
       var back = el("button", null, "All project questions");
@@ -2942,15 +2929,48 @@
     });
     return b;
   }
+  var PRD_ASK = "\n\nPermintaan PRD (tulis di sini apa yang harus diubah dan kenapa): ";
+  function preadPrdText(d, rp) {                          // F80: the fill-in of the PRD form from a finished reading: the question, the reader's summary (or its answer), then a line for the person's own request (H38: a reading alone is no work request); cut to the server's PRD limit by code points, the request line kept
+    var sum = typeof rp.summary === "string" && rp.summary !== "";
+    var head = Array.from("Pertanyaan ke proyek: " + d.question + "\n\n" + (sum ? "Ringkasan pembaca" : "Jawaban pembaca") + " (tulisan model, belum dicek manusia):\n");
+    var tail = Array.from(PRD_ASK);
+    var body = Array.from(sum ? rp.summary : rp.answer).slice(0, Math.max(0, PRD_FILL_MAX - head.length - tail.length));
+    return head.concat(body, tail).slice(0, PRD_FILL_MAX).join("");
+  }
+  function preadPrdButton(d) {                            // F80 (Atha 2026-12-12, moved here from the project question screen): only a fill-in of the PRD form; nothing is sent, nothing starts, no source is recorded; the server's prd_ok decides whether it shows
+    var rp = d && d.report;
+    if (!d || d.prd_ok !== true || !rp || rp.withheld || typeof rp.answer !== "string" || rp.answer === "") { return null; }
+    var b = el("button", null, "Jadikan bahan PRD");
+    b.type = "button";
+    b.addEventListener("click", function () {
+      var text = preadPrdText(d, rp);
+      setMode("prd");
+      clear(repoSel);                                     // the PRD list arrives later; until then the select holds the reading's repo, and the list keeps it (loadIssues keeps the chosen value)
+      var o = el("option", null, d.repo);
+      o.value = d.repo;
+      repoSel.appendChild(o);
+      repoSel.value = d.repo;
+      message.value = text;
+      grow();
+      var back = el("button", null, "Kembali ke chat foreman");
+      back.type = "button";
+      back.addEventListener("click", function () { setMode("manager"); });
+      stream.appendChild(back);
+      showNote("Diisi dari jawaban pembaca proyek " + d.id + ". Ini bacaan model, bukan bukti. Tulis permintaanmu di baris terakhir, ubah bila perlu, lalu tekan Prepare.");
+    });
+    return b;
+  }
   var inlineReads = {};                                   // a finished reading never changes: its view is fetched once per page load
   function preadInline(row, st) {                         // 2026-12-09 (Atha: "jawaban langsung di chat, ga perlu buka dulu"): the answer of a finished reading is drawn under its step, as text, labelled
     var box = el("div", "ans");
     row.appendChild(box);
-    function full() {
+    function full(d) {
+      var fr = el("div", "actions");
+      var pb = preadPrdButton(d);
+      if (pb) { fr.appendChild(pb); }
       var fb = el("button", null, "Buka layar penuh");
       fb.type = "button";
       fb.addEventListener("click", function () { setMode("project"); showPread(st.job); });
-      var fr = el("div", "actions");
       fr.appendChild(fb);
       box.appendChild(fr);
     }
@@ -2997,7 +3017,7 @@
         rp.unknown.forEach(function (u) { say(un, "model", "belum diketahui (tulisan model)", u, "say"); });
         box.appendChild(un);
       }
-      full();
+      full(d);
     }
     if (inlineReads[st.job]) { draw(inlineReads[st.job]); return; }
     get("/api/pread/" + encodeURIComponent(st.job)).then(function (d) { if (d && d.report) { inlineReads[st.job] = d; } draw(d); }).catch(function () { box.appendChild(el("p", "note", "Jawabannya belum bisa dibaca.")); full(); });

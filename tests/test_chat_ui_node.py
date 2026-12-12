@@ -426,3 +426,22 @@ def test_the_plain_summary_sits_first_in_the_install_card_and_reads_no_model_fie
     draw = js.split("function drawInstall")[1].split("// ---- T2")[0]
     assert draw.index("card.appendChild(installPlain(d));") < draw.index('sec(card, "1. What is the purpose?")')
     assert draw.index("cardHead(card,") < draw.index("installPlain(d)")
+
+
+def test_f80_the_prd_fill_button_sits_under_the_readings_answer_and_only_fills_the_form():
+    """F80 (Atha 2026-12-12): "Jadikan bahan PRD" next to "Buka layar penuh" in the foreman chat; the old button of the project question screen is gone."""
+    out = json.loads(node(HERE / "chat_ui_smoke_prd_fill.js", APP))
+    s = out["summary"]
+    assert s["button"] and s["box"].index("Jadikan bahan PRD") < s["box"].index("Buka layar penuh")
+    assert s["after"] == ["setMode:prd", "grow"] and "POST" not in s["after"] and "PREPARE" not in s["after"] and not any(c.startswith("GET") for c in s["after"])   # nothing is sent, nothing starts
+    assert s["repo"] == "bulking-app" and s["options"] == ["bulking-app"]
+    assert s["text"] == ("Pertanyaan ke proyek: Bagaimana data makan disimpan?\n\nRingkasan pembaca (tulisan model, belum dicek manusia):\nRINGKASAN singkat"
+                         "\n\nPermintaan PRD (tulis di sini apa yang harus diubah dan kenapa): ")
+    assert s["notes"] == ["Diisi dari jawaban pembaca proyek j20261212_100000_ab12. Ini bacaan model, bukan bukti. Tulis permintaanmu di baris terakhir, ubah bila perlu, lalu tekan Prepare."]
+    assert s["back"] and s["back_calls"] == ["setMode:manager"]
+    a = out["answer_only"]
+    assert a["button"] and "Jawaban pembaca (tulisan model, belum dicek manusia):\nJAWABAN <b>lengkap</b>\n\nPermintaan PRD" in a["text"]
+    for name in ("long", "long_astral"):                                                  # cut by code points to the server's PRD limit; the person's request line survives the cut
+        assert out[name]["len"] == 4000 and out[name]["text"].endswith("Permintaan PRD (tulis di sini apa yang harus diubah dan kenapa): ")
+    for name in ("not_ok", "ok_string", "withheld", "no_answer"):
+        assert out[name]["button"] is False and "Jadikan bahan PRD" not in out[name]["box"] and "Buka layar penuh" in out[name]["box"]

@@ -102,7 +102,7 @@ Ringkas per kelas: GATE 20; TAMPIL 8; CAP 7; MODEL 7; LIM 6; PROSES 4; INFRA 2. 
 | H35 | CAP | terbuka | Konteks penulis PRD membengkak karena tiap submit yang ditolak tetap di percakapan | #892 |
 | H36 | TAMPIL | terbuka | Halaman job PRD dan issue tanpa baris kemajuan dan penanda dini | - |
 | H37 | MODEL | terbuka | Penulis PRD memutuskan sendiri "tampilan di luar lingkup" | - |
-| H38 | TAMPIL | terbuka | Tombol "Use as PRD input" mengisi jawaban riset mentah tanpa permintaan kerja | - |
+| H38 | TAMPIL | sebagian | Tombol "Use as PRD input" mengisi jawaban riset mentah tanpa permintaan kerja. F80 (2026-12-12): tombolnya pindah ke chat foreman (`Jadikan bahan PRD`) dan isiannya diakhiri baris permintaan PRD untuk ditulis Atha; ditutup setelah satu PRD nyata dari isian ini | tes node `chat_ui_smoke_prd_fill.js` (F80) |
 | H39 | PROSES | terbuka | Ukur dulu sebelum menulis: kerangka PRD murah sebelum giliran penuh | - |
 | H40 | PROSES | terbuka | Uji beban baku setiap batas atau model diganti | - |
 | H41 | TAMPIL | terbuka | Kartu rencana menampilkan "defects 23" untuk contoh yang belum dijalankan | - |
