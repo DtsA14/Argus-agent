@@ -79,7 +79,7 @@ out.acceptBody = run("calls.prepared.slice()"); run("calls.prepared.length = 0;"
 const p0 = panels()[0];
 press("Issue"); press("PRD");
 out.panelKept = panels().length === 1 && panels()[0] === p0;
-out.panelInHead = run("walk(stream, function (n) { return n.className === 'nav accept-panel'; })[0].parentNode.tag");
+out.panelInHead = run("(function () { var p = walk(stream, function (n) { return n.className === 'nav accept-panel'; })[0]; return p && p.parentNode ? p.parentNode.tag : null; })()");
 press("Setujui PRD");
 out.panelsClosed = panels().length;
 press("Kartu rencana (angka)");
@@ -158,4 +158,12 @@ press("PRD lengkap (teks teknis, bahasa Inggris)");
 out.plainUbahOpen = btn("Ubah").length;
 press("Ubah", 1);
 out.plainPrefix = ta().value;
+show(BASE, "j20261212_010000_d004");
+press("Setujui PRD");
+show({ ...BASE, queue: { id: "q8", state: "PENDING", next: null, same_version: true } }, "j20261212_010000_d004");   // a queue was made elsewhere: the button stays, the old panel goes
+out.goneWhenQueued = [btn("Setujui PRD").length, panels().length, run("acceptPanels['j20261212_010000_d004'] === undefined")];
+show(BASE, "j20261212_010000_d005");
+press("Setujui PRD");
+show({ ...BASE, job: { ...BASE.job, text_only: true } }, "j20261212_010000_d005");                                   // the same facts, but the button is hidden: the panel never shows without it
+out.goneWithItsButton = [btn("Setujui PRD").length, panels().length, run("acceptPanels['j20261212_010000_d005'] === undefined")];
 console.log(JSON.stringify(out));

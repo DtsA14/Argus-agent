@@ -35,6 +35,8 @@ function fetch() { calls.fetch++; } function prepare() { calls.prepare++; } func
 function showCard(kind, id) { calls.showCard.push(kind + ":" + id); }
 var acceptPanels = {};                                  // F71: the room puts an open accept panel back beside its button (none here: the fixture's queue is STOPPED)
 function showPlan(id) { calls.showCard.push("plan:" + id); }
+function acceptButton(job, label) { var b = el("button", "go", label); b.type = "button"; return b; }          // F71: stand-ins for the two doors (their own tests are in chat_ui_smoke_room_f71.js)
+function issueReplyBox() { var b = el("div", "nav"); b.appendChild(el("textarea", "reply")); return b; }
 `;
 const code = helpers + grab("modelLine") + "\n" + src.slice(start, end);
 const ctx = vm.createContext({ Math, String, Number, Array, JSON, Object });

@@ -79,6 +79,8 @@ def test_the_panel_is_let_go_when_the_plan_moves_on_when_hidden_and_after_a_conf
     assert out["keptOnSameReload"] == 1
     assert out["goneWhenMoved"] == [0, True] and out["goneWhenHidden"] == [0, True]
     assert out["fresh"] == [0, True, ""]                           # the fresh reload after a confirm drops the panel and the kept reply box
+    assert out["goneWhenQueued"] == [1, 0, True]                   # the plan moved on (a queue was made) while the button still shows: the old panel is let go
+    assert out["goneWithItsButton"] == [0, 0, True]                # never a panel without its button
 
 
 def test_the_live_approval_label_is_in_the_room_only_and_the_old_label_is_gone():

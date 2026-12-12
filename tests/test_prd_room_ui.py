@@ -59,6 +59,10 @@ def test_every_room_function_is_defined_inside_the_slice_and_called_from_outside
     assert re.findall(r"\b(showRoom|drawRoom|room[A-Z]\w*)\(", rest) == ["showRoom"] * 5   # the two reloads of a lost confirm answer (F71), the reload after a confirm, the PRD card's button, and (F74) the foreman step's button
     assert rest.count("showRoom(openCard, true)") == 1                                        # F71: only the reload after a confirm is fresh
     assert 'roomBtn.addEventListener("click", function () { showRoom(id); });' in rest and 'el("button", null, "Buka Ruang PRD")' in rest
+    # F71: and the slice calls out only to these (strings and comments taken out first): the page's helpers, its two doors, the PRD card and the plan card
+    code = re.sub(r"//[^\n]*", "", re.sub(r'"(?:[^"\\\n]|\\.)*"', '""', part))
+    called = set(re.findall(r"(?<![\w.$])([A-Za-z_]\w*)\s*\(", code)) - set(re.findall(r"function (\w+)\(", code)) - {"if", "for", "while", "function", "return", "switch", "catch", "typeof", "new", "else"}
+    assert called == {"Number", "String", "acceptButton", "clear", "el", "encodeURIComponent", "get", "issueReplyBox", "modelLine", "showCard", "showPlan", "stateClass", "usd"}
 
 
 def test_the_placeholders_are_disabled_labelled_soon_and_have_no_listener_in_the_source():
