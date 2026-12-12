@@ -110,10 +110,11 @@ class TopicSteps:
     CHAIN_ACTIONS = ("issue_new", "prd_new", "project_research_new")
 
     def issue_jobs(self, sessions):
-        return [j for act, j in self.chain_jobs(sessions) if act == "issue_new"]
+        return [j for act, j, _src in self.chain_jobs(sessions) if act == "issue_new"]
 
     def chain_jobs(self, sessions):
-        """The issue jobs (newest first, at most TOPIC_STEPS_MAX, each once) confirmed from one of `sessions`, read from the last 1 MiB of the chat's own audit."""
+        """(action, job, source) of the jobs (newest first, at most TOPIC_STEPS_MAX, each once) confirmed from one of `sessions`, read from the last 1 MiB of the chat's own audit. `source` is
+        {"session", "turn"}: the foreman session and the turn whose proposal the confirm came from (the turn is None when the line has no usable one); the page draws the step under that turn."""
         try:
             with open(self.a.audit_path, "rb") as f:
                 f.seek(0, os.SEEK_END)
@@ -133,7 +134,9 @@ class TopicSteps:
                 if not isinstance(job, str) or not UI_ID.fullmatch(job) or job in seen:
                     continue
                 seen.add(job)
-                out.append((r["action"], job))
+                turn = r.get("source_turn")
+                turn = turn if isinstance(turn, int) and not isinstance(turn, bool) and turn >= 0 else None
+                out.append((r["action"], job, {"session": r["source_job"], "turn": turn}))
                 if len(out) >= TOPIC_STEPS_MAX:
                     break
             except (ValueError, KeyError, TypeError, AttributeError):
@@ -173,12 +176,14 @@ class TopicSteps:
         out, listed = [], set()
         self.finals = 0
         self.items_left = ITEM_STEPS_MAX
-        for action, job_id in self.chain_jobs(sessions):
+        for action, job_id, src in self.chain_jobs(sessions):
             try:
                 step = self._one(job_id, listed) if action == "issue_new" else self._reading(job_id) if action == "project_research_new" else self._prd(job_id, listed)
             except (OSError, ValueError, KeyError, TypeError, AttributeError, ArithmeticError, rj.Refused, RecursionError):
                 step = None                                                # one hostile job file costs its own step, not the list
             if step:
+                for s in step:                                             # every step of the chain names it and the turn it was started from: the page keeps a chain together, under that turn
+                    s["chain"], s["source"] = job_id, dict(src)
                 out.extend(step)
         return out[:TOPIC_STEPS_MAX]
 
