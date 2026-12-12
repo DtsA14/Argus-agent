@@ -261,3 +261,18 @@ progress.pbar.warn::-webkit-progress-value{background:var(--warn)}progress.pbar.
 .ans summary{cursor:pointer}
 .ans .actions button{min-height:2.2rem;font-size:.9rem}
 .autocount{font-weight:600;color:var(--text)}
+
+/* the PRD room (SPEC_PRD_ROOM Rev 1): one column; done and current steps are marked by a sign and a word, not by colour alone */
+.journey{list-style:none;margin:.6rem 0 .2rem;padding:0;display:flex;flex-direction:column;gap:.2rem}
+.journey li{padding:.25rem .6rem;border-left:3px solid var(--line);font-size:.9rem}
+.journey li.done{border-left-color:var(--ok)}
+.journey li.now{border-left-color:var(--accent);font-weight:600}
+.roomtabs{display:flex;flex-wrap:wrap;gap:.4rem;margin:.6rem 0}
+.roomtabs button[aria-pressed="true"]{background:var(--line);color:var(--text);font-weight:600}
+.roompane .diff .dl{white-space:pre-wrap;overflow-wrap:anywhere}
+.roomver{margin:.4rem 0;min-height:2.5rem}
+.bubble{margin:.5rem 0;padding:.4rem .7rem;border:1px solid var(--line);border-radius:.9rem;max-width:92%}
+.bubble.human{margin-left:auto;background:color-mix(in srgb,var(--line) 55%,transparent)}
+.roomcols{display:flex;flex-direction:column;gap:.6rem}
+.roomcol h3{margin:.6rem 0 .2rem;font-size:.95rem}
+button.soon:disabled{opacity:.6;cursor:not-allowed}

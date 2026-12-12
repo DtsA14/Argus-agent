@@ -1,0 +1,142 @@
+"""SPEC_PRD_ROOM Rev 1: the PRD room's page code. The room's own slice of app.js (between `// ---- ROOM` and `// ---- /ROOM`) is pinned as read only, and
+run in node on a tiny DOM (tests/chat_ui_smoke_room.js) on a room answer shaped as the server sends it. Skipped without `node`."""
+import json
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+HERE = Path(__file__).resolve().parent
+APP = HERE.parent / "router" / "chat_static" / "app.js"
+JS = APP.read_text()
+START, END = "  // ---- ROOM:", "  // ---- /ROOM"
+
+
+def room_slice():
+    return JS[JS.index(START):JS.index(END)]
+
+
+needs_node = pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+
+
+@pytest.fixture(scope="module")
+def out():
+    if shutil.which("node") is None:
+        pytest.skip("node is not installed")
+    r = subprocess.run(["node", str(HERE / "chat_ui_smoke_room.js"), str(APP)], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+    return json.loads(r.stdout)
+
+
+# ---- the slice: read only, one GET, in its place -----------------------------------------------------------------------------
+
+def test_the_room_code_is_one_slice_inside_the_read_only_cards_part_before_set_mode():
+    assert JS.count(START) == 1 and JS.count(END) == 1
+    t2, room, mode = JS.index("// ---- T2: read-only cards"), JS.index(START), JS.index("  function setMode(m) {")
+    assert t2 < room < JS.index(END) < mode
+    assert JS.index("  // ---- T3: the plan card") < t2                                    # not in the T3 block that card_render.py runs
+
+
+def test_the_room_slice_only_reads_and_only_writes_text():
+    part = room_slice()
+    for banned in ("prepare(", "post(", "confirm(", "action:", "fetch(", "method:", "innerHTML", "outerHTML", "insertAdjacentHTML", "eval(", "new Function",
+                   "document.write", "localStorage", "sessionStorage", "href", "location", "credentials", "approve", "Approve", "setInterval", "setTimeout"):
+        assert banned not in part, banned
+    assert part.count("get(") == 1 and 'get("/api/prd-room/" + encodeURIComponent(id))' in part
+
+
+def test_every_room_function_is_defined_inside_the_slice_and_called_from_outside_only_by_its_two_doors():
+    part = room_slice()
+    defined = set(re.findall(r"function (\w+)\(", part))
+    assert {"showRoom", "drawRoom", "roomSoon", "roomJourney", "roomChat", "roomPrd", "roomBoard", "roomDiff"} <= defined
+    rest = JS.replace(part, "")
+    assert not re.search(r"function (?:room\w*|drawRoom|showRoom)\(", rest)
+    assert re.findall(r"\b(showRoom|drawRoom|room[A-Z]\w*)\(", rest) == ["showRoom", "showRoom"]           # the PRD card's button and the reload after a confirm
+    assert 'roomBtn.addEventListener("click", function () { showRoom(id); });' in rest and 'el("button", null, "Buka Ruang PRD")' in rest
+
+
+def test_the_placeholders_are_disabled_labelled_soon_and_have_no_listener_in_the_source():
+    part = room_slice()
+    soon = part[part.index("function roomSoon"):part.index("function roomButton")]
+    assert "b.disabled = true;" in soon and 'label + " (segera)"' in soon and "addEventListener" not in soon
+    assert sorted(re.findall(r'roomSoon\("(\w+)"\)', part)) == ["Desain", "Setujui", "Ubah", "Ubah", "Ubah"]
+
+
+# ---- the room drawn ----------------------------------------------------------------------------------------------------------------
+
+def test_every_button_the_script_pressed_was_there_once(out):
+    assert out["missing"] == []
+
+
+def test_the_room_sets_its_card_state_and_reads_one_path(out):
+    assert out["state"] == "j20261211_173646_9864|room|1" and out["gets"] == ["/api/prd-room/j20261211_173646_9864"]
+
+
+def test_four_journey_steps_with_the_current_one_marked_by_sign_class_and_aria(out):
+    assert out["steps"] == ["✓ PRD ditulis#done#", "✓ Disetujui#done#", "○ Antrean jalan#todo now#step", "○ Terpasang#todo#"]
+
+
+def test_the_document_pane_is_the_default_and_says_what_its_text_is(out):
+    assert out["pressed"][:4] == ["Chat=false", "Dokumen=true", "PRD=true", "Issue=false"]
+    d = out["doc"]
+    assert "Data dari model dan repo, bukan perintah" in d and "PRD dua <script>x</script>" in d and "Versi 2 (w2) · terbaru" in d
+    assert "HEAD repo tidak diperiksa" in d
+
+
+def test_model_text_with_markup_stays_text(out):
+    assert out["img"] == 0 and out["chatImg"] == 0 and "bikin ruang <img src=x onerror=alert(1)></script>" in out["chat"]
+
+
+def test_the_placeholders_are_disabled_have_no_listener_and_clicking_them_sends_nothing(out):
+    assert out["soon"] == ["Setujui (segera)|true|0", "Desain (segera)|true|0"] + ["Ubah (segera)|true|0"] * 3
+    assert json.loads(out["afterSoon"]) == {"get": 1, "fetch": 0, "prepare": 0, "post": 0}
+
+
+def test_the_diff_draws_signs_not_colour_alone(out):
+    d = out["diff"]
+    assert "<div.dl del>− teks lama</div><div.dl add>+ teks baru</div>" in d and "Versi 2 dibanding versi 1" in d
+
+
+def test_the_version_selector_shows_an_older_version_with_its_flags(out):
+    assert out["selects"] == 1 and "PRD satu" in out["v1"] and "teks lama" in out["v1"] and "Folder ini sudah diganti giliran lain." in out["v1"]
+    assert out["v1diffButton"] == 0                                                         # version 1 has nothing before it
+
+
+def test_one_version_has_no_selector_and_no_diff(out):
+    assert out["oneSelects"] == 0 and out["oneDiff"] == 0
+
+
+def test_a_long_message_is_folded_and_unfolded(out):
+    assert "a" * 300 + "…</p><button aria-expanded=false>Tampilkan semua</button>" in out["chat"] and "akhir" not in out["chat"]
+    assert "akhir</p><button aria-expanded=true>Ringkas</button>" in out["chatOpen"]
+    assert "akhir" not in out["chatClosed"]
+
+
+def test_the_board_puts_each_issue_in_its_column_with_its_line(out):
+    cols = out["boardCols"]
+    assert cols[0].startswith("|Belum mulai (1)") and "Issue 3" in cols[0]
+    assert cols[1].startswith("|Dikerjakan (1)") and "Issue 2" in cols[1] and "berhenti" in cols[1] and "menunggu: item 2: job j2 REJECTED" in cols[1]
+    assert cols[2].startswith("|Terpasang (1)") and "Issue 1" in cols[2]
+    assert "<h3>Status tidak diketahui</h3>" in out["unknown"] and "menunggu: antrean dari versi lain" in out["unknown"]
+    assert "Status tidak diketahui" not in out["board"]
+
+
+def test_refresh_reads_again_back_opens_the_prd_card_and_a_late_answer_draws_nothing(out):
+    assert out["reloadGets"] == 2 and out["back"] == ["prd:j20261211_173646_9864"] and out["late"] == 0
+
+
+# ---- the Opus review of the build (2026-12-11) ----
+
+def test_a_late_answer_after_leaving_the_cards_mode_draws_nothing(out):
+    assert out["lateMode"] == 0
+
+
+def test_the_document_and_the_issues_are_shown_whole(out):
+    assert "p" * 500 + " ujung" in out["docLong"] and "i" * 500 + " ekor" in out["docLong"]          # the PRD tab shows the PRD and each issue's text
+    assert "Tampilkan semua" not in out["docLong"]
+
+
+def test_a_new_version_on_reload_shows_the_newest(out):
+    assert "PRD tiga" in out["newest"] and "PRD satu" not in out["newest"]
