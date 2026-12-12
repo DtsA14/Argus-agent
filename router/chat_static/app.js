@@ -460,7 +460,7 @@
         c.appendChild(el("h2", null, "Started"));
         if (r.job) { fact(c, "Job", r.job); }
         if (card.action === "plan_accept") { acceptResult(c, r); }
-        c.appendChild(el("p", "note", card.action === "plan_accept" ? "You decide on each draft yourself, and on each install." : card.action === "queue_go" ? "Queue money is released up to the limit on the card. Nothing runs yet; start the first issue from the queue card in the Queue tab." : card.action === "prd_reply" ? "The writer is writing the plan again (one turn). It appears on the plan card; an approval of the old plan no longer counts." : card.action === "patch_read_run" ? "The two readers are running (a few minutes). Their notes appear on the install card." : card.action === "examples_read_run" ? "The two number readers are running (a few minutes). When they finish, press the plan's accept button again: it opens, or it offers to accept their concerns." : card.action === "examples_accept" ? "Your acceptance is recorded for the items on the card. Press the plan's accept button again." : card.action === "code_apply" ? "The command is running. It makes one commit in the repository on this machine: nothing is pushed or deployed. The job state shows on the install card." : card.action === "job_approve" ? "The code agent is running (5 to 17 minutes). Nothing is applied. When it finishes, the job shows in Decisions with an Open install card button." : card.draft_sha ? "The code agent is running (5 to 17 minutes). The result appears on the queue card; the install card then offers the readers and the install." : (card.queue && card.item) ? "The drafter is writing tests and the contract (a few minutes). The draft appears on the queue card; you still confirm it yourself." : card.action === "prd_new" && card.counts ? "The PRD about Argus is being written (one turn, text only). It appears in the Queue tab as text: there is no plan to accept and no queue." : card.action === "prd_new" ? "The PRD is being written (one turn). The result appears in the Queue tab. A refusal before the job is made (queue waiting, repo changed) shows only in the terminal. Running the queue is still done from the terminal." : card.action === "project_research_new" ? "The reader is reading a read-only copy of the project (a few minutes). The answer appears in the project list." : card.action === "research_new" ? "The result is in the research list." : (card.action.indexOf("job_") === 0 ? "Decision recorded; the job state is in the Decisions tab." : "The result is in the issue list.")));
+        c.appendChild(el("p", "note", card.action === "plan_accept" ? "You decide on each draft yourself, and on each install." : card.action === "queue_go" ? "Queue money is released up to the limit on the card. Nothing runs yet; start the first issue from the queue card in the Queue tab." : card.action === "prd_reply" ? "The writer is writing the plan again (one turn). It appears on the plan card and in the PRD room; an approval of the old plan no longer counts." : card.action === "patch_read_run" ? "The two readers are running (a few minutes). Their notes appear on the install card." : card.action === "examples_read_run" ? "The two number readers are running (a few minutes). When they finish, press the accept button again (Setujui PRD in the PRD room): it opens, or it offers to accept their concerns." : card.action === "examples_accept" ? "Your acceptance is recorded for the items on the card. Press the accept button again (Setujui PRD in the PRD room)." : card.action === "code_apply" ? "The command is running. It makes one commit in the repository on this machine: nothing is pushed or deployed. The job state shows on the install card." : card.action === "job_approve" ? "The code agent is running (5 to 17 minutes). Nothing is applied. When it finishes, the job shows in Decisions with an Open install card button." : card.draft_sha ? "The code agent is running (5 to 17 minutes). The result appears on the queue card; the install card then offers the readers and the install." : (card.queue && card.item) ? "The drafter is writing tests and the contract (a few minutes). The draft appears on the queue card; you still confirm it yourself." : card.action === "prd_new" && card.counts ? "The PRD about Argus is being written (one turn, text only). It appears in the Queue tab as text: there is no plan to accept and no queue." : card.action === "prd_new" ? "The PRD is being written (one turn). The result appears in the Queue tab. A refusal before the job is made (queue waiting, repo changed) shows only in the terminal. Running the queue is still done from the terminal." : card.action === "project_research_new" ? "The reader is reading a read-only copy of the project (a few minutes). The answer appears in the project list." : card.action === "research_new" ? "The result is in the research list." : (card.action.indexOf("job_") === 0 ? "Decision recorded; the job state is in the Decisions tab." : "The result is in the issue list.")));
         var close = el("button", null, "Close");
         close.type = "button";
         close.addEventListener("click", function () { removeCard(c); });
@@ -476,7 +476,8 @@
           c.appendChild(el("p", "note", "Status unknown, it may already be running. Check the " + (applies ? "card" : card.action === "prd_new" ? "Queue tab" : card.action === "manager_new" ? "Foreman view" : card.action === "research_new" ? "research list" : card.action === "project_research_new" ? "project list" : (card.action.indexOf("job_") === 0 ? "Decisions tab" : "issue list")) + " before trying again."));
           no.disabled = false;
           if (card.action === "plan_accept" && mode === "manager") { fastReload(); }          // a lost answer: read the steps again, they say where it got to
-          if (applies) { if (mode === "cards" && openCard !== null) { if (openKind === "install") { showInstall(openCard); } else if (openKind === "plan") { showPlan(openCard); } } else if (mode === "manager") { dropInstall(); mgr.seq++; loadManager(); } }
+          else if (card.action === "plan_accept" && mode === "cards" && openKind === "room" && openCard !== null) { showRoom(openCard); }          // F71: the room reads where it got to
+          if (applies) { if (mode === "cards" && openCard !== null) { if (openKind === "install") { showInstall(openCard); } else if (openKind === "plan") { showPlan(openCard); } else if (openKind === "room") { showRoom(openCard); } } else if (mode === "manager") { dropInstall(); mgr.seq++; loadManager(); } }
           else if (card.action === "research_new") { loadResearch(); }
           else if (card.action === "project_research_new") { loadPread(); }
           else if (card.action === "manager_new") { mgr.expect = 12; if (mode === "manager") { loadManager(); } }
@@ -556,7 +557,7 @@
         if (mode === "research") { loadResearch(); if (r.job) { showResearch(r.job); } return; }
         if (mode === "project") { loadPread(); if (r.job) { showPread(r.job); } return; }
         if (mode === "prd") { return; }
-        if (mode === "cards" && openCard !== null) { if (openKind === "queue") { showCard("queue", openCard); } else if (openKind === "install") { showInstall(openCard); } else if (openKind === "draft") { showDraft(openCard); } else if (openKind === "room") { showRoom(openCard); } else { showPlan(openCard); } return; }
+        if (mode === "cards" && openCard !== null) { if (openKind === "queue") { showCard("queue", openCard); } else if (openKind === "install") { showInstall(openCard); } else if (openKind === "draft") { showDraft(openCard); } else if (openKind === "room") { showRoom(openCard, true); } else { showPlan(openCard); } return; }
         if (mode === "decide") { if (openDecision !== null) { showDecision(openDecision); } else { loadDecisions(); } return; }
         loadIssues();
         if (r.job && mode === "issue") { showIssue(r.job, true); }
@@ -1827,9 +1828,10 @@
       stream.appendChild(d);
     }
   }
-  // ---- ROOM: the PRD room (docs/reviews/SPEC_PRD_ROOM.md Rev 1). Read only: one GET of /api/prd-room/<id>, every value from it put on the page as text.
-  // The Setujui and Ubah buttons and the Desain tab are placeholders (PENDING F71, F72): disabled, with no listener, nothing behind them.
-  var room = { id: null, data: null, tab: "prd", version: null, diff: false, open: {} };
+  // ---- ROOM: the PRD room (docs/reviews/SPEC_PRD_ROOM.md Rev 1). It reads one GET of /api/prd-room/<id>, every value from it put on the page as text; it writes nothing itself.
+  // F71 (docs/reviews/SPEC_PRD_ROOM_F71.md): Setujui PRD and the reply box are the page's existing doors (acceptButton, issueReplyBox), each a prepare and a confirmed card; the Desain tab is a placeholder (F72).
+  var room = { id: null, data: null, tab: "prd", version: null, diff: false, open: {}, reply: null, replyKey: null };
+  var ROOM_RUNNING = ["WAITING", "STOPPED", "DONE"], ROOM_REPLYABLE = ["AWAITING_HUMAN", "WRITE_FAILED"];
   var ROOM_FOLD = 160;                                     // Rev 2 (F75): the request and older turns fold past this many characters
   var ROOM_COLS = [["belum_mulai", "Belum mulai"], ["dikerjakan", "Dikerjakan"], ["terpasang", "Terpasang"]];
   function roomSoon(label) {
@@ -1855,6 +1857,27 @@
       parent.appendChild(b);
     }
   }
+  function roomCanAccept(d) {                             // an AWAITING_HUMAN plan that is not text only and whose queue is not running (a CLOSED queue comes as null and allows it, as the server does; Rev 1 R11); the server judges the rest
+    var j = d.job || {};
+    return j.text_only !== true && j.state === "AWAITING_HUMAN" && !(d.queue && ROOM_RUNNING.indexOf(d.queue.state) >= 0);
+  }
+  function roomCanReply(d) {                              // Rev 1 R3: a reply of a plan with a queue is always refused by the server (an open queue, or HEAD moved after DONE)
+    var j = d.job || {};
+    return ROOM_REPLYABLE.indexOf(j.state) >= 0 && (j.text_only === true || !d.queue);
+  }
+  function roomReplyBox(d) {                              // kept across redraws for the same job and state, so what was typed stays
+    var key = room.id + "|" + (d.job ? d.job.state : "") + "|" + String(d.latest);       // a new version or state gives a fresh box
+    if (!room.reply || room.replyKey !== key) {
+      room.reply = issueReplyBox(room.id, [], "prd_reply", { label: ["Jawab penulis PRD atau minta ubah", "Penulis PRD menulis ulang PRD (satu giliran, ada biaya kecil)." + (d.job && d.job.text_only === true ? "" : " Persetujuan PRD lama tidak berlaku lagi.")],
+        placeholder: "Tulis jawaban atau apa yang mau diubah", aria: "Balasan ke penulis PRD", button: "Siapkan balasan" });
+      room.replyKey = key;
+    }
+    return room.reply;
+  }
+  function roomUbah(n) {                                  // sends nothing: the PRD tab, the box started with "Issue n: " when empty (n is the answer's issue number); the focus is not moved (the page moves it only in the drawer)
+    return roomButton("Ubah", null, function () { room.tab = "prd"; room.version = null; room.diff = false; drawRoom(); if (room.reply && room.reply.prefill) { room.reply.prefill(n); } });
+  }
+  function roomFacts(d) { return [d.job ? d.job.state : "", d.queue ? d.queue.id : "", d.queue ? d.queue.state : "", String(d.latest)].join("|"); }      // a new version counts too: the panel's acks were built from the old one
   function roomJourney(j) {
     var ol = el("ol", "journey");
     (j.steps || []).forEach(function (s, k) {
@@ -1916,16 +1939,16 @@
       box.appendChild(roomButton("Bandingkan dengan versi sebelumnya", room.diff, function () { room.diff = !room.diff; drawRoom(); }));
       if (room.diff) { box.appendChild(el("p", "small", "Versi " + entry.version + " dibanding versi " + entry.against + ": + baris baru, − baris hilang.")); roomDiff(box, entry); return; }
     }
-    if (v.plain === true) { roomPlain(v, box); return; }               // SPEC_PRD_PLAIN D: a bound version whose every item has the writer's plain explanation
+    var ubah = roomCanReply(d) && v.version === d.latest;               // F71 Rev 1 R7: only on the newest readable version (the writer rewrites the newest)
+    if (v.plain === true) { roomPlain(v, box, ubah); return; }         // SPEC_PRD_PLAIN D: a bound version whose every item has the writer's plain explanation
     box.appendChild(el("span", "tag", MODEL + ": PRD"));
     box.appendChild(el("p", "msg", v.prd_md || ""));                   // the document is shown whole (Rev 0 C); only the conversation folds
-    box.appendChild(roomSoon("Ubah"));
     (v.items || []).forEach(function (it) {
       var c = el("article", "card");
       c.appendChild(el("h2", null, "Issue " + it.n));
       c.appendChild(el("span", "tag", MODEL + ":"));
       c.appendChild(el("p", "msg", it.text || it.title || ""));
-      c.appendChild(roomSoon("Ubah"));
+      if (ubah) { c.appendChild(roomUbah(it.n)); }
       box.appendChild(c);
     });
   }
@@ -1936,7 +1959,7 @@
     parent.appendChild(b);
     if (open) { var inner = el("div", "roomfold"); fill(inner); parent.appendChild(inner); }
   }
-  function roomPlain(v, box) {                              // the writer's plain Indonesian per issue first; the technical English text the agent works from behind folds
+  function roomPlain(v, box, ubah) {                              // the writer's plain Indonesian per issue first; the technical English text the agent works from behind folds
     box.appendChild(el("h2", null, "Yang akan dikerjakan"));
     box.appendChild(el("p", "note", "Penjelasan dari penulis PRD. Yang dikerjakan agen adalah detail teknisnya."));
     (v.items || []).forEach(function (it) {
@@ -1949,16 +1972,15 @@
         inner.appendChild(el("span", "tag", MODEL + ":"));
         inner.appendChild(el("p", "msg", it.text || it.title || ""));
       });
-      c.appendChild(roomSoon("Ubah"));
+      if (ubah) { c.appendChild(roomUbah(it.n)); }                      // F71: Ubah starts the reply box with this issue's number
       box.appendChild(c);
     });
     roomFold(box, "p|" + v.version, "PRD lengkap (teks teknis, bahasa Inggris)", function (inner) {
       inner.appendChild(el("span", "tag", MODEL + ": PRD"));
       inner.appendChild(el("p", "msg", v.prd_md || ""));
-      inner.appendChild(roomSoon("Ubah"));
     });
   }
-  function roomIssueCard(it) {
+  function roomIssueCard(it, ubah) {
     var c = el("article", "card" + (it.stopped ? " stale" : ""));
     c.appendChild(el("h2", null, "Issue " + it.n));
     if (it.title) { modelLine(c, it.title, "msg"); }
@@ -1967,17 +1989,17 @@
     if (it.stopped) { r.appendChild(el("span", "note", "berhenti")); }
     c.appendChild(r);
     if (it.waiting_for) { c.appendChild(el("p", "small", "menunggu: " + it.waiting_for)); }
-    c.appendChild(roomSoon("Ubah"));
+    if (ubah) { c.appendChild(roomUbah(it.n)); }
     return c;
   }
   function roomBoard(d, box) {
-    var all = d.issues || [];
+    var all = d.issues || [], ubah = roomCanReply(d);
     if (!all.length) { box.appendChild(el("p", "muted", "Belum ada issue.")); return; }
     var unknown = all.filter(function (it) { return it.status === "tidak_diketahui"; });
     if (unknown.length) {
       var u = el("div", "roomcol");
       u.appendChild(el("h3", null, "Status tidak diketahui"));
-      unknown.forEach(function (it) { u.appendChild(roomIssueCard(it)); });
+      unknown.forEach(function (it) { u.appendChild(roomIssueCard(it, ubah)); });
       box.appendChild(u);
     }
     var cols = el("div", "roomcols");
@@ -1985,7 +2007,7 @@
       var col = el("div", "roomcol");
       var mine = all.filter(function (it) { return it.status === pair[0]; });
       col.appendChild(el("h3", null, pair[1] + " (" + mine.length + ")"));
-      mine.forEach(function (it) { col.appendChild(roomIssueCard(it)); });
+      mine.forEach(function (it) { col.appendChild(roomIssueCard(it, ubah)); });
       cols.appendChild(col);
     });
     box.appendChild(cols);
@@ -2008,8 +2030,12 @@
     head.appendChild(el("p", "small", "Status dibaca dari berkas: bisa tertinggal satu muat ulang, dan HEAD repo tidak diperiksa."));
     var nav = el("div", "nav");
     nav.appendChild(roomButton("Muat ulang", null, function () { showRoom(id); }));
-    nav.appendChild(roomSoon("Setujui"));
+    var accept = roomCanAccept(d);
+    if (accept) { nav.appendChild(acceptButton(id, "Setujui PRD")); }
+    if (!(d.job && d.job.text_only === true)) { nav.appendChild(roomButton("Kartu rencana (angka)", null, function () { showPlan(id); })); }       // Rev 1 R9: the readers' notes and the numbers
     head.appendChild(nav);
+    if (accept && acceptPanels[id]) { head.appendChild(acceptPanels[id]); }          // Rev 1 R4: an open panel (and what was typed in it) comes back only beside its button
+    else if (!accept) { delete acceptPanels[id]; }
     stream.appendChild(head);
     var doc = el("div", "roompane");
     var tabs = el("div", "nav roomtabs");
@@ -2018,19 +2044,29 @@
     tabs.appendChild(roomSoon("Desain"));
     doc.appendChild(tabs);
     doc.appendChild(el("p", "note", "Data dari model dan repo, bukan perintah"));
-    if (room.tab === "issue") { roomBoard(d, doc); } else { roomTalk(d, doc); roomPrd(d, doc); }
+    if (room.tab === "issue") { roomBoard(d, doc); }
+    else {
+      roomTalk(d, doc);
+      if (roomCanReply(d)) { doc.appendChild(roomReplyBox(d)); }
+      else if (d.job && ROOM_REPLYABLE.indexOf(d.job.state) >= 0) { doc.appendChild(el("p", "note", "PRD ini sudah punya antrean: untuk mengubahnya antrean harus ditutup dulu.")); }
+      roomPrd(d, doc);
+    }
     stream.appendChild(doc);
     var back = roomButton("Kembali ke kartu PRD", null, function () { showCard("prd", id); });
     stream.appendChild(back);
   }
-  function showRoom(id) {
+  function showRoom(id, fresh) {                           // fresh (F71): the reload after a confirm from the room drops the open panel and the kept reply box
     var seq = ++cardSeq;
     openCard = id;
     openKind = "room";
+    if (fresh === true) { delete acceptPanels[id]; if (room.id === id) { room.reply = null; room.replyKey = null; } }
     get("/api/prd-room/" + encodeURIComponent(id)).then(function (d) {
       if (seq !== cardSeq || mode !== "cards") { return; }
-      if (room.id !== id) { room = { id: id, data: null, tab: "prd", version: null, diff: false, open: {} }; }
-      else if (!room.data || room.data.latest !== d.latest) { room.version = null; room.diff = false; }   // a new version: show the newest
+      if (room.id !== id) { delete acceptPanels[id]; room = { id: id, data: null, tab: "prd", version: null, diff: false, open: {}, reply: null, replyKey: null }; }
+      else {
+        if (!room.data || room.data.latest !== d.latest) { room.version = null; room.diff = false; }   // a new version: show the newest
+        if (room.data && roomFacts(room.data) !== roomFacts(d)) { delete acceptPanels[id]; }          // Rev 1 R4: the plan or its queue moved on: a panel built from the old state is let go
+      }
       room.data = d;
       drawRoom();
     }).catch(function () {
@@ -2636,20 +2672,29 @@
   function anyProgress(m) { return (m.topic_steps || []).some(function (st) { return !!st.progress; }); }
   var STEP_LABEL = { issue_start: "Start the code job", job_approve: "Send the draft to the agent", patch_read_run: "Read the patch with two models" };
   var replyNodes = {};                                    // F50: job|state|act -> its reply box, re-attached at a redraw so what was typed stays
-  function issueReplyBox(job, extra, action) {           // action: issue_reply (the issue writer) or prd_reply (the PRD writer); the body is the job and the typed message, nothing else                          // F48: the reply to the issue writer, inside the topic; it only asks for the card of `issue_reply` (a typed message), the card is confirmed as before
-    var box = el("div", "nav");
+  function issueReplyBox(job, extra, action, opts) {     // action: issue_reply (the issue writer) or prd_reply (the PRD writer); the body is the job and the typed message, nothing else                          // F48: the reply to the issue writer, inside the topic; it only asks for the card of `issue_reply` (a typed message), the card is confirmed as before
+    var box = el("div", "nav");                           // opts (F71, the PRD room): {label (a line or a list of lines), placeholder, aria, button}; then box.prefill(n) may start an empty box with "Issue n: " (n an integer, never model text)
+    if (opts && opts.label) { [].concat(opts.label).forEach(function (t) { box.appendChild(el("p", "note", t)); }); }
     var ta = el("textarea", "reply");
     ta.rows = 3;
-    ta.placeholder = "Answer or correct the writer";
-    ta.setAttribute("aria-label", "Reply to the issue writer");
-    var b = el("button", null, "Prepare reply");
+    ta.placeholder = (opts && opts.placeholder) || "Answer or correct the writer";
+    ta.setAttribute("aria-label", (opts && opts.aria) || "Reply to the issue writer");
+    var b = el("button", null, (opts && opts.button) || "Prepare reply");
     b.type = "button";
     b.disabled = true;
-    ta.addEventListener("input", function () { b.disabled = ta.value.trim().length === 0; });
+    var check = function () { var t = ta.value.trim(); b.disabled = t.length === 0 || (!!opts && /^Issue \d+:$/.test(t)); };      // F71: a prefix alone is never prepared
+    ta.addEventListener("input", check);
+    if (opts) {
+      box.prefill = function (n) {
+        if (typeof n !== "number" || !Number.isInteger(n) || n < 1) { return; }
+        if (ta.value.trim() === "") { ta.value = "Issue " + n + ": "; }
+        check();
+      };
+    }
     b.addEventListener("click", function () { if (!b.disabled) { prepare({ action: action === "prd_reply" ? "prd_reply" : "issue_reply", job: job, message: ta.value }); } });
     var line = el("div", "actions");
     line.appendChild(b);
-    (Array.isArray(extra) ? extra : (extra ? [extra] : [])).forEach(function (x) { line.appendChild(x); });      // F49: the step's own button sits beside "Prepare reply" (F60: and the composite accept button)
+    (Array.isArray(extra) ? extra : (extra ? [extra] : [])).forEach(function (x) { line.appendChild(x); });      // F49: the step's own button sits beside "Prepare reply"
     box.appendChild(ta);
     box.appendChild(line);
     return box;
@@ -2758,9 +2803,8 @@
     });
     panel.appendChild(go);
   }
-  function acceptButton(st) {                             // beside "Prepare reply": asks the server whether the three commands may run now (the same builders and the daily cap), then shows what it needs
-    var job = st.kind === "prd" ? st.job : st.prd;
-    var b = el("button", "go", "Accept plan");
+  function acceptButton(job, label) {                     // F71: the PRD room's Setujui PRD (it was the topic's accept button, F60): asks the server whether the three commands may run now (the same builders and the daily cap), then shows what it needs
+    var b = el("button", "go", label);
     b.type = "button";
     b.addEventListener("click", function () {
       var panel = acceptPanels[job];
@@ -2840,15 +2884,23 @@
     b.addEventListener("click", function () { setMode("cards"); showRoom(id); });
     return b;
   }
+  function stepRoomHint(st, hasQueue) {                      // F71 (Rev 1 R6): one line beside "Buka Ruang PRD" saying what waits there; the page's own fixed words
+    if (st.writer && (st.writer.questions || []).length && !(st.kind === "prd" && hasQueue[st.job])) { return "Penulis PRD bertanya, jawab di Ruang PRD."; }      // with a queue the room has no box to answer in
+    if (st.kind === "prd" && st.state === "WRITE_FAILED") { return "Penulis PRD gagal menulis; balas di Ruang PRD untuk mencoba lagi."; }
+    if (st.kind === "prd" && st.act === "plan") { return "Setujui atau minta ubah di Ruang PRD."; }
+    if (st.kind === "queue" && st.act === "plan") { return "Setujui di Ruang PRD."; }
+    if (st.kind === "prd" && st.writer && st.writer.can_reply && !hasQueue[st.job]) { return "Jawab atau minta ubah di Ruang PRD."; }
+    return null;
+  }
   function topicStepsBox(items, banner) {                 // SPEC_FOREMAN_STEPS D1 and F48: the issue and code steps of this topic as plain summaries (a title, one sentence, what the writer said); the codes and the cost are in a fold
     var box = el("div", "nextsteps");
     box.appendChild(el("h3", null, "Steps of this topic"));
     if (banner) { box.appendChild(el("p", "note banner", banner)); }
     var instJob = pickInstall(items);
     progressNodes = {};
-    var keepReply = {}, keepAccept = {};
-    var running = {};                                      // F61: a PRD whose queue is already running (a queue step of it that no longer waits for the plan card) offers no accept button
-    items.forEach(function (q) { if (q.kind === "queue" && q.prd && q.act !== "plan") { running[q.prd] = true; } });
+    var keepReply = {};
+    var hasQueue = {};                                     // F71: a PRD with a queue step in the list (its reply would be refused while the queue is open)
+    items.forEach(function (q) { if (q.kind === "queue" && q.prd) { hasQueue[q.prd] = true; } });
     var gOf = [], gi = -1, doneG = {}, groupRows = {};     // F62: the steps come as [PRD, its queue, its issues] groups, newest group first; a group whose queue is DONE is folded, the others read oldest to newest
     items.forEach(function (s0, i) { if (s0.kind === "prd" || gi < 0) { gi++; } gOf[i] = gi; if (s0.kind === "queue" && s0.state === "DONE") { doneG[gi] = true; } });
     items.forEach(function (st, idx) {
@@ -2864,17 +2916,13 @@
       }
       var goBtn = null;
       if (STEP_BODY[st.act]) { goBtn = el("button", "go", STEP_LABEL[st.act]); goBtn.type = "button"; goBtn.addEventListener("click", function () { showStepCard(st); }); }
-      var accBtn = (st.act === "plan" && !running[st.kind === "prd" ? st.job : st.prd] && ((st.kind === "prd" && st.state === "AWAITING_HUMAN") || (st.kind === "queue" && st.prd))) ? acceptButton(st) : null;      // F60
-      if (accBtn) { keepAccept[st.kind === "prd" ? st.job : st.prd] = true; }
-      if (st.writer && st.writer.can_reply && !doneG[gOf[idx]]) {
+      if (st.kind !== "prd" && st.writer && st.writer.can_reply && !doneG[gOf[idx]]) {          // F71: the PRD writer is answered and its plan accepted in the PRD room; here only the issue writer keeps its box
         var rk = st.job + "|" + st.state + "|" + st.act;
         keepReply[rk] = true;
-        if (!replyNodes[rk]) { replyNodes[rk] = issueReplyBox(st.job, [goBtn, accBtn].filter(Boolean), st.kind === "prd" ? "prd_reply" : "issue_reply"); }
+        if (!replyNodes[rk]) { replyNodes[rk] = issueReplyBox(st.job, [goBtn].filter(Boolean), "issue_reply"); }
         row.appendChild(replyNodes[rk]);
       }
-      else if (goBtn || accBtn) { var arow = el("div", "actions"); if (goBtn) { arow.appendChild(goBtn); } if (accBtn) { arow.appendChild(accBtn); } row.appendChild(arow); }
-      var panelJob = st.kind === "prd" ? st.job : st.kind === "queue" ? st.prd : null;
-      if (accBtn && panelJob && acceptPanels[panelJob]) { row.appendChild(acceptPanels[panelJob]); }
+      else if (goBtn) { var arow = el("div", "actions"); arow.appendChild(goBtn); row.appendChild(arow); }
       if ((st.next === "queue_step" || st.next === "draft_approve") && typeof st.next_n === "number" && !doneG[gOf[idx]]) {          // F65: the queue card's one button, here; the body is the queue id and nothing else, the card that comes is the queue card's own
         var nb = el("button", "go", st.next === "queue_step" ? "Start issue " + st.next_n : "Accept draft of issue " + st.next_n);
         nb.type = "button";
@@ -2883,17 +2931,22 @@
         nrow.appendChild(nb);
         row.appendChild(nrow);
       }
-      var roomId = st.kind === "prd" ? st.job : null;        // F74: beside the plan card's link when there is one, else on its own row
-      if ((st.act === "plan" || st.act === "queue") && !doneG[gOf[idx]]) {         // F54, first stage: the money and approval forms are the Queue view's own; the step opens that card (the card's buttons are unchanged)
-        var lk = el("button", null, st.act === "plan" ? "Open the plan card" : "Open the queue card");
+      var roomId = st.kind === "prd" ? st.job : (st.kind === "queue" && st.act === "plan" && st.prd) ? st.prd : null;        // F74, F71: the PRD step, and a queue step that still waits for the plan, open the PRD room (accept and answer are there)
+      if (st.act === "queue" && !doneG[gOf[idx]]) {         // F54, first stage: the queue's forms are the Queue view's own; the step opens that card (the card's buttons are unchanged)
+        var lk = el("button", null, "Open the queue card");
         lk.type = "button";
-        lk.addEventListener("click", function () { setMode("cards"); if (st.act === "plan") { showPlan(st.prd || st.job); } else { showCard("queue", st.job); } });
+        lk.addEventListener("click", function () { setMode("cards"); showCard("queue", st.job); });
         var lrow = el("div", "actions");
         lrow.appendChild(lk);
-        if (roomId) { lrow.appendChild(openRoomButton(roomId)); roomId = null; }
         row.appendChild(lrow);
       }
-      if (roomId) { var rrow = el("div", "actions"); rrow.appendChild(openRoomButton(roomId)); row.appendChild(rrow); }
+      if (roomId) {
+        var rrow = el("div", "actions");
+        rrow.appendChild(openRoomButton(roomId));
+        var hint = stepRoomHint(st, hasQueue);
+        if (hint) { rrow.appendChild(el("span", "note", hint)); }
+        row.appendChild(rrow);
+      }
       if (st.act === "install") {
         if (st.job === instJob) { row.appendChild(installBox(st)); }
         else { var ib = el("button", null, "Show the install card"); ib.type = "button"; ib.addEventListener("click", function () { installWanted = st.job; dropInstall(); renderManager(); }); row.appendChild(ib); }
@@ -2912,7 +2965,6 @@
       box.appendChild(fd);
     }
     live.forEach(function (k) { groupRows[k].forEach(function (r) { box.appendChild(r); }); });          // the newest group last, next to the composer
-    Object.keys(acceptPanels).forEach(function (k) { if (!keepAccept[k]) { delete acceptPanels[k]; } });      // a panel of a plan that is gone or has moved on is let go
     Object.keys(replyNodes).forEach(function (k) { if (!keepReply[k]) { delete replyNodes[k]; } });      // a reply box of a step that is gone or has moved on is let go
     return box;
   }

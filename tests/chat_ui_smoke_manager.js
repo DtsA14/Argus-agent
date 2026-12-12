@@ -60,7 +60,7 @@ var mgr = { job: null, data: null, seq: 0, epoch: 0, sending: false, stuck: fals
 `;
 const listItem = src.match(/  var LIST_ITEM = .*;\n/)[0] + src.match(/  var autoState = .*;.*\n/)[0] + src.match(/  var AUTO_SECONDS = .*;\n/)[0] + src.match(/  var AFFIRM_WORDS = .*;\n/)[0];
 const stepVars = src.slice(src.indexOf("  var stepSeen = {};"), src.indexOf("  function topicStepsBox("));      // the real state, the three bodies, stepKey and showStepCard
-const code = helpers + listItem + stepVars + ["openRoomButton", "topicStepsBox", "stepsAfterRender", "changeView", "showIssue", "loadIssues", "proposalBody", "issueReplyBox", "fastReload", "formatText", "inlineFmt", "cardOnScreen", "proposalEditor", "scheduleProgress", "progressSig", "updateProgress", "anyProgress"].map((n) => { try { return grab(n); } catch (e) { return "function " + n + "() {}"; } }).join("\n") + ["timeLeft", "isAffirmation", "autoLine", "autoKey", "newestEntry", "startAuto", "autoCountdown", "typedYes", "proposalBox", "nextStepsBox", "continueCard", "newTopicCard", "renderManager", "sendTurn", "pollManager", "loadManager"].map(grab).join("\n");
+const code = helpers + listItem + stepVars + ["openRoomButton", "stepRoomHint", "topicStepsBox", "stepsAfterRender", "changeView", "showIssue", "loadIssues", "proposalBody", "issueReplyBox", "fastReload", "formatText", "inlineFmt", "cardOnScreen", "proposalEditor", "scheduleProgress", "progressSig", "updateProgress", "anyProgress"].map((n) => { try { return grab(n); } catch (e) { return "function " + n + "() {}"; } }).join("\n") + ["timeLeft", "isAffirmation", "autoLine", "autoKey", "newestEntry", "startAuto", "autoCountdown", "typedYes", "proposalBox", "nextStepsBox", "continueCard", "newTopicCard", "renderManager", "sendTurn", "pollManager", "loadManager"].map(grab).join("\n");
 const ctx = vm.createContext({ Math, String, Array, JSON, Object, Promise });
 vm.runInContext(code, ctx);
 const run = (s) => vm.runInContext(s, ctx);
@@ -315,7 +315,7 @@ function stepScenarios() {
   run("mgr.sig = null; timers.length = 0;");
   // F54, first stage: the PRD, its queue and the issues of the queue as steps; the money and approval forms stay on the Queue view's cards and the step only opens them
   const WRP = { say: "Ini rencananya.", questions: ["Boleh?"], can_reply: true };
-  const prdSteps = [STEP({ job: "jPRD", kind: "prd", state: "AWAITING_HUMAN", act: "plan", sha12: undefined, text: "The plan is ready.", writer: WRP }),
+  const prdSteps = [STEP({ job: "jPRD", kind: "prd", state: "AWAITING_HUMAN", act: null, sha12: undefined, text: "The plan is ready.", writer: WRP }),       // a PRD with a queue: the server gives act null
     STEP({ job: "qQ1", kind: "queue", state: "PENDING", act: "plan", prd: "jPRD", sha12: undefined, text: "The plan is accepted." }),
     STEP({ job: "qQ1", kind: "queue", state: "WAITING", act: "queue", prd: "jPRD", sha12: undefined, text: "The queue is going." }),
     STEP({ job: "jIT1", kind: "item", queue: "qQ1", n: 2, state: "AGENT_RUNNING", act: null, sha12: undefined, text: "The agent is writing the code.", progress: { line: "Writing the code." } })];
@@ -323,24 +323,34 @@ function stepScenarios() {
   const linkBtns = walkPred(run("stream"), (n) => n.tag === "button" && /^Open the (plan|queue) card$/.test(n.text));
   out.prdLinks = linkBtns.map((b) => b.text);
   const modesP = run("modes.length");
-  linkBtns[0].listeners.click(); linkBtns[1].listeners.click(); linkBtns[2].listeners.click();
+  linkBtns.forEach((b) => b.listeners.click());
   out.prdOpened = [run("JSON.stringify(modes.slice(" + modesP + "))"), run("JSON.stringify(shownPlan)"), run("JSON.stringify(shownCard)")];
-  // F74: the PRD step's room button sits beside its plan card link; a queue or issue step has none
+  // F74, F71: the PRD step and the queue step that waits for the plan each get one room button, with a line saying what waits in the room; no PRD reply box, no accept button on a step
+  const roomRows = () => walkPred(run("stream"), (n) => n.className === "actions" && n.children.some((c) => c.text === "Buka Ruang PRD")).map((n) => n.children.map((c) => c.text).join("|"));
   const roomBtns = walkPred(run("stream"), (n) => n.tag === "button" && n.text === "Buka Ruang PRD");
   out.roomBtns = roomBtns.length;
-  out.roomBeside = walkPred(run("stream"), (n) => n.className === "actions" && n.children.map((c) => c.text).join("|") === "Open the plan card|Buka Ruang PRD").length;
+  out.roomRows = roomRows();
+  out.prdBoxes = walkPred(run("stream"), (n) => n.tag === "textarea").length;
+  out.prdOldButtons = walkPred(run("stream"), (n) => n.tag === "button" && /^(Prepare reply|Accept plan|Setujui PRD)$/.test(n.text)).length;
   const modesR = run("modes.length"), prepRm = run("prepared.length"), postRm = run("posted.length");
   roomBtns.forEach((b) => b.listeners.click());
   out.roomOpened = [run("JSON.stringify(modes.slice(" + modesR + "))"), run("JSON.stringify(shownRoom)"), run("prepared.length") - prepRm, run("posted.length") - postRm];
-  const prepP = run("prepared.length");
-  const rbox = walkPred(run("stream"), (n) => n.tag === "textarea")[0], rgo = walkPred(run("stream"), (n) => n.tag === "button" && n.text === "Prepare reply")[0];
-  rbox.value = "ya boleh"; rbox.listeners.input(); rgo.listeners.click();
-  out.prdReply = run("prepared.slice(" + prepP + ")"); run("prepared.length = " + prepP + ";");
-  out.prdNoAuto = run("prepared.length") - prepP;
   run("modes.length = " + modesP + "; shownPlan.length = 0; shownCard.length = 0; shownRoom.length = 0;");
-  // F74: a PRD step that is not at the plan (the writer still asks) gets the button on its own row
-  draw2([STEP({ job: "jPRD2", kind: "prd", state: "AWAITING_HUMAN", act: null, sha12: undefined, text: "The writer asks.", writer: { say: "Satu?", questions: [], can_reply: false } })]);
-  out.roomAlone = walkPred(run("stream"), (n) => n.className === "actions" && n.children.length === 1 && n.children[0].text === "Buka Ruang PRD").length;
+  // F71 (Rev 1 R6): which line stands beside the room button, case by case
+  const P = (o) => STEP(Object.assign({ job: "jH", kind: "prd", state: "AWAITING_HUMAN", act: null, sha12: undefined, text: "x", writer: { say: "ok", questions: [], can_reply: true } }, o));
+  out.roomHints = {
+    asks: (draw2([P({ act: "plan", writer: { say: "?", questions: ["Satu?"], can_reply: true } })]), roomRows()),
+    asksWithQueue: (draw2([P({ writer: { say: "?", questions: ["Satu?"], can_reply: true } }), STEP({ job: "qH", kind: "queue", state: "WAITING", act: "queue", prd: "jH", sha12: undefined, text: "y" })]), roomRows()),
+    failed: (draw2([P({ state: "WRITE_FAILED", act: "plan", writer: { say: "", questions: [], can_reply: true } })]), roomRows()),
+    plan: (draw2([P({ act: "plan" })]), roomRows()),
+    reply: (draw2([P({})]), roomRows()),
+    replyWithQueue: (draw2([P({}), STEP({ job: "qH", kind: "queue", state: "WAITING", act: "queue", prd: "jH", sha12: undefined, text: "y" })]), roomRows()),
+    writing: (draw2([P({ state: "WRITING", writer: { say: "", questions: [], can_reply: false } })]), roomRows()),
+    queuePlan: (draw2([STEP({ job: "qH", kind: "queue", state: "PENDING", act: "plan", prd: "jH", sha12: undefined, text: "y" })]), roomRows()),
+    queueNoPrd: (draw2([STEP({ job: "qH", kind: "queue", state: "PENDING", act: "plan", sha12: undefined, text: "y" })]), roomRows()),
+    queueGoing: (draw2([STEP({ job: "qH", kind: "queue", state: "WAITING", act: "queue", prd: "jH", sha12: undefined, text: "y" })]), roomRows()),
+  };
+  out.roomHintBoxes = (draw2([P({ act: "plan", writer: { say: "?", questions: ["Satu?"], can_reply: true } })]), walkPred(run("stream"), (n) => n.tag === "textarea").length);
   // F49: the step's own button sits beside "Prepare reply"; the labels name what the card does; a model's reply is laid out neatly and every character stays a text node
   const W2 = { say: "ok", questions: [], can_reply: true };
   out.sideBySide = draw2([STEP({ job: "jI5", kind: "issue", state: "AWAITING_HUMAN", act: "issue_start", sha12: undefined, text: "x", writer: W2 })]);
