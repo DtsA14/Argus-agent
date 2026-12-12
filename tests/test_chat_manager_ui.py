@@ -448,42 +448,57 @@ def test_the_progress_code_derives_nothing_and_only_changes_text_nodes():
 # ---- F54, first stage: the PRD, its queue and the issues of the queue as steps ---------------------------------------------------------
 
 @needs_node
-def test_the_prd_queue_and_item_steps_have_their_own_titles_and_open_the_queue_views_cards_for_the_money(out):
+def test_the_prd_queue_and_item_steps_have_their_own_titles_and_only_a_going_queue_opens_the_queue_card(out):
     h = out["prdHtml"]
     assert "<p.step-title>PRD writer</p>" in h and h.count("<p.step-title>Queue</p>") == 2 and "<p.step-title>Queue issue 2</p>" in h
-    assert out["prdLinks"] == ["Open the plan card", "Open the plan card", "Open the queue card"]
+    assert out["prdLinks"] == ["Open the queue card"]                             # F71: no "Open the plan card" on a PRD or PENDING queue step; the room takes it
     modes, plans, cards = (json.loads(x) for x in out["prdOpened"])
-    assert modes == ["cards", "cards", "cards"] and plans == ["jPRD", "jPRD"] and cards == [["queue", "qQ1"]]            # a queue step opens its PRD's plan card (the money is there), a queue card by its own id
+    assert modes == ["cards"] and plans == [] and cards == [["queue", "qQ1"]]
     assert "<p.progress>Writing the code.</p>" in h
 
 
 @needs_node
-def test_the_prd_writers_reply_is_the_prd_reply_body_and_no_money_card_comes_by_itself(out):
-    assert [json.loads(x) for x in out["prdReply"]] == [{"action": "prd_reply", "job": "jPRD", "message": "ya boleh"}]
-    assert out["prdNoAuto"] == 0
+def test_f71_a_prd_step_has_no_reply_box_and_no_accept_or_reply_button(out):
+    assert out["prdBoxes"] == 0 and out["prdOldButtons"] == 0 and out["roomHintBoxes"] == 0
 
 
 @needs_node
-def test_f74_a_prd_step_has_one_room_button_beside_its_plan_link_that_opens_the_room_and_sends_nothing(out):
-    assert out["roomBtns"] == 1 and out["roomBeside"] == 1                    # only the PRD step; the queue and issue steps get none
+def test_f74_f71_the_prd_step_and_the_pending_queue_step_open_the_room_and_send_nothing(out):
+    assert out["roomBtns"] == 2
+    assert out["roomRows"] == ["Buka Ruang PRD|Penulis PRD bertanya, jawab di Ruang PRD.", "Buka Ruang PRD|Setujui di Ruang PRD."]
     modes, rooms = json.loads(out["roomOpened"][0]), json.loads(out["roomOpened"][1])
-    assert modes == ["cards"] and rooms == ["jPRD"]
-    assert out["roomOpened"][2] == 0 and out["roomOpened"][3] == 0           # no prepare body, no POST: the room is one read-only GET
-    assert out["roomAlone"] == 1                                              # a PRD step with no plan link still gets the button, on its own row
+    assert modes == ["cards", "cards"] and rooms == ["jPRD", "jPRD"]                # a PENDING queue step opens its PRD's room, not the queue
+    assert out["roomOpened"][2] == 0 and out["roomOpened"][3] == 0                 # no prepare body, no POST: the room is one read-only GET
 
 
-def test_f74_the_room_button_is_ui_only_and_keyed_on_the_prd_kind():
+@needs_node
+def test_f71_the_line_beside_the_room_button_says_what_waits_in_the_room(out):
+    r = out["roomHints"]
+    assert r["asks"] == ["Buka Ruang PRD|Penulis PRD bertanya, jawab di Ruang PRD."]                     # a question wins over the plan line
+    assert r["failed"] == ["Buka Ruang PRD|Penulis PRD gagal menulis; balas di Ruang PRD untuk mencoba lagi."]
+    assert r["plan"] == ["Buka Ruang PRD|Setujui atau minta ubah di Ruang PRD."]
+    assert r["reply"] == ["Buka Ruang PRD|Jawab atau minta ubah di Ruang PRD."]
+    assert r["replyWithQueue"] == ["Buka Ruang PRD"]                                # a queue exists: the PRD can't be changed, so no "minta ubah"
+    assert r["writing"] == ["Buka Ruang PRD"]
+    assert r["queuePlan"] == ["Buka Ruang PRD|Setujui di Ruang PRD."]
+    assert r["queueNoPrd"] == [] and r["queueGoing"] == []
+
+
+def test_f74_f71_the_room_button_is_ui_only_and_keyed_on_the_prd_or_a_pending_queue():
     fn = JS.split("function openRoomButton(id) {")[1].split("\n  }\n")[0]
     assert 'setMode("cards"); showRoom(id);' in fn and "prepare(" not in fn and "post(" not in fn and "fetch(" not in fn
     box = JS.split("function topicStepsBox(items, banner) {")[1].split('if (st.act === "install") {')[0]
-    assert 'var roomId = st.kind === "prd" ? st.job : null;' in box and box.count("openRoomButton(roomId)") == 2
+    assert 'var roomId = st.kind === "prd" ? st.job : (st.kind === "queue" && st.act === "plan" && st.prd) ? st.prd : null;' in box
+    assert box.count("openRoomButton(roomId)") == 1 and "prd_reply" not in box and "acceptButton(" not in box and "showPlan(" not in box
+    hint = JS.split("function stepRoomHint(st, hasQueue) {")[1].split("\n  }\n")[0]
+    assert "prepare(" not in hint and "post(" not in hint and "innerHTML" not in hint
 
 
 def test_a_plan_or_queue_step_has_only_a_link_button_and_no_step_body():
     box = JS.split("var STEP_BODY = {")[1].split("function stepKey")[0]
     assert "plan" not in box and "queue" not in box and "prd_reply" not in box
-    row = JS.split('if ((st.act === "plan" || st.act === "queue") && !doneG[gOf[idx]]) {')[1].split('if (st.act === "install") {')[0]
-    assert "prepare(" not in row and "post(" not in row and 'setMode("cards")' in row and "showPlan(st.prd || st.job)" in row and 'showCard("queue", st.job)' in row
+    row = JS.split('if (st.act === "queue" && !doneG[gOf[idx]]) {')[1].split('if (st.act === "install") {')[0]
+    assert "prepare(" not in row and "post(" not in row and 'setMode("cards")' in row and 'showCard("queue", st.job)' in row
 
 
 @needs_node

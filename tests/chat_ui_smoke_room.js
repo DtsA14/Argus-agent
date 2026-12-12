@@ -33,6 +33,8 @@ var answer = null, deferred = null;
 function get(path) { calls.get.push(path); return { then: function (f) { if (deferred === "hold") { deferred = function () { f(answer); }; } else { f(answer); } return { catch: function () {} }; } }; }
 function fetch() { calls.fetch++; } function prepare() { calls.prepare++; } function post() { calls.post++; }
 function showCard(kind, id) { calls.showCard.push(kind + ":" + id); }
+var acceptPanels = {};                                  // F71: the room puts an open accept panel back beside its button (none here: the fixture's queue is STOPPED)
+function showPlan(id) { calls.showCard.push("plan:" + id); }
 `;
 const code = helpers + grab("modelLine") + "\n" + src.slice(start, end);
 const ctx = vm.createContext({ Math, String, Number, Array, JSON, Object });
@@ -134,7 +136,7 @@ run("answer = " + JSON.stringify({ ...DATA, versions: [DATA.versions[0], PV] }) 
 out.plainDoc = run("html(stream)");
 out.plainImg = run("walk(stream, function (n) { return n.tag === 'img' || n.tag === 'script'; }).length");
 out.plainCards = run("walk(stream, function (n) { return n.className === 'card plain'; }).length");
-out.plainUbah = buttons().filter((b) => b.text === "Ubah (segera)").length;
+out.plainUbah = buttons().filter((b) => /^Ubah/.test(b.text)).length;          // F71: the fixture's queue is STOPPED, so no Ubah
 out.plainFolds = buttons().filter((b) => b.attrs["aria-expanded"]).map((b) => b.text + "=" + b.attrs["aria-expanded"]);
 buttons().filter((b) => b.text === "Detail teknis")[0].fire("click");
 out.plainOpen = run("html(stream)");
@@ -142,7 +144,7 @@ buttons().filter((b) => b.text === "Detail teknis")[0].fire("click");
 out.plainClosed = run("html(stream)");
 press("PRD lengkap (teks teknis, bahasa Inggris)");
 out.plainPrdOpen = run("html(stream)");
-out.plainPrdUbah = buttons().filter((b) => b.text === "Ubah (segera)").length;
+out.plainPrdUbah = buttons().filter((b) => /^Ubah/.test(b.text)).length;
 press("PRD lengkap (teks teknis, bahasa Inggris)");
 press("Bandingkan dengan versi sebelumnya");
 out.plainDiff = run("html(stream)");

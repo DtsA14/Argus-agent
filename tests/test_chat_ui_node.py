@@ -312,10 +312,11 @@ def test_accept_plan_panel_sends_only_the_job_the_ticks_and_the_auto_next_choice
     assert out["result"][:3] == ["Done: The plan was accepted.", "Done: The queue's money was released.", "Not done: The drafter of issue 1 started (a few minutes)."] and "stopped at the" in out["result"][3]
 
 
-def test_a_prd_whose_queue_is_already_approved_offers_no_accept_button():          # F61: the old PRD of yesterday still showed it; the server refuses, the page must not offer it
+def test_a_prd_whose_queue_is_already_approved_offers_no_accept_button():          # F61: the old PRD of yesterday still showed it; the server refuses, the page must not offer it. F71: the button lives in the room only
     js = APP.read_text() if hasattr(APP, "read_text") else open(APP).read()
-    assert 'if (q.kind === "queue" && q.prd && q.act !== "plan") { running[q.prd] = true; }' in js
-    assert 'st.act === "plan" && !running[st.kind === "prd" ? st.job : st.prd]' in js
+    assert 'var ROOM_RUNNING = ["WAITING", "STOPPED", "DONE"]' in js
+    assert 'return j.text_only !== true && j.state === "AWAITING_HUMAN" && !(d.queue && ROOM_RUNNING.indexOf(d.queue.state) >= 0);' in js
+    assert 'var accept = roomCanAccept(d);' in js and js.count("acceptButton(") == 2         # the definition and the room's one call; no step offers it
 
 
 def test_the_install_card_says_that_the_next_issue_starts_by_itself():          # F63

@@ -45,15 +45,19 @@ def test_the_room_slice_only_reads_and_only_writes_text():
                    "document.write", "localStorage", "sessionStorage", "href", "location", "credentials", "approve", "Approve", "setInterval", "setTimeout"):
         assert banned not in part, banned
     assert part.count("get(") == 1 and 'get("/api/prd-room/" + encodeURIComponent(id))' in part
+    # F71 (SPEC_PRD_ROOM_F71 4): the slice acts only through two doors defined outside it, each called once: the accept panel and the reply box
+    assert part.count("acceptButton(") == 1 and 'acceptButton(id, "Setujui PRD")' in part and "function acceptButton" not in part
+    assert part.count("issueReplyBox(") == 1 and 'issueReplyBox(room.id, [], "prd_reply", {' in part and "function issueReplyBox" not in part
 
 
-def test_every_room_function_is_defined_inside_the_slice_and_called_from_outside_only_by_its_three_doors():
+def test_every_room_function_is_defined_inside_the_slice_and_called_from_outside_only_by_its_doors():
     part = room_slice()
     defined = set(re.findall(r"function (\w+)\(", part))
     assert {"showRoom", "drawRoom", "roomSoon", "roomJourney", "roomTalk", "roomPrd", "roomBoard", "roomDiff", "roomPlain", "roomFold"} <= defined
     rest = JS.replace(part, "")
     assert not re.search(r"function (?:room\w*|drawRoom|showRoom)\(", rest)
-    assert re.findall(r"\b(showRoom|drawRoom|room[A-Z]\w*)\(", rest) == ["showRoom", "showRoom", "showRoom"]   # the reload after a confirm, the PRD card's button, and (F74) the foreman PRD step's button
+    assert re.findall(r"\b(showRoom|drawRoom|room[A-Z]\w*)\(", rest) == ["showRoom"] * 5   # the two reloads of a lost confirm answer (F71), the reload after a confirm, the PRD card's button, and (F74) the foreman step's button
+    assert rest.count("showRoom(openCard, true)") == 1                                        # F71: only the reload after a confirm is fresh
     assert 'roomBtn.addEventListener("click", function () { showRoom(id); });' in rest and 'el("button", null, "Buka Ruang PRD")' in rest
 
 
@@ -61,7 +65,7 @@ def test_the_placeholders_are_disabled_labelled_soon_and_have_no_listener_in_the
     part = room_slice()
     soon = part[part.index("function roomSoon"):part.index("function roomButton")]
     assert "b.disabled = true;" in soon and 'label + " (segera)"' in soon and "addEventListener" not in soon
-    assert sorted(re.findall(r'roomSoon\("(\w+)"\)', part)) == ["Desain", "Setujui"] + ["Ubah"] * 5          # SPEC_PRD_PLAIN: a plain card and the PRD lengkap fold
+    assert sorted(re.findall(r'roomSoon\("(\w+)"\)', part)) == ["Desain"]                    # F71: Setujui and Ubah are built (the plain cards' Ubah too, SPEC_PRD_PLAIN); Desain stays a placeholder (F72)
 
 
 # ---- the room drawn ----------------------------------------------------------------------------------------------------------------
@@ -90,7 +94,7 @@ def test_model_text_with_markup_stays_text(out):
 
 
 def test_the_placeholders_are_disabled_have_no_listener_and_clicking_them_sends_nothing(out):
-    assert out["soon"] == ["Setujui (segera)|true|0", "Desain (segera)|true|0"] + ["Ubah (segera)|true|0"] * 3
+    assert out["soon"] == ["Desain (segera)|true|0"]                                          # F71: the fixture's queue is STOPPED, so no Setujui PRD and no Ubah either
     assert json.loads(out["afterSoon"]) == {"get": 1, "fetch": 0, "prepare": 0, "post": 0}
 
 
@@ -161,17 +165,17 @@ def test_a_plain_version_shows_the_writers_explanation_per_issue_first(out):
     assert "<h2>Yang akan dikerjakan</h2><p.note>Penjelasan dari penulis PRD. Yang dikerjakan agen adalah detail teknisnya.</p>" in d
     assert out["plainCards"] == 2 and "<h3>2. Simpan pilihan</h3><span.tag>written by a model:</span><p.msg>Pilihanmu diingat.</p>" in d
     assert "<p.msg plainline>Kenapa perlu: Biar tidak hilang.</p>" in d and "Kamu akan lihat: Tombol di atas." in d
-    assert "Tidak perlu dibaca" not in d and "permintaan kamu" in d and "Setujui (segera)" in d          # the request stays on top (F75), Setujui stays a placeholder (F71)
+    assert "Tidak perlu dibaca" not in d and "permintaan kamu" in d and "Setujui" not in d          # the request stays on top (F75); the fixture's queue is STOPPED, so no Setujui PRD (F71)
 
 
 def test_the_technical_texts_are_folded_until_pressed_and_whole_when_open(out):
     assert out["plainFolds"][-3:] == ["Detail teknis=false", "Detail teknis=false", "PRD lengkap (teks teknis, bahasa Inggris)=false"]
-    assert "ekorteknis" not in out["plainDoc"] and "PRD dua" not in out["plainDoc"] and out["plainUbah"] == 2
+    assert "ekorteknis" not in out["plainDoc"] and "PRD dua" not in out["plainDoc"] and out["plainUbah"] == 0          # F71: a queue exists, no Ubah (its live Ubah: test_prd_room_f71_ui)
     o = out["plainOpen"]
     assert "<button aria-expanded=true>Detail teknis</button><div.roomfold>" in o and "q" * 300 + " ekorteknis</p>" in o     # whole, never cut
     assert "ekorteknis" not in out["plainClosed"]
     p = out["plainPrdOpen"]
-    assert "<span.tag>written by a model: PRD</span><p.msg>PRD dua <script>x</script></p>" in p and out["plainPrdUbah"] == 3
+    assert "<span.tag>written by a model: PRD</span><p.msg>PRD dua <script>x</script></p>" in p and out["plainPrdUbah"] == 0
 
 
 def test_plain_model_text_with_markup_stays_text(out):

@@ -288,13 +288,13 @@ def test_the_decisions_chip_is_on_and_the_only_approve_in_the_page_is_the_plan_b
     assert js.count(cb) == 1
     js = js.replace(cb, "")
     js = js.replace('"The code agent is running (5 to 17 minutes). Nothing is applied. When it finishes, the job shows in Decisions with an Open install card button."', '""').replace('card.action === "job_approve"', 'card.action === ""')       # its confirm card's text and label
-    nq = js[js.index('if ((st.next === "queue_step"'):js.index('if ((st.act === "plan" || st.act === "queue") && !doneG')]          # F65: the topic step's copy of the queue card's one button: the queue id and nothing else, cut out and pinned
+    nq = js[js.index('if ((st.next === "queue_step"'):js.index('if (st.act === "queue" && !doneG')]          # F65: the topic step's copy of the queue card's one button: the queue id and nothing else, cut out and pinned
     assert nq.count("prepare(") == 1 and 'prepare({ action: st.next, queue: st.kind === "queue" ? st.job : st.queue })' in nq and "sha" not in nq and "job:" not in nq and "reason" not in nq and "usd" not in nq
     assert nq.count('"Start issue "') == 1 and nq.count('"Accept draft of issue "') == 1 and 'st.next === "draft_approve"' in nq
     js = js.replace(nq, "")
     assert js.count('prepare({ action: "prd_approve", job: id })') == 1 and js.count("prd_approve") == 2          # the call, and the server's name for the button
     assert "job_approve" not in js and "Approve" not in js and "approve" not in js.replace("prd_approve", "")
-    assert js.count("Accept plan") == 1 and 'el("button", "go", "Accept plan")' in js and 'el("button", "go", "Make queue (no money)")' in js and "setujui" not in js          # F60: the topic's Accept plan is the composite (plan_accept); the plan card's own button only makes the queue
+    assert "Accept plan" not in js and js.count('el("button", "go", label)') == 1 and js.count('acceptButton(id, "Setujui PRD")') == 1 and 'el("button", "go", "Make queue (no money)")' in js and "setujui" not in js          # F60, F71: the composite (plan_accept) is the PRD room's Setujui PRD; the plan card's own button only makes the queue
     assert "setujui" not in HTML and "approve" not in HTML.lower()
 
 
@@ -316,7 +316,7 @@ def test_the_machine_flags_come_before_every_fact_of_a_confirmation_card():
 
 def test_the_page_offers_the_button_the_server_names_and_refreshes_the_plan_after_it():
     assert "stream.appendChild(planActions(id, d.t4));" in JS and 'if (t4.action === "prd_approve") {' in JS
-    assert 'if (mode === "cards" && openCard !== null) { if (openKind === "queue") { showCard("queue", openCard); } else if (openKind === "install") { showInstall(openCard); } else if (openKind === "draft") { showDraft(openCard); } else if (openKind === "room") { showRoom(openCard); } else { showPlan(openCard); } return; }' in JS      # SPEC_PRD_ROOM Rev 1 R8: the room reloads itself, never the plan
+    assert 'if (mode === "cards" && openCard !== null) { if (openKind === "queue") { showCard("queue", openCard); } else if (openKind === "install") { showInstall(openCard); } else if (openKind === "draft") { showDraft(openCard); } else if (openKind === "room") { showRoom(openCard, true); } else { showPlan(openCard); } return; }' in JS      # SPEC_PRD_ROOM Rev 1 R8: the room reloads itself, never the plan
 
 
 def test_a_decision_is_prepared_from_a_button_with_the_sha_the_card_showed_and_the_reason_of_its_own_card():

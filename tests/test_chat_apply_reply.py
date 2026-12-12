@@ -860,8 +860,10 @@ def test_the_page_sends_only_the_job_the_sha_it_showed_and_what_the_person_typed
 
 
 def test_the_page_never_fills_the_reply_or_the_reason_from_model_or_foreman_text():
+    prefill = 'if (ta.value.trim() === "") { ta.value = "Issue " + n + ": "; }'          # F71 (Rev 1 R1): the one assignment, the room's Ubah starting an EMPTY box with an integer issue number
+    assert JS.count(prefill) == 1 and 'if (typeof n !== "number" || !Number.isInteger(n) || n < 1) { return; }' in JS
     for name in ("ta", "why"):
-        assert re.search(rf"\b{name}\.value\s*=[^=]", JS) is None, name       # nothing assigns a value to the typed fields
+        assert re.search(rf"\b{name}\.value\s*=[^=]", JS.replace(prefill, "")) is None, name       # nothing else assigns a value to the typed fields
     assert ".defaultValue" not in JS and "setAttribute(\"value\"" not in JS
     assert "ta.placeholder" in JS and "ta.textContent" not in JS and "ta.appendChild" not in JS
 
