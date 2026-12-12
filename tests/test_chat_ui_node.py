@@ -326,10 +326,10 @@ def test_the_install_card_says_that_the_next_issue_starts_by_itself():          
 
 def test_the_install_card_reads_the_readers_in_plain_sentences_and_folds_the_technical_part():          # F64
     js = open(APP).read() if not hasattr(APP, "read_text") else APP.read_text()
-    body = js.split("function installReader")[1].split("function diffBlock")[0]
-    assert '"Reader " + (i + 1) + " found nothing wrong."' in body and '" is doubtful about this patch."' in body and '"The two readers do not fully agree: read what the doubtful one says, then decide."' in body
+    body = js.split("function readerKind")[1].split("function diffBlock")[0]
+    assert '"Pembaca " + (i + 1) + " tidak menemukan masalah."' in body and '" ragu dengan patch ini."' in body and "readersLine(rs)" in body          # F77: the plain sentences are Indonesian
     assert 'if (k !== "ok") { modelLine(box, x.note); }' in body                       # only what a doubtful or remarking reader said is on top, as its own labelled words
-    assert body.index('el("details", "more")') > body.index("These are statements by models") and '"Technical details of the readings"' in body
+    assert body.index('el("details", "more")') > body.index("Ini pernyataan model") and '"Rincian teknis pembacaan"' in body
     assert body.count("modelLine(") == 2                                                 # the second one is inside the fold
 
 
@@ -397,3 +397,32 @@ def test_the_install_card_offers_the_exception_for_failed_examples_with_a_second
     assert out["allow_sent"] == [{"action": "code_apply", "job": "j1", "sha": "a1b2c3d4e5f6", "reason": "contoh e3 salah tulis oleh writer", "allow": "e3"}]
     assert out["unticked_sent"] == 0
     assert out["withheld"] == {"boxes": 1}
+
+
+def test_the_install_card_opens_with_a_plain_indonesian_summary_built_from_machine_fields_only():          # F77
+    out = json.loads(node(HERE / "chat_ui_smoke_install_plain.js", APP))
+    o, c, a, e = out["open"], out["closed"], out["allow"], out["empty"]
+    assert "<h3>Ringkasan</h3>" in o and "Tidak ada syarat yang menutup pasang: 2 terpenuhi, 1 tidak berlaku. Ini bukan jaminan aman." in o
+    assert "Mengubah 2 file; tidak ada yang ditandai mesin." in o and "Kedua pembaca tidak menemukan masalah." in o and "Job ini sudah memakai $0.1234 dari batas $0.5000." in o
+    assert "warn" not in o                                                                  # nothing to warn about: no warning class anywhere in the summary
+    assert "Belum bisa dipasang: 2 syarat tidak terpenuhi." in c and "<p.cond bad>(f) label f</p><p.cond bad>(g) label g</p>" in c and "(a)" not in c   # only the conditions that are NO are named
+    assert "Mengubah 2 file (dan 3 file lagi yang tidak ditampilkan); 1 ditandai mesin, lihat bagian 3." in c
+    assert "Kedua pembaca tidak sepenuhnya sepakat: baca kata pembaca yang ragu, lalu putuskan. Kata mereka ada di bagian 5." in c and "melewati batas." in c
+    assert "Pasang tertutup hanya karena contoh yang gagal (b). Kamu bisa menerimanya sendiri di bawah, dengan alasanmu." in a and "Baru satu pembaca yang membaca patch ini." in a and "batasnya tidak tercatat." in a
+    assert "Daftar file tidak bisa dibaca." in e and "Belum ada pembaca yang membaca patch ini." in e and "biaya" not in e
+    for html in (o, c, a, e):                                                               # no model text and no check's `why` ever reaches the summary
+        assert "Ringkasan ini dirangkai dari data mesin, bukan dari kata-kata model." in html
+        for word in ("NOTE", "WHY", "img", "written by a model", "dilindungi"):
+            assert word not in html
+    assert "Pembaca 1 ragu dengan patch ini." in out["reader:closed"] and "DOUBT-NOTE" in out["reader:closed"] and "Pembaca 1 punya catatan kecil." in out["reader:allow"]
+    assert "Belum ada catatan pembaca." in out["reader:none"] and "Rincian teknis pembacaan" in out["reader:open"]
+
+
+def test_the_plain_summary_sits_first_in_the_install_card_and_reads_no_model_field():          # F77
+    js = APP.read_text()
+    body = js.split("function installPlain")[1].split("function drawInstall")[0]
+    for banned in (".note", ".why", "purpose", "modelLine", "innerHTML", "get(", "post(", "fetch"):
+        assert banned not in body
+    draw = js.split("function drawInstall")[1].split("// ---- T2")[0]
+    assert draw.index("card.appendChild(installPlain(d));") < draw.index('sec(card, "1. What is the purpose?")')
+    assert draw.index("cardHead(card,") < draw.index("installPlain(d)")
