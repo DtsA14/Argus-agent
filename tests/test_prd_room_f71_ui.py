@@ -35,18 +35,25 @@ def test_setujui_prd_opens_the_servers_panel_and_only_its_own_button_prepares_th
     assert out["panelsClosed"] == 0                                                         # a second press closes it
 
 
-def test_the_open_panel_survives_a_redraw_under_the_header(out):
+def test_the_open_panel_survives_a_redraw_in_the_accept_card(out):
     assert out["panelKept"] is True and out["panelInHead"] == "article"
 
 
-def test_the_plan_card_is_one_tap_away(out):
-    assert out["plan"] == 1 and out["showPlan"] == [PJ]
+def test_the_plan_card_is_inside_the_header_fold(out):
+    assert out["planFolded"] == 0 and out["plan"] == 1 and out["showPlan"] == [PJ]           # F82: Atha's decision 2, kept but folded
+
+
+def test_the_questions_come_first_and_the_reply_and_setujui_come_after_the_issues(out):
+    o = out["order"]
+    assert -1 not in o and o == sorted(o), o                                                   # F82: questions box, issues, PRD fold, reply card, accept card, data line, back
+    assert out["openAsk"] is True
+    assert out["jumped"] == [1, 0]                                                            # Jawab di bawah only scrolls to the box; it prepares nothing
 
 
 def test_the_reply_box_sends_exactly_the_prd_reply_body_with_the_typed_text(out):
     assert out["replyBtn"] == [True] and out["replyLabel"] is True and out["replyEnabled"] is False
     assert [json.loads(x) for x in out["replyBody"]] == [{"action": "prd_reply", "job": PJ, "message": "ubah judul"}]
-    assert out["replyKept"] is True and out["replyAboveDoc"] is True
+    assert out["replyKept"] is True
 
 
 def test_ubah_starts_an_empty_box_with_the_issue_number_and_sends_nothing(out):
@@ -55,7 +62,6 @@ def test_ubah_starts_an_empty_box_with_the_issue_number_and_sends_nothing(out):
     assert value == "Issue 2: " and disabled is True and prepared == 0 and focused is False  # a prefix alone is never prepared; the focus stays put (only the drawer moves it)
     assert out["prefixedMore"] is False
     assert out["notOverwritten"] == "Issue 2: judulnya lebih pendek"                        # a box with text is not changed by another Ubah
-    assert out["ubahBoard"] == 3 and out["fromBoard"] == ["prd", "Issue 3: "]
     assert out["prefillOdd"] == ""                                                          # only an integer of 1 or more is written
 
 
@@ -64,15 +70,15 @@ def test_an_older_version_has_no_ubah(out):
 
 
 def test_when_setujui_and_the_reply_box_show(out):
-    # [Setujui PRD, reply boxes, Ubah buttons, plan card button, "already has a queue" line]
+    # [Setujui PRD, reply boxes, Ubah buttons, plan card button (header fold open), "already has a queue" line, Progres tab]
     c = out["cases"]
-    assert c["textOnly"] == [0, 1, 2, 0, False]                    # no plan to accept; a text PRD can be answered
-    assert c["writing"] == [0, 0, 0, 1, False]
-    assert c["failedNoVersion"] == [0, 1, 0, 1, False]             # a failed write is answered even with no folder
+    assert c["textOnly"] == [0, 1, 2, 0, False, 0]                 # no plan to accept; a text PRD can be answered
+    assert c["writing"] == [0, 0, 0, 1, False, 0]
+    assert c["failedNoVersion"] == [0, 1, 0, 1, False, 0]          # a failed write is answered even with no folder
     for k in ("waiting", "stopped", "done"):
-        assert c[k] == [0, 0, 0, 1, True], k                       # a running queue: nothing to accept, a reply would be refused by the server
+        assert c[k] == [0, 0, 0, 1, True, 1], k                    # a running queue: nothing to accept, a reply would be refused by the server
     for k in ("pending", "pendingOther", "unread"):
-        assert c[k] == [1, 0, 0, 1, True], k                       # the server judges the accept; no reply while a queue exists
+        assert c[k] == [1, 0, 0, 1, True, 1], k                    # the server judges the accept; no reply while a queue exists; Progres from Make queue on (F82, Atha's decision 1)
 
 
 def test_the_panel_is_let_go_when_the_plan_moves_on_when_hidden_and_after_a_confirm(out):
@@ -101,8 +107,8 @@ def test_the_plain_cards_carry_the_live_ubah_and_the_prd_fold_none(out):
     assert out["plainUbah"] == 2 and out["plainUbahOpen"] == 2 and out["plainPrefix"] == "Issue 2: "
 
 
-def test_ubah_from_the_board_goes_back_to_the_newest_version_and_no_ubah_in_the_diff_or_on_an_unread_version(out):
-    assert out["boardResets"] == [None, False, "prd", 2]
+def test_no_progres_tab_without_a_queue_and_no_ubah_in_the_diff_or_on_an_unread_version(out):
+    assert out["progresNoQueue"] == 0 and out["tabFallback"] == ["prd", 0]
     assert out["ubahInDiff"] == 0 and out["ubahWhy"] == 0
 
 

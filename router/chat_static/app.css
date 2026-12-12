@@ -279,3 +279,16 @@ progress.pbar.warn::-webkit-progress-value{background:var(--warn)}progress.pbar.
 .roomcols{display:flex;flex-direction:column;gap:.6rem}
 .roomcol h3{margin:.6rem 0 .2rem;font-size:.95rem}
 button.soon:disabled{opacity:.6;cursor:not-allowed}
+/* F82: the room's new layout: a short header with a progress bar that repeats its words line, the writer's questions in their own box, the reply and Setujui PRD cards at the bottom */
+.roomtop{display:flex;align-items:center;justify-content:space-between;gap:.6rem}
+.roomtop h2{margin:0}
+.roombar{display:flex;gap:.25rem;margin:.6rem 0 .3rem}
+.roombar span{flex:1;height:.35rem;border-radius:1rem;background:var(--line)}
+.roombar span.done{background:var(--ok)}
+.roombar span.now{background:var(--accent)}
+.roomstep{margin:.2rem 0 .4rem}
+.card.roomask{border-color:var(--accent);border-width:2px}
+.roomasks{margin:.3rem 0 .5rem;padding-left:1.3rem}
+.roomasks li{margin:.25rem 0}
+.card.roomaccept{border-color:var(--ok)}
+.roomdata{margin:.8rem 0 .4rem}

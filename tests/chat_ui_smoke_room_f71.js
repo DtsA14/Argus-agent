@@ -20,6 +20,7 @@ Object.defineProperty(Node.prototype, "firstChild", { get: function () { return 
 Node.prototype.addEventListener = function (e, f) { (this.listeners[e] = this.listeners[e] || []).push(f); };
 Node.prototype.setAttribute = function (k, v) { this.attrs[k] = String(v); };
 Node.prototype.focus = function () { this.focused++; };
+Node.prototype.scrollIntoView = function () { this.scrolled = (this.scrolled || 0) + 1; };
 Node.prototype.fire = function (e) { (this.listeners[e] || []).forEach(function (f) { f({}); }); };
 Object.defineProperty(Node.prototype, "textContent", { get: function () { return this.text; }, set: function (v) { this.text = String(v); } });
 function html(n) { if (n.tag === "#text") return n.text; return "<" + n.tag + (n.className ? "." + n.className : "") + (n.disabled ? " disabled" : "") + ">" + (n.text !== null ? n.text : "") + n.children.map(html).join("") + "</" + n.tag + ">"; }
@@ -40,7 +41,7 @@ function prepare(b) { calls.prepared.push(JSON.stringify(b)); }
 function showCard(kind, id) { calls.showCard.push(kind + ":" + id); }
 function showPlan(id) { calls.showPlan.push(id); }
 `;
-const code = helpers + ["modelLine", "issueReplyBox", "acceptButton", "buildAcceptPanel", "acceptResult"].map(grab).join("\n") + "\n" + src.slice(start, end);
+const code = helpers + ["issueReplyBox", "acceptButton", "buildAcceptPanel", "acceptResult"].map(grab).join("\n") + "\n" + src.slice(start, end);
 const ctx = vm.createContext({ Math, String, Number, Array, JSON, Object });
 vm.runInContext(code, ctx);
 const run = (s) => vm.runInContext(s, ctx);
@@ -67,7 +68,11 @@ run("accept = " + JSON.stringify(ACC) + ";");
 // A. a plan that waits, no queue
 show(BASE);
 out.setujui = btn("Setujui PRD").length;
+out.planFolded = btn("Kartu rencana (angka)").length;                // F82: the plan card sits inside the header's Detail teknis job fold
+press("Detail teknis job");
 out.plan = btn("Kartu rencana (angka)").length;
+press("Detail teknis job");
+out.progresNoQueue = btn("Progres").length;                         // F82: no queue, no Progres tab
 out.soon = btns().filter((b) => / \(segera\)$/.test(b.text)).map((b) => b.text + "|" + b.disabled + "|" + Object.keys(b.listeners).length);
 out.prepBefore = run("calls.prepared.length");
 press("Setujui PRD");
@@ -77,11 +82,12 @@ out.prepAfterOpen = run("calls.prepared.length");
 press("Prepare the card");
 out.acceptBody = run("calls.prepared.slice()"); run("calls.prepared.length = 0;");
 const p0 = panels()[0];
-press("Issue"); press("PRD");
+run("drawRoom();");
 out.panelKept = panels().length === 1 && panels()[0] === p0;
 out.panelInHead = run("(function () { var p = walk(stream, function (n) { return n.className === 'nav accept-panel'; })[0]; return p && p.parentNode ? p.parentNode.tag : null; })()");
 press("Setujui PRD");
 out.panelsClosed = panels().length;
+press("Detail teknis job");
 press("Kartu rencana (angka)");
 out.showPlan = run("calls.showPlan.slice()");
 // the reply box
@@ -92,9 +98,13 @@ t0.value = "ubah judul"; t0.fire("input");
 out.replyEnabled = btn("Siapkan balasan")[0].disabled;
 press("Siapkan balasan");
 out.replyBody = run("calls.prepared.slice()"); run("calls.prepared.length = 0;");
-press("Issue"); press("PRD");
+run("drawRoom();");
 out.replyKept = ta() === t0 && ta().value === "ubah judul";
-out.replyAboveDoc = run("html(stream)").indexOf("Siapkan balasan") < run("html(stream)").indexOf("PRD dua");
+const H = run("html(stream)");                                       // F82: the questions box, the issues, the reply box, then Setujui PRD
+out.order = ["Penulis PRD bertanya (1)", "Yang akan dikerjakan (2)", "PRD lengkap (teks teknis, bahasa Inggris)", "Balas penulis PRD", "Sudah cocok?", "Setujui PRD", "Data dari model dan repo", "Kembali ke kartu PRD"].map((x) => H.indexOf(x));
+out.openAsk = H.includes("<p.note>1 pertanyaan penulis PRD belum kamu jawab.</p>");
+press("Jawab di bawah");
+out.jumped = [run("room.reply.scrolled || 0"), run("calls.prepared.length")];
 // Ubah on the PRD tab: issue 2
 out.ubahPrd = btn("Ubah").length;
 t0.value = ""; t0.fire("input");
@@ -104,20 +114,14 @@ ta().value = "Issue 2: judulnya lebih pendek"; ta().fire("input");
 out.prefixedMore = btn("Siapkan balasan")[0].disabled;
 press("Ubah", 0);
 out.notOverwritten = ta().value;
-// Ubah from the Issue tab
-ta().value = ""; ta().fire("input");
-press("Issue");
-out.ubahBoard = btn("Ubah").length;
-press("Ubah", 2);
-out.fromBoard = [run("room.tab"), ta().value];
 // prefill takes integers only
 ta().value = ""; run("room.reply.prefill('2'); room.reply.prefill(2.5); room.reply.prefill(0); room.reply.prefill(null);");
 out.prefillOdd = ta().value;
 // an older version has no Ubah
 run("var s = walk(stream, function (n) { return n.tag === 'select'; })[0]; s.value = '1'; s.fire('change');");
 out.ubahOld = btn("Ubah").length;
-press("Issue"); press("Ubah", 0);                                   // Ubah from the Issue tab goes back to the newest version (the board's numbers are the newest's)
-out.boardResets = [run("room.version"), run("room.diff"), run("room.tab"), btn("Ubah").length];
+run("room.tab = 'progres'; drawRoom();");                          // F82: a Progres tab left over without a queue falls back to PRD
+out.tabFallback = [run("room.tab"), btn("Progres").length];
 
 // B. when the two doors show
 const cases = {
@@ -133,8 +137,9 @@ const cases = {
 out.cases = {};
 Object.keys(cases).forEach(function (k, i) {
   show(cases[k], "j20261212_010000_c00" + i);
+  press("Detail teknis job");
   out.cases[k] = [btn("Setujui PRD").length, run("walk(stream, function (n) { return n.tag === 'textarea'; }).length"), btn("Ubah").length, btn("Kartu rencana (angka)").length,
-                  run("html(stream)").includes("PRD ini sudah punya antrean")];
+                  run("html(stream)").includes("PRD ini sudah punya antrean"), btn("Progres").length];
 });
 
 // C. the panel's lifetime

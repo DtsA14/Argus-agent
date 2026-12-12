@@ -1869,10 +1869,20 @@
   }
   // ---- ROOM: the PRD room (docs/reviews/SPEC_PRD_ROOM.md Rev 1). It reads one GET of /api/prd-room/<id>, every value from it put on the page as text; it writes nothing itself.
   // F71 (docs/reviews/SPEC_PRD_ROOM_F71.md): Setujui PRD and the reply box are the page's existing doors (acceptButton, issueReplyBox), each a prepare and a confirmed card; the Desain tab is a placeholder (F72).
+  // F82 (Atha 2026-12-12, mockup "Ruang PRD tata letak baru"): a short Indonesian header with the technical facts folded; the writer's questions in their own box; the issues in plain words,
+  // their technical text always folded; the reply box and Setujui PRD at the bottom; the board tab is "Progres" and shows only once the PRD has a queue (any state, Make queue included).
   var room = { id: null, data: null, tab: "prd", version: null, diff: false, open: {}, reply: null, replyKey: null };
   var ROOM_RUNNING = ["WAITING", "STOPPED", "DONE"], ROOM_REPLYABLE = ["AWAITING_HUMAN", "WRITE_FAILED"];
   var ROOM_FOLD = 160;                                     // Rev 2 (F75): the request and older turns fold past this many characters
   var ROOM_COLS = [["belum_mulai", "Belum mulai"], ["dikerjakan", "Dikerjakan"], ["terpasang", "Terpasang"]];
+  var ROOM_MODEL = "ditulis model";                        // F82: the one Indonesian mark of model text in the room, once per block (not on every card)
+  var ROOM_NO_PLAIN = "Penjelasan bahasa awam belum ada.";
+  var ROOM_PRD_WORDS = { NEW: "Belum mulai", WRITING: "Penulis PRD sedang menulis", AWAITING_HUMAN: "Menunggu kamu", WRITE_FAILED: "Penulisan PRD gagal", BLOCKED: "Terhalang", ABANDONED: "Dibatalkan" };
+  var ROOM_QUEUE_WORDS = { PENDING: "Antrean belum jalan", WAITING: "Sedang dikerjakan", STOPPED: "Antrean berhenti", DONE: "Selesai" };
+  var ROOM_JOB_WORDS = { NEW: "Belum mulai", DRAFTING: "Rencana kode sedang ditulis", DRAFT_FAILED: "Rencana kode gagal ditulis", AWAITING_APPROVAL: "Rencana kode menunggu kamu",
+    AGENT_RUNNING: "Kodenya sedang ditulis", AGENT_FAILED: "Penulisan kode gagal", REVIEW_READY: "Siap dipasang, menunggu kamu", REVIEW_INVALID: "Hasilnya tidak lolos pemeriksaan",
+    REJECTED: "Ditolak", BLOCKED: "Terhalang", ABANDONED: "Dibatalkan", APPLIED: "Sudah terpasang" };
+  function roomWord(map, key) { return Object.prototype.hasOwnProperty.call(map, key) ? map[key] : null; }     // a known state's fixed words; anything else stays in the fold only
   function roomSoon(label) {
     var b = el("button", "soon", label + " (segera)");
     b.type = "button";
@@ -1904,6 +1914,7 @@
     var j = d.job || {};
     return ROOM_REPLYABLE.indexOf(j.state) >= 0 && (j.text_only === true || !d.queue);
   }
+  function roomHasBoard(d) { return !!d.queue && !(d.job && d.job.text_only === true); }      // F82: the Progres tab exists once the PRD has a queue that is not CLOSED (Make queue's PENDING too)
   function roomReplyBox(d) {                              // kept across redraws for the same job and state, so what was typed stays
     var key = room.id + "|" + (d.job ? d.job.state : "") + "|" + String(d.latest);       // a new version or state gives a fresh box
     if (!room.reply || room.replyKey !== key) {
@@ -1927,21 +1938,63 @@
     });
     return ol;
   }
+  function roomProgress(j, box) {                         // F82: the journey as one line of words ("Sudah: ... Berikutnya: ..."), with a bar that only repeats it (aria-hidden)
+    var steps = j.steps || [];
+    if (!steps.length) { return; }
+    var bar = el("div", "roombar");
+    bar.setAttribute("aria-hidden", "true");
+    steps.forEach(function (s, k) { bar.appendChild(el("span", s.done ? "done" : (k === j.current ? "now" : "todo"))); });
+    box.appendChild(bar);
+    var done = steps.filter(function (s) { return s.done; });
+    var next = steps[j.current] && !steps[j.current].done ? steps[j.current] : null;
+    var line = (done.length ? "Sudah: " + done[done.length - 1].label + "." : "Belum ada langkah yang selesai.") + (next ? " Berikutnya: " + next.label + "." : " Semua langkah selesai.");
+    box.appendChild(el("p", "msg roomstep", "Langkah " + done.length + " dari " + steps.length + ". " + line));
+  }
+  function roomStatus(d) {                                // [words, raw]: the queue's state once there is one, else the PRD job's; unknown states keep their raw name
+    if (roomHasBoard(d)) {
+      var qs = d.queue.state;
+      return [qs === null || qs === undefined ? "Status antrean tidak terbaca" : (roomWord(ROOM_QUEUE_WORDS, qs) || String(qs)), String(qs)];
+    }
+    var js = d.job ? d.job.state : "";
+    return [roomWord(ROOM_PRD_WORDS, js) || String(js), String(js)];
+  }
+  function roomLastAsk(d) {                               // F82: the questions of the writer's turn when it is the newest message (an answered turn is followed by the human's reply)
+    var conv = d.conversation || [];
+    var last = conv[conv.length - 1];
+    return last && last.from === "writer" ? (last.questions || []) : [];
+  }
   function roomTalk(d, box) {                             // Rev 2 (F75): no Chat tab; the request (folded) and the PRD writer's latest summary (open) sit on top of the PRD tab
     var conv = d.conversation || [];
     if (!conv.length) { return; }
     var last = -1;
     conv.forEach(function (m, k) { if (m.from === "writer") { last = k; } });
+    var asked = roomLastAsk(d).length > 0;
     var talk = el("div", "roomtalk");
     conv.forEach(function (m, k) {
       var b = el("div", "bubble " + (m.from === "human" ? "human" : "writer"));
-      b.appendChild(el("span", "tag", (m.from === "human" ? "permintaan kamu" : MODEL + " (ringkasan penulis PRD)") + (m.at ? " · " + m.at : "")));
+      b.appendChild(el("span", "tag", (m.from === "human" ? "permintaan kamu" : "ringkasan penulis PRD, " + ROOM_MODEL) + (m.at ? " · " + m.at : "")));
       var key = "c" + m.from + "|" + (m.at || k);           // keyed by the message, not its place in the sliding window
       roomText(b, key, m.text || "", k === last ? 0 : ROOM_FOLD);
-      if (k === last || room.open[key] === true) { (m.questions || []).forEach(function (q) { b.appendChild(el("p", "small", "? " + q)); }); }
+      if (k === last && asked) { b.appendChild(el("p", "small", "Pertanyaannya ada di kotak di bawah.")); }           // F82: the newest questions have their own box
+      else if (k === last || room.open[key] === true) { (m.questions || []).forEach(function (q) { b.appendChild(el("p", "small", "? " + q)); }); }
       talk.appendChild(b);
     });
     box.appendChild(talk);
+  }
+  function roomAsk(d, box) {                              // F82: the writer's open questions as their own box, before the issues
+    var qs = roomLastAsk(d);
+    if (!qs.length) { return; }
+    var c = el("article", "card roomask");
+    c.appendChild(el("h2", null, "Penulis PRD bertanya (" + qs.length + ")"));
+    var ol = el("ol", "roomasks");
+    qs.forEach(function (q) { ol.appendChild(el("li", null, q)); });
+    c.appendChild(ol);
+    if (roomCanReply(d)) {
+      var line = el("div", "nav");
+      line.appendChild(roomButton("Jawab di bawah", null, function () { if (room.reply && room.reply.scrollIntoView) { room.reply.scrollIntoView({ block: "center" }); } }));
+      c.appendChild(line);
+    }
+    box.appendChild(c);
   }
   function roomDiff(parent, entry) {
     if (!entry || !(entry.files || []).length) { parent.appendChild(el("p", "small", "Tidak ada baris yang berubah.")); return; }
@@ -1979,17 +2032,7 @@
       if (room.diff) { box.appendChild(el("p", "small", "Versi " + entry.version + " dibanding versi " + entry.against + ": + baris baru, − baris hilang.")); roomDiff(box, entry); return; }
     }
     var ubah = roomCanReply(d) && v.version === d.latest;               // F71 Rev 1 R7: only on the newest readable version (the writer rewrites the newest)
-    if (v.plain === true) { roomPlain(v, box, ubah); return; }         // SPEC_PRD_PLAIN D: a bound version whose every item has the writer's plain explanation
-    box.appendChild(el("span", "tag", MODEL + ": PRD"));
-    box.appendChild(el("p", "msg", v.prd_md || ""));                   // the document is shown whole (Rev 0 C); only the conversation folds
-    (v.items || []).forEach(function (it) {
-      var c = el("article", "card");
-      c.appendChild(el("h2", null, "Issue " + it.n));
-      c.appendChild(el("span", "tag", MODEL + ":"));
-      c.appendChild(el("p", "msg", it.text || it.title || ""));
-      if (ubah) { c.appendChild(roomUbah(it.n)); }
-      box.appendChild(c);
-    });
+    roomPlain(v, box, ubah);                                             // F82: every version takes the plain view; an issue without the writer's explanation says so in one line
   }
   function roomFold(parent, key, label, fill) {             // SPEC_PRD_PLAIN D: folded until pressed; what it opens is shown whole
     var open = room.open[key] === true;
@@ -1998,47 +2041,58 @@
     parent.appendChild(b);
     if (open) { var inner = el("div", "roomfold"); fill(inner); parent.appendChild(inner); }
   }
-  function roomPlain(v, box, ubah) {                              // the writer's plain Indonesian per issue first; the technical English text the agent works from behind folds
-    box.appendChild(el("h2", null, "Yang akan dikerjakan"));
-    box.appendChild(el("p", "note", "Penjelasan dari penulis PRD. Yang dikerjakan agen adalah detail teknisnya."));
-    (v.items || []).forEach(function (it) {
+  function roomPlain(v, box, ubah) {                              // the writer's plain Indonesian per issue first; the technical English text the agent works from always behind folds (F82)
+    var items = v.items || [];
+    box.appendChild(el("h2", null, "Yang akan dikerjakan (" + items.length + ")"));
+    box.appendChild(el("p", "note", "Penjelasan dari penulis PRD (" + ROOM_MODEL + "). Yang dikerjakan agen adalah detail teknisnya."));
+    items.forEach(function (it) {
+      var p = it.plain || null;
       var c = el("article", "card plain");
-      c.appendChild(el("h3", null, it.n + ". " + it.plain.title));      // under the section heading (build review 6)
-      c.appendChild(el("span", "tag", MODEL + ":"));
-      c.appendChild(el("p", "msg", it.plain.text));
-      c.appendChild(el("p", "msg plainline", it.plain.label + ": " + it.plain.line));
-      roomFold(c, "t|" + v.version + "|" + it.n, "Detail teknis", function (inner) {
-        inner.appendChild(el("span", "tag", MODEL + ":"));
+      if (p) {
+        c.appendChild(el("h3", null, it.n + ". " + p.title));            // under the section heading (build review 6)
+        c.appendChild(el("p", "msg", p.text));
+        c.appendChild(el("p", "msg plainline", p.label + ": " + p.line));
+      } else {
+        c.appendChild(el("h3", null, "Issue " + it.n));
+        c.appendChild(el("p", "note", ROOM_NO_PLAIN));
+      }
+      roomFold(c, "t|" + v.version + "|" + it.n, p ? "Detail teknis" : "Teks teknis (bahasa Inggris)", function (inner) {
         inner.appendChild(el("p", "msg", it.text || it.title || ""));
       });
       if (ubah) { c.appendChild(roomUbah(it.n)); }                      // F71: Ubah starts the reply box with this issue's number
       box.appendChild(c);
     });
     roomFold(box, "p|" + v.version, "PRD lengkap (teks teknis, bahasa Inggris)", function (inner) {
-      inner.appendChild(el("span", "tag", MODEL + ": PRD"));
       inner.appendChild(el("p", "msg", v.prd_md || ""));
     });
   }
-  function roomIssueCard(it, ubah) {
+  function roomPlainTitles(d) {                            // F82: n -> the writer's plain title on the newest version (the board's issues are the newest's)
+    var out = {};
+    var v = (d.versions || []).filter(function (x) { return x.version === d.latest; })[0];
+    ((v && !v.why && v.items) || []).forEach(function (it) { if (it.plain && it.plain.title) { out[it.n] = it.plain.title; } });
+    return out;
+  }
+  function roomIssueCard(it, plainTitle) {
     var c = el("article", "card" + (it.stopped ? " stale" : ""));
-    c.appendChild(el("h2", null, "Issue " + it.n));
-    if (it.title) { modelLine(c, it.title, "msg"); }
-    var r = el("div", "row");
-    if (it.job_state) { r.appendChild(el("span", "state " + stateClass(it.job_state), it.job_state)); }
-    if (it.stopped) { r.appendChild(el("span", "note", "berhenti")); }
-    c.appendChild(r);
-    if (it.waiting_for) { c.appendChild(el("p", "small", "menunggu: " + it.waiting_for)); }
-    if (ubah) { c.appendChild(roomUbah(it.n)); }
+    c.appendChild(el("h3", null, plainTitle ? it.n + ". " + plainTitle : "Issue " + it.n));
+    var word = it.status === "terpasang" ? "Sudah terpasang" : roomWord(ROOM_JOB_WORDS, it.job_state);
+    if (word) { c.appendChild(el("p", "msg state " + stateClass(it.job_state || ""), word)); }
+    if (it.stopped) { c.appendChild(el("p", "note", "Berhenti")); }
+    if (it.waiting_for) { c.appendChild(el("p", "small", "Menunggu: " + it.waiting_for)); }
+    roomFold(c, "b|" + it.n, "Detail teknis", function (inner) {
+      if (it.title) { inner.appendChild(el("p", "small", it.title)); }
+      inner.appendChild(el("p", "small mono", (it.job || "belum ada job") + (it.job_state ? " · " + it.job_state : "")));
+    });
     return c;
   }
   function roomBoard(d, box) {
-    var all = d.issues || [], ubah = roomCanReply(d);
+    var all = d.issues || [], titles = roomPlainTitles(d);
     if (!all.length) { box.appendChild(el("p", "muted", "Belum ada issue.")); return; }
     var unknown = all.filter(function (it) { return it.status === "tidak_diketahui"; });
     if (unknown.length) {
       var u = el("div", "roomcol");
       u.appendChild(el("h3", null, "Status tidak diketahui"));
-      unknown.forEach(function (it) { u.appendChild(roomIssueCard(it, ubah)); });
+      unknown.forEach(function (it) { u.appendChild(roomIssueCard(it, titles[it.n])); });
       box.appendChild(u);
     }
     var cols = el("div", "roomcols");
@@ -2046,50 +2100,81 @@
       var col = el("div", "roomcol");
       var mine = all.filter(function (it) { return it.status === pair[0]; });
       col.appendChild(el("h3", null, pair[1] + " (" + mine.length + ")"));
-      mine.forEach(function (it) { col.appendChild(roomIssueCard(it, ubah)); });
+      mine.forEach(function (it) { col.appendChild(roomIssueCard(it, titles[it.n])); });
       cols.appendChild(col);
     });
     box.appendChild(cols);
+  }
+  function roomHead(d, id) {                              // F82: what the PRD is about and where it stands, in words; the job's own facts and the plan card behind one fold
+    var head = el("article", "card roomhead");
+    var top = el("div", "row roomtop");
+    top.appendChild(el("h2", null, "Ruang PRD"));
+    top.appendChild(roomButton("Muat ulang", null, function () { showRoom(id); }));
+    head.appendChild(top);
+    var st = roomStatus(d);
+    var row = el("div", "row");
+    if (d.job && d.job.repo) { row.appendChild(el("span", null, d.job.repo)); }
+    row.appendChild(el("span", "state " + stateClass(st[1]), st[0]));
+    head.appendChild(row);
+    if (d.journey) { roomProgress(d.journey, head); }
+    roomFold(head, "head", "Detail teknis job", function (inner) {
+      inner.appendChild(el("p", "small mono", "Ruang PRD · " + id));
+      if (d.job) {
+        inner.appendChild(el("p", "small", "status " + String(d.job.state) + " · biaya " + usd(d.job.spent) + " dari " + usd(d.job.job_cap)));
+      }
+      if (d.queue) { inner.appendChild(el("p", "small", "antrean " + d.queue.id + (d.queue.state ? " · " + d.queue.state : ""))); }
+      if (d.journey) { inner.appendChild(roomJourney(d.journey)); }
+      inner.appendChild(el("p", "small", "Status dibaca dari berkas: bisa tertinggal satu muat ulang, dan HEAD repo tidak diperiksa."));
+      if (!(d.job && d.job.text_only === true)) {                     // Rev 1 R9: the readers' notes and the numbers (and Make queue) stay one tap away inside the fold
+        var nav = el("div", "nav");
+        nav.appendChild(roomButton("Kartu rencana (angka)", null, function () { showPlan(id); }));
+        inner.appendChild(nav);
+      }
+    });
+    return head;
+  }
+  function roomAccept(d, id) {                            // F82: Setujui PRD after the reading, in its own card; an open panel (and what was typed in it) comes back only beside its button (Rev 1 R4)
+    var accept = roomCanAccept(d);
+    if (!accept) { delete acceptPanels[id]; return null; }
+    var c = el("article", "card roomaccept");
+    c.appendChild(el("h2", null, "Sudah cocok?"));
+    var open = roomCanReply(d) ? roomLastAsk(d).length : 0;
+    if (open) { c.appendChild(el("p", "note", open + " pertanyaan penulis PRD belum kamu jawab.")); }
+    var line = el("div", "nav");
+    line.appendChild(acceptButton(id, "Setujui PRD"));
+    c.appendChild(line);
+    if (acceptPanels[id]) { c.appendChild(acceptPanels[id]); }
+    c.appendChild(el("p", "small", "Setelah ditekan, kamu masih melihat kartu konfirmasi sebelum antrean jalan."));
+    return c;
   }
   function drawRoom() {
     var d = room.data;
     var id = room.id;
     clear(stream);
-    var head = el("article", "card");
-    head.appendChild(el("h2", "mono", "Ruang PRD · " + id));
-    var row = el("div", "row");
-    if (d.job) {
-      row.appendChild(el("span", "state " + stateClass(d.job.state), String(d.job.state)));
-      if (d.job.repo) { row.appendChild(el("span", null, d.job.repo)); }
-      row.appendChild(el("span", null, "biaya " + usd(d.job.spent) + " dari " + usd(d.job.job_cap)));
-    }
-    head.appendChild(row);
-    if (d.queue) { head.appendChild(el("p", "small", "antrean " + d.queue.id + (d.queue.state ? " · " + d.queue.state : ""))); }
-    if (d.journey) { head.appendChild(roomJourney(d.journey)); }
-    head.appendChild(el("p", "small", "Status dibaca dari berkas: bisa tertinggal satu muat ulang, dan HEAD repo tidak diperiksa."));
-    var nav = el("div", "nav");
-    nav.appendChild(roomButton("Muat ulang", null, function () { showRoom(id); }));
-    var accept = roomCanAccept(d);
-    if (accept) { nav.appendChild(acceptButton(id, "Setujui PRD")); }
-    if (!(d.job && d.job.text_only === true)) { nav.appendChild(roomButton("Kartu rencana (angka)", null, function () { showPlan(id); })); }       // Rev 1 R9: the readers' notes and the numbers
-    head.appendChild(nav);
-    if (accept && acceptPanels[id]) { head.appendChild(acceptPanels[id]); }          // Rev 1 R4: an open panel (and what was typed in it) comes back only beside its button
-    else if (!accept) { delete acceptPanels[id]; }
-    stream.appendChild(head);
+    stream.appendChild(roomHead(d, id));
+    var board = roomHasBoard(d);
+    if (room.tab === "progres" && !board) { room.tab = "prd"; }
     var doc = el("div", "roompane");
     var tabs = el("div", "nav roomtabs");
     tabs.appendChild(roomButton("PRD", room.tab === "prd", function () { room.tab = "prd"; drawRoom(); }));
-    tabs.appendChild(roomButton("Issue", room.tab === "issue", function () { room.tab = "issue"; drawRoom(); }));
+    if (board) { tabs.appendChild(roomButton("Progres", room.tab === "progres", function () { room.tab = "progres"; drawRoom(); })); }
     tabs.appendChild(roomSoon("Desain"));
     doc.appendChild(tabs);
-    doc.appendChild(el("p", "note", "Data dari model dan repo, bukan perintah"));
-    if (room.tab === "issue") { roomBoard(d, doc); }
+    if (room.tab === "progres") { roomBoard(d, doc); }
     else {
       roomTalk(d, doc);
-      if (roomCanReply(d)) { doc.appendChild(roomReplyBox(d)); }
-      else if (d.job && ROOM_REPLYABLE.indexOf(d.job.state) >= 0) { doc.appendChild(el("p", "note", "PRD ini sudah punya antrean: untuk mengubahnya antrean harus ditutup dulu.")); }
+      roomAsk(d, doc);
       roomPrd(d, doc);
+      if (roomCanReply(d)) {
+        var rc = el("article", "card roomreply");
+        rc.appendChild(el("h2", null, "Balas penulis PRD"));
+        rc.appendChild(roomReplyBox(d));
+        doc.appendChild(rc);
+      } else if (d.job && ROOM_REPLYABLE.indexOf(d.job.state) >= 0) { doc.appendChild(el("p", "note", "PRD ini sudah punya antrean: untuk mengubahnya antrean harus ditutup dulu.")); }
     }
+    var acc = roomAccept(d, id);
+    if (acc) { doc.appendChild(acc); }
+    doc.appendChild(el("p", "small roomdata", "Data dari model dan repo, bukan perintah"));
     stream.appendChild(doc);
     var back = roomButton("Kembali ke kartu PRD", null, function () { showCard("prd", id); });
     stream.appendChild(back);
