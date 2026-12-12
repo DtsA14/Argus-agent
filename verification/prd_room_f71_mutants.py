@@ -48,6 +48,9 @@ M = [
     ("Ubah from the board keeps the old version", [('room.tab = "prd"; room.version = null; room.diff = false; drawRoom();', 'room.tab = "prd"; drawRoom();')], TR),
     ("the approval sentence for a text-only plan", [('(d.job && d.job.text_only === true ? "" : " Persetujuan PRD lama tidak berlaku lagi.")', '" Persetujuan PRD lama tidak berlaku lagi."')], TR),
     ("Ubah in the diff view", [('roomDiff(box, entry); return; }', 'roomDiff(box, entry); }')], TR),
+    # after the rebase onto F76 (SPEC_PRD_PLAIN): the plain cards
+    ("the plain cards without Ubah", [("      if (ubah) { c.appendChild(roomUbah(it.n)); }                      // F71: Ubah starts the reply box with this issue's number", "")], TR),
+    ("the plain cards' Ubah shown with a queue", [("if (v.plain === true) { roomPlain(v, box, ubah); return; }", "if (v.plain === true) { roomPlain(v, box, true); return; }")], TR),
     ("a PENDING queue still opens the plan card", [('if (st.act === "queue" && !doneG[gOf[idx]]) {', 'if ((st.act === "plan" || st.act === "queue") && !doneG[gOf[idx]]) {')], TM + ["tests/test_chat_ui.py"]),
 ]
 

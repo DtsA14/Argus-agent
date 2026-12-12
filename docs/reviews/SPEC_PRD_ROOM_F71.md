@@ -107,3 +107,7 @@ The outside calls of `showRoom` become five (the confirm reload, the lost-answer
 4. The box shows the two lines of C ("Jawab penulis PRD atau minta ubah" and the cost line); "Persetujuan PRD lama tidak berlaku lagi." is left out for a text-only plan (it has no approval). `opts.button` names the button ("Siapkan balasan").
 5. Comments brought up to date (the slice header, `roomCanAccept`, `issueReplyBox`'s opts, the extra buttons).
 6. Tests added: no Ubah in the diff view or on an unreadable newest version; the board's Ubah resets the version; a new version drops the panel and box; the box's lines. Mutants 35/35 (`verification/prd_room_f71_mutants.log`).
+
+## Stacked on F76 (2026-12-12, Atha: "Ok, rebase dulu")
+
+The branch is rebased onto `prd-plain-f76` (PR #998, SPEC_PRD_PLAIN). Where the room shows a plain version, each plain card carries the live `Ubah` (newest version, `roomCanReply`, the same `roomUbah(it.n)`), and the `PRD lengkap` fold has none, as the plain view of the technical PRD has no PRD-level Ubah either (F71 dropped it). SPEC_PRD_PLAIN's placeholder count (9: five `roomSoon("Ubah")`) is replaced by F71's: `roomSoon` is used for `Desain` only. The slice's outside-call pin lists `fill`, the callback parameter of F76's `roomFold`. Mutants: F71 37/37 on the stack; F76's page mutants M10-M16 7/7.
