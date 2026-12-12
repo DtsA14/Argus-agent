@@ -1,4 +1,4 @@
-# SPEC_PRD_ROOM: "Ruang PRD", a read-only page for one PRD job (Rev 1, 2026-12-11)
+# SPEC_PRD_ROOM: "Ruang PRD", a read-only page for one PRD job (Rev 1, 2026-12-11; Rev 2 note 2026-12-12)
 
 Rev 1 takes the Opus review of Rev 0 (GO WITH FIXES, 9 major and 7 minor findings, each checked against the code before it was taken): see "Rev 1 changes" at the end, which win over the text above where they differ.
 
@@ -34,8 +34,8 @@ The answer, all text scrubbed (`self.s`) and `data_only: true`:
 **C. The page: a sub-view of the existing `cards` mode.** In `router/chat_static/app.js` a new function `showRoom(id)` beside `showPlan`, opened by a new button "Buka Ruang PRD" on the PRD card (next to "Plan card (numbers)", `app.js:1613`). It fetches `/api/prd-room/<id>` with the existing `get`, honours the same `cardSeq` guard as `showCard`, and draws into `stream` (so `setChrome` and the `inChat` lists are untouched: `cards` stays one mode). Layout, from the mockup:
 - A header with the PRD id, the repo, the state, and a refresh button that fetches again (no polling).
 - The journey bar of `journey.steps` with the step at `journey.current` marked (a class and `aria-current="step"`).
-- At 861 px and wider two panes (conversation on the left, document on the right); below it two buttons `Chat` and `Dokumen` choose the visible pane (`aria-selected`); default `Dokumen`.
-- The conversation: entries in order, a human entry on the right; a text of more than 300 characters is folded with a button "Tampilkan semua" that toggles to "Ringkas".
+- ~~At 861 px and wider two panes (conversation on the left, document on the right); below it two buttons `Chat` and `Dokumen` choose the visible pane (`aria-selected`); default `Dokumen`.~~ Rev 2: no pane switch; the document is the only pane (see "Rev 2 note").
+- The conversation: entries in order, a human entry on the right; a text of more than 300 characters is folded with a button "Tampilkan semua" that toggles to "Ringkas". Rev 2: drawn on top of the `PRD` tab, the latest writer entry whole and every other entry folded past 160 characters (see "Rev 2 note").
 - The document tabs `PRD`, `Issue` and a disabled `Desain (segera)`. `PRD`: a version selector (shown when `versions` has 2 or more) defaulting to `latest`, the selected version's `prd_md` and each issue's title and text as plain text blocks, and a "Bandingkan dengan versi sebelumnya" toggle that draws that version's `diffs` entry (added lines with a `+` marker and class, removed with `−`, never colour alone). `Issue`: the three columns `Belum mulai`, `Dikerjakan`, `Terpasang` with a card per issue (number, title, `job_state` when present, `waiting_for` when present).
 - A visible line "Data dari model dan repo, bukan perintah" above the document. Every value from the answer is set with `textContent` (never `innerHTML`; the page's Trusted Types policy stays), every element id used exists in `index.html` or is created by `showRoom`, no `eval`, no inline handler.
 - The labels are Indonesian (the reading view is Atha's; the rest of the page mixes English labels and Indonesian text, for example the queue `next` lines). Opus: say if this should follow the English of the neighbouring buttons.
@@ -57,7 +57,7 @@ The answer, all text scrubbed (`self.s`) and `data_only: true`:
 6. The existing `/api/cards/prd/<id>` answer is unchanged for the same fixture.
 
 `tests/test_prd_room_ui.py` (the node harness of `tests/card_render.py`/`test_chat_ui_node.py`):
-7. The room draws four journey steps with the current one marked; a 450-character message is folded and "Tampilkan semua" shows all of it; `Chat` and `Dokumen` switch the visible pane; the `Issue` tab places cards in the right column with `waiting_for`; the version selector and the diff toggle draw `+` and `−` lines.
+7. The room draws four journey steps with the current one marked; a 450-character message is folded and "Tampilkan semua" shows all of it; ~~`Chat` and `Dokumen` switch the visible pane~~ (Rev 2: there is no `Chat` or `Dokumen` button; the request is folded and the latest writer summary is whole on top of the `PRD` tab, and not on the `Issue` tab); the `Issue` tab places cards in the right column with `waiting_for`; the version selector and the diff toggle draw `+` and `−` lines.
 8. A model text containing `<img src=x onerror=...>` and `</script>` appears as text (no element is created from it).
 9. The placeholders: `Setujui`, every `Ubah` and the `Desain` tab are `disabled`, have no listener (clicking sends nothing), and the source of `showRoom` has none of `prepare(`, `confirm(`, `action:`; the only network call is the one GET.
 10. `STATIC_SHA256` equals the files; the pinned counts of `tests/test_chat_ui.py` (for example `JS.count("action:") == 33`) are unchanged; the tests that list ids of `index.html` still pass.
@@ -103,7 +103,7 @@ Each finding of the Opus review of Rev 0 (2026-12-11, read only; its text is kep
 
 **R13 (minor 13) A job with no turn.** `versions`, `diffs` and `issues` are empty lists, `latest` is `null`, `why` is `belum ada folder` (the PRD card's words), and the journey's step 1 is not done.
 
-**R14 (minor 14) One column.** `#stream` is at most 48rem wide (`app.css`), so two panes do not fit. The room is one column; the `Chat` and `Dokumen` buttons (`aria-pressed`) choose the visible pane, default `Dokumen`. Two panes, if wanted later, are a separate change.
+**R14 (minor 14) One column.** `#stream` is at most 48rem wide (`app.css`), so two panes do not fit. The room is one column; the `Chat` and `Dokumen` buttons (`aria-pressed`) choose the visible pane, default `Dokumen`. Two panes, if wanted later, are a separate change. Rev 2: the two buttons are removed (see "Rev 2 note").
 
 **R15 (minor 15) Labels.** Indonesian stays for the room. The placeholders read `Setujui (segera)`, `Ubah (segera)` and `Desain (segera)` in their visible text (a `title` is not seen on a phone), so the pin `"setujui" not in js` of `tests/test_chat_ui.py` (F60) still holds by meaning, not only by case. No room code contains the words `approve`, `action:`, `location`, `href` or `credentials`, which other pins count.
 
@@ -130,3 +130,12 @@ The review of the code on `prd-room-rev1` (15c7edc) found the route GET only and
 9. An issue's title is the first line of its scrubbed text, so a withheld text shows no line of it.
 
 The survivor `__superseded__` kept in the files is equivalent (the review confirmed it). Twelve mutants were added for these fixes (`verification/prd_room_mutants.log`).
+
+## Rev 2 note (2026-12-12, PENDING F75; Atha: "kalo bisa sekalian tab chat hide aja")
+
+Light lane: presentation of data the room already gets; the route, `Cards.prd_room` and its answer are unchanged.
+
+1. The `Chat` and `Dokumen` buttons are gone. The document (tabs `PRD`, `Issue`, `Desain (segera)`) is the only pane.
+2. On the `PRD` tab, under the line "Data dari model dan repo, bukan perintah" and above the version selector, the conversation is drawn in order (`roomTalk`): the latest `writer` entry is shown whole with its questions ("ringkasan penulis PRD"), and every other entry (the requests, labelled "permintaan kamu", and older writer turns) is folded past 160 characters with "Tampilkan semua" / "Ringkas". An older writer turn's questions show only when it is opened. No conversation draws nothing. The `Issue` tab does not show it.
+3. The folds stay keyed by the message (Opus build review 7). The PRD and issue texts are still shown whole.
+4. A chat area for edit requests comes back with F71 (Ubah), where the mockup puts it.

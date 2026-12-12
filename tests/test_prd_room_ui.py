@@ -50,7 +50,7 @@ def test_the_room_slice_only_reads_and_only_writes_text():
 def test_every_room_function_is_defined_inside_the_slice_and_called_from_outside_only_by_its_three_doors():
     part = room_slice()
     defined = set(re.findall(r"function (\w+)\(", part))
-    assert {"showRoom", "drawRoom", "roomSoon", "roomJourney", "roomChat", "roomPrd", "roomBoard", "roomDiff"} <= defined
+    assert {"showRoom", "drawRoom", "roomSoon", "roomJourney", "roomTalk", "roomPrd", "roomBoard", "roomDiff"} <= defined
     rest = JS.replace(part, "")
     assert not re.search(r"function (?:room\w*|drawRoom|showRoom)\(", rest)
     assert re.findall(r"\b(showRoom|drawRoom|room[A-Z]\w*)\(", rest) == ["showRoom", "showRoom", "showRoom"]   # the reload after a confirm, the PRD card's button, and (F74) the foreman PRD step's button
@@ -78,15 +78,15 @@ def test_four_journey_steps_with_the_current_one_marked_by_sign_class_and_aria(o
     assert out["steps"] == ["✓ PRD ditulis#done#", "✓ Disetujui#done#", "○ Antrean jalan#todo now#step", "○ Terpasang#todo#"]
 
 
-def test_the_document_pane_is_the_default_and_says_what_its_text_is(out):
-    assert out["pressed"][:4] == ["Chat=false", "Dokumen=true", "PRD=true", "Issue=false"]
+def test_the_document_is_the_only_pane_and_says_what_its_text_is(out):
+    assert out["pressed"][:2] == ["PRD=true", "Issue=false"] and out["paneButtons"] == 0                   # Rev 2 (F75): no Chat/Dokumen switch
     d = out["doc"]
     assert "Data dari model dan repo, bukan perintah" in d and "PRD dua <script>x</script>" in d and "Versi 2 (w2) · terbaru" in d
     assert "HEAD repo tidak diperiksa" in d
 
 
 def test_model_text_with_markup_stays_text(out):
-    assert out["img"] == 0 and out["chatImg"] == 0 and "bikin ruang <img src=x onerror=alert(1)></script>" in out["chat"]
+    assert out["img"] == 0 and "bikin ruang <img src=x onerror=alert(1)></script>" in out["talk"]
 
 
 def test_the_placeholders_are_disabled_have_no_listener_and_clicking_them_sends_nothing(out):
@@ -108,10 +108,22 @@ def test_one_version_has_no_selector_and_no_diff(out):
     assert out["oneSelects"] == 0 and out["oneDiff"] == 0
 
 
-def test_a_long_message_is_folded_and_unfolded(out):
-    assert "a" * 300 + "…</p><button aria-expanded=false>Tampilkan semua</button>" in out["chat"] and "akhir" not in out["chat"]
-    assert "akhir</p><button aria-expanded=true>Ringkas</button>" in out["chatOpen"]
-    assert "akhir" not in out["chatClosed"]
+def test_the_request_is_folded_and_unfolded_and_the_writers_summary_is_open_on_the_prd_tab(out):
+    t = out["talk"]
+    assert "permintaan kamu · 2026-12-11T10:00:00Z" in t and "…</p><button aria-expanded=false>Tampilkan semua</button>" in t and "ujungminta" not in t
+    assert "a" * 440 + " akhir</p><p.small>? pakai tab?</p>" in t                                    # the latest summary whole, with its question
+    assert t.index("permintaan kamu") < t.index("Versi 2 (w2)") and "roomtalk" in t                  # on top of the PRD tab, above the document
+    assert "ujungminta</p><button aria-expanded=true>Ringkas</button>" in out["talkOpen"]
+    assert "ujungminta" not in out["talkClosed"]
+    assert "permintaan kamu" not in out["board"] and "roomtalk" not in out["docLong"]               # not on the Issue tab; no block without a conversation
+
+
+def test_a_redone_prd_shows_the_latest_summary_open_and_folds_the_older_turns(out):
+    r = out["redone"]
+    assert "z" * 400 + " ekorbaru</p><p.small>? tanya baru?</p>" in r
+    assert "ekorlama" not in r and "tanya lama?" not in r and "ubah dua</p>" in r                    # a short request is not cut
+    assert out["redoneFolds"] == 2                                                                     # the first request and the older summary
+    assert "ekorlama</p><button aria-expanded=true>Ringkas</button><p.small>? tanya lama?</p>" in out["redoneOlderOpen"]
 
 
 def test_the_board_puts_each_issue_in_its_column_with_its_line(out):
