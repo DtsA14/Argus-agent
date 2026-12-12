@@ -1291,22 +1291,29 @@
       stream.appendChild(cardButtons());
     });
   }
-  function installReader(box, title, r, label, extra) {          // F64: plain sentences first (built from the readers' verdicts, never from a model's words); what a doubtful reader said, as its own words; everything technical in a fold
+  function readerKind(x) { return x.verdict === "ok" ? "ok" : (x.verdict === "concerns" && x.severity === "nit") ? "nit" : "doubt"; }   // from the reader's verdict field only, never its note
+  function readersLine(rs) {                             // F77: one sentence on the readers together, in Indonesian, built from their verdicts only
+    var ks = rs.map(readerKind);
+    var all = function (v) { return ks.every(function (k) { return k === v; }); };
+    if (rs.length < 2) { return "Baru satu pembaca yang membaca patch ini."; }
+    if (all("ok")) { return "Kedua pembaca tidak menemukan masalah."; }
+    if (all("doubt")) { return "Kedua pembaca ragu: baca kata mereka sebelum memasang."; }
+    return "Kedua pembaca tidak sepenuhnya sepakat: baca kata pembaca yang ragu, lalu putuskan.";
+  }
+  function installReader(box, title, r, label, extra) {          // F64: plain sentences first (built from the readers' verdicts, never from a model's words); what a doubtful reader said, as its own words; everything technical in a fold. F77: the plain sentences are Indonesian
     box.appendChild(el("h4", null, title));
-    if (!r) { box.appendChild(el("p", "note", "no note yet")); return; }
+    if (!r) { box.appendChild(el("p", "note", "Belum ada catatan pembaca.")); return; }
     var rs = r.second ? [r, r.second] : [r];
-    var kind = function (x) { return x.verdict === "ok" ? "ok" : (x.verdict === "concerns" && x.severity === "nit") ? "nit" : "doubt"; };
     rs.forEach(function (x, i) {
-      var k = kind(x);
-      say(box, "pembaca", "patch reader " + (i + 1), k === "ok" ? "Reader " + (i + 1) + " found nothing wrong." : k === "nit" ? "Reader " + (i + 1) + " has a small remark." : "Reader " + (i + 1) + " is doubtful about this patch.", k === "doubt" ? "say warn" : "say");
+      var k = readerKind(x);
+      say(box, "pembaca", "pembaca patch " + (i + 1), k === "ok" ? "Pembaca " + (i + 1) + " tidak menemukan masalah." : k === "nit" ? "Pembaca " + (i + 1) + " punya catatan kecil." : "Pembaca " + (i + 1) + " ragu dengan patch ini.", k === "doubt" ? "say warn" : "say");
       if (k !== "ok") { modelLine(box, x.note); }                              // what a reader flagged is what you decide on: its own words, labelled
     });
-    var ks = rs.map(kind);
-    var all = function (v) { return ks.every(function (k) { return k === v; }); };
-    box.appendChild(el("p", all("ok") && rs.length === 2 ? "say" : "say warn", rs.length < 2 ? "Only one reader has read it so far." : all("ok") ? "Both readers found nothing wrong." : all("doubt") ? "Both readers are doubtful: read what they say before you install." : "The two readers do not fully agree: read what the doubtful one says, then decide."));
-    box.appendChild(el("p", "small", "These are statements by models: not proof, and not read by a human."));
+    var ks = rs.map(readerKind);
+    box.appendChild(el("p", ks.every(function (k) { return k === "ok"; }) && rs.length === 2 ? "say" : "say warn", readersLine(rs)));
+    box.appendChild(el("p", "small", "Ini pernyataan model: bukan bukti, dan tidak dibaca manusia."));
     var more = el("details", "more");
-    more.appendChild(el("summary", null, "Technical details of the readings"));
+    more.appendChild(el("summary", null, "Rincian teknis pembacaan"));
     rs.forEach(function (x, n) {
       var by = who_(x.reader) ? " (" + who_(x.reader) + ")" : "";
       var nit = x.verdict === "concerns" && x.severity === "nit";
@@ -1399,9 +1406,41 @@
       stream.appendChild(cardButtons());
     });
   }
+  function installPlain(d) {                             // F77: a plain Indonesian summary on top of the install card, built ONLY from machine fields the server already sends (open, checks' ok/key/label, files' marks, the readers' verdicts, cost); never from a model's words or a check's `why`; no request
+    var box = el("section", "sec plain");
+    box.appendChild(el("h3", null, "Ringkasan"));
+    var checks = Array.isArray(d.checks) ? d.checks : [];
+    var no = checks.filter(function (c) { return c && c.ok === false; });
+    var allow = d.apply && Array.isArray(d.apply.needs_allow) && d.apply.needs_allow.length;
+    var na = checks.filter(function (c) { return c && c.ok !== true && c.ok !== false; }).length;
+    if (d.open && !no.length) { say(box, "mesin", "syarat", "Tidak ada syarat yang menutup pasang: " + (checks.length - na) + " terpenuhi" + (na ? ", " + na + " tidak berlaku" : "") + ". Ini bukan jaminan aman.", "say"); }
+    else if (allow) { say(box, "mesin", "syarat", "Pasang tertutup hanya karena contoh yang gagal (b). Kamu bisa menerimanya sendiri di bawah, dengan alasanmu.", "say warn"); }
+    else if (no.length) { say(box, "mesin", "syarat", "Belum bisa dipasang: " + no.length + " syarat tidak terpenuhi.", "say warn"); }
+    else { say(box, "mesin", "syarat", "Belum bisa dipasang: ada syarat yang tidak terpenuhi.", "say warn"); }
+    no.forEach(function (c) { box.appendChild(el("p", "cond bad", "(" + c.key + ") " + c.label)); });
+    var files = Array.isArray(d.files) ? d.files : [];
+    var flagged = files.filter(function (f) { return f && Array.isArray(f.marks) && f.marks.length; }).length;
+    if (!files.length) { say(box, "mesin", "file", "Daftar file tidak bisa dibaca.", "say warn"); }
+    else { say(box, "mesin", "file", "Mengubah " + files.length + " file" + (d.files_cut ? " (dan " + d.files_cut + " file lagi yang tidak ditampilkan)" : "") + "; " + (flagged ? flagged + " ditandai mesin, lihat bagian 3." : "tidak ada yang ditandai mesin."), flagged ? "say warn" : "say"); }
+    var r = d.patch_read;
+    if (!r) { say(box, "pembaca", "pembaca", "Belum ada pembaca yang membaca patch ini.", "say warn"); }
+    else {
+      var rs = r.second ? [r, r.second] : [r];
+      var good = rs.length === 2 && rs.every(function (x) { return readerKind(x) === "ok"; });
+      say(box, "pembaca", "pembaca", readersLine(rs) + (good ? "" : " Kata mereka ada di bagian 5."), good ? "say" : "say warn");
+    }
+    var cost = d.cost;
+    if (cost && typeof cost.spent === "number") {
+      var over = typeof cost.cap === "number" && cost.spent > cost.cap;
+      say(box, "mesin", "biaya", "Job ini sudah memakai " + usd(cost.spent) + (typeof cost.cap === "number" ? " dari batas " + usd(cost.cap) + (over ? ": melewati batas." : ".") : "; batasnya tidak tercatat."), over ? "say warn" : "say");
+    }
+    box.appendChild(el("p", "small", "Ringkasan ini dirangkai dari data mesin, bukan dari kata-kata model. Rinciannya ada di bagian 1 sampai 7."));
+    return box;
+  }
   function drawInstall(d) {                              // F47 phase E: the seven sections of the install card, as one element; shared by the card view and the topic's steps
     var card = el("article", "card install");
     cardHead(card, "Install card", d, d.patch_sha12 ? [{ text: "patch " + d.patch_sha12, cls: "mono" }] : []);
+    card.appendChild(installPlain(d));
     card.appendChild(el("p", d.open ? "say" : "note", d.open ? "No condition is closed (conditions that are not applicable or are not recorded are named in the list). This is not a guarantee of safety." : (d.apply && Array.isArray(d.apply.needs_allow) && d.apply.needs_allow.length ? "Install is closed only by the examples that failed (b): you can accept those yourself below, with your reason." : "Install is closed: a condition is not met.")));
     var s1 = sec(card, "1. What is the purpose?");
     say(s1, /model/.test(String(d.purpose.by)) ? "model" : "tak", d.purpose.by, d.purpose.title, "say");
