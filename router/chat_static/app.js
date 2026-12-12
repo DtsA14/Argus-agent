@@ -1937,11 +1937,11 @@
     if (open) { var inner = el("div", "roomfold"); fill(inner); parent.appendChild(inner); }
   }
   function roomPlain(v, box) {                              // the writer's plain Indonesian per issue first; the technical English text the agent works from behind folds
-    box.appendChild(el("h3", null, "Yang akan dikerjakan"));
+    box.appendChild(el("h2", null, "Yang akan dikerjakan"));
     box.appendChild(el("p", "note", "Penjelasan dari penulis PRD. Yang dikerjakan agen adalah detail teknisnya."));
     (v.items || []).forEach(function (it) {
       var c = el("article", "card plain");
-      c.appendChild(el("h2", null, it.n + ". " + it.plain.title));
+      c.appendChild(el("h3", null, it.n + ". " + it.plain.title));      // under the section heading (build review 6)
       c.appendChild(el("span", "tag", MODEL + ":"));
       c.appendChild(el("p", "msg", it.plain.text));
       c.appendChild(el("p", "msg plainline", it.plain.label + ": " + it.plain.line));

@@ -158,8 +158,8 @@ def test_a_new_version_on_reload_shows_the_newest(out):
 
 def test_a_plain_version_shows_the_writers_explanation_per_issue_first(out):
     d = out["plainDoc"]
-    assert "<h3>Yang akan dikerjakan</h3><p.note>Penjelasan dari penulis PRD. Yang dikerjakan agen adalah detail teknisnya.</p>" in d
-    assert out["plainCards"] == 2 and "<h2>2. Simpan pilihan</h2><span.tag>written by a model:</span><p.msg>Pilihanmu diingat.</p>" in d
+    assert "<h2>Yang akan dikerjakan</h2><p.note>Penjelasan dari penulis PRD. Yang dikerjakan agen adalah detail teknisnya.</p>" in d
+    assert out["plainCards"] == 2 and "<h3>2. Simpan pilihan</h3><span.tag>written by a model:</span><p.msg>Pilihanmu diingat.</p>" in d
     assert "<p.msg plainline>Kenapa perlu: Biar tidak hilang.</p>" in d and "Kamu akan lihat: Tombol di atas." in d
     assert "Tidak perlu dibaca" not in d and "permintaan kamu" in d and "Setujui (segera)" in d          # the request stays on top (F75), Setujui stays a placeholder (F71)
 
@@ -175,7 +175,7 @@ def test_the_technical_texts_are_folded_until_pressed_and_whole_when_open(out):
 
 
 def test_plain_model_text_with_markup_stays_text(out):
-    assert out["plainImg"] == 0 and "<h2>1. Tombol tema <img src=x onerror=alert(1)></h2>" in out["plainDoc"]
+    assert out["plainImg"] == 0 and "<h3>1. Tombol tema <img src=x onerror=alert(1)></h3>" in out["plainDoc"]
 
 
 def test_the_diff_of_a_plain_version_still_diffs_the_technical_folder(out):

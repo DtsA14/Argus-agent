@@ -11,7 +11,7 @@ M10 the page shows the plain view for plain false KILLED
 M11 the folds open by default KILLED
 M12 PRD lengkap open by default KILLED
 M13 the soft rule off: a plain slip refuses the submit KILLED
-M14 plain slips are not listed beside other problems KILLED
+M14 plain slips are not told beside a refusal KILLED
 M15 the total cap off KILLED
 M16 the plain view in diff mode KILLED
 M17 the room skips the cut KILLED
@@ -19,6 +19,12 @@ M18 the memo version of SubmitPRD is not bumped KILLED
 M19 the runner environments keep the old version KILLED
 M20 a label with a colon is refused KILLED
 M21 a version is plain when any item has one KILLED
-M22 the prompt drops the plain rule KILLED
+M24 the title takes the text's limit KILLED
+M25 the line takes the text's limit KILLED
+M26 the room's label check off KILLED
+M27 the room keeps a blank text KILLED
+M28 plain slips count as rejection kinds KILLED
+M29 a plain slip drops the item from the result KILLED
 M23 a submit over the plain cap still keeps the plain KILLED
-survivors/skips: 0
+M22 the prompt drops the plain rule KILLED
+survivors/skips: 0 (M22 rerun alone after its pattern was fixed to the reviewed prompt)

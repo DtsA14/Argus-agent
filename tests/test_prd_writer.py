@@ -773,7 +773,7 @@ def test_the_prompt_names_the_numbers_it_enforces(tmp_path):
     for runs in (False, True):
         text = pw.system_for(runs, False, 5000)
         assert "48000" in text and "43200" in text and "counted as stored" in text and "5000" in text and "4000" not in text.replace("14000", "").replace("44000", "").replace(f"stay under {pw.PLAIN_TOTAL_MAX} ", "")
-        assert all(f"{n} characters" in text or f"most {n})" in text for n in (pw.PLAIN_TITLE_MAX, pw.PLAIN_TEXT_MAX, pw.PLAIN_LINE_MAX))   # SPEC_PRD_PLAIN: the plain limits too
+        assert f"(at most {pw.PLAIN_TITLE_MAX} characters)" in text and f"(at most {pw.PLAIN_TEXT_MAX})" in text and f"(at most {pw.PLAIN_LINE_MAX})" in text   # SPEC_PRD_PLAIN: the plain limits too
         assert f"stay under {pw.PLAIN_TOTAL_MAX} characters" in text and all(l in text for l in pw.PLAIN_LABELS)
     assert "7777" in pw.system_for(True, False, 7777) and "7777" in pw.system_for(False, False, 7777)
 
@@ -1412,6 +1412,9 @@ def test_the_folder_is_byte_identical_with_and_without_plain():
     ({k: v for k, v in P2.items() if k != "line"}, "item 2: plain: the keys are exactly"),
     ({**P2, "title": ""}, "item 2: plain.title"),
     ({**P2, "text": "t" * (pw.PLAIN_TEXT_MAX + 1)}, "item 2: plain.text"),
+    ({**P2, "title": "t" * (pw.PLAIN_TITLE_MAX + 1)}, "item 2: plain.title"),
+    ({**P2, "line": "t" * (pw.PLAIN_LINE_MAX + 1)}, "item 2: plain.line"),
+    ({**P2, "line": "   "}, "item 2: plain.line"),
     ({**P2, "line": "satu\ndua"}, "item 2: plain.line"),
     ({**P2, "text": "pakai `show_time`"}, "item 2: plain.text has a backtick"),
     ({**P2, "label": "Catatan"}, "item 2: plain.label must be exactly one of"),
@@ -1472,4 +1475,66 @@ def test_the_schema_puts_plain_right_after_issue_and_the_prompt_asks_for_it():
     props = list(pw.Item.model_json_schema()["properties"])
     assert props[:2] == ["issue", "plain"] and set(pw.Plain.model_fields) == set(pw.PLAIN_KEYS)
     text = pw.system_for(False, False, 5000)
-    assert "does not read code" in text and "name no file, function, path or test" in text and "Every item also carries `plain`" in text
+    assert "Every item also carries `plain`: a short explanation of that issue" in text and "name no file, function, path or test" in text
+    assert "'Kamu akan lihat' for something the person can see" in text and "promise nothing it does not ask" in text
+    assert "each with `plain`" in pw.SubmitPRD.model_json_schema()["properties"]["items"]["description"]
+
+
+def test_the_plain_limits_are_inclusive(tmp_path):
+    edge = {"title": "t" * pw.PLAIN_TITLE_MAX, "text": "x" * pw.PLAIN_TEXT_MAX, "label": "Yang berubah", "line": "l" * pw.PLAIN_LINE_MAX}
+    env = Env(tmp_path, [submit(plain_args(p2=edge))])
+    assert env.new().data["prd_turns"][0]["plain"] == [PLAIN, edge]
+
+
+@pytest.mark.parametrize("extra, kept", [(0, True), (1, False)])
+def test_the_total_cap_is_exactly_plain_total_max(tmp_path, extra, kept):
+    per = pw.PLAIN_TOTAL_MAX // 10                                   # 10 items of exactly 400 characters: 80 + 240 + 80
+    p = {"title": "t" * pw.PLAIN_TITLE_MAX, "text": "x" * pw.PLAIN_TEXT_MAX, "label": "Yang berubah", "line": "l" * (per - pw.PLAIN_TITLE_MAX - pw.PLAIN_TEXT_MAX)}
+    items = [item(f"Item {k}", creates=[f"name_{k}"], plain=p) for k in range(1, 11)]
+    items[-1]["plain"] = {**p, "line": p["line"] + "l" * extra}
+    env = Env(tmp_path, [submit(prd_args(items))])
+    got = env.new().data["prd_turns"][0]["plain"]
+    assert (got[0] is not None) is kept and (got[-1] is not None) is kept
+
+
+def test_two_items_plain_slips_are_both_listed_and_never_counted_as_a_problem(tmp_path):
+    bad = plain_args(p1={**PLAIN, "label": "Catatan"}, p2=None)
+    bad["items"][0]["touches"] = ["no_such_text"]
+    env = Env(tmp_path, [submit(bad), submit(plain_args())])
+    job = env.new()
+    r = env.rejections()[0]
+    assert r.startswith("Rejected (1 problem(s));") and "item 1: plain.label must be exactly one of" in r and "item 2: plain is missing" in r
+    assert r.index("item 1: touch") < r.index("Also fix these plain explanations") < r.index("item 2: plain is missing")
+    assert job.data["prd_turns"][0]["rejections"] == {"other": 1}
+
+
+def test_plain_slips_do_not_change_the_rejection_kinds(tmp_path):
+    env = Env(tmp_path, [])
+    a = item("One", touches=["expect(cell)"], creates=["a_name"], text=issue_text("One", clashes=True), plain=None)      # no plain: the model's usual slip
+    code = code_for(env, "expect(cell)")
+    clash = [{"file": "src/list.test.js", "line": 2, "why": "reads the cell"}]
+    env.model = StrictScriptedChatModel(script=[submit(prd_args([a]), "s1"), submit(prd_args([{**a, "clash_check": code, "clashes": clash}]), "s2")])
+    env.deps.models = {env.cfg["prd_writer"]["role"]: env.model}
+    job = env.new()
+    assert job.data["stages"]["w1"]["rejections"] == {"clash_check": 1} and job.data["prd_turns"][0]["plain"] == [None]
+    assert env.rejections()[0].startswith("Rejected (1 problem(s));") and "item 1: plain is missing" in env.rejections()[0]
+
+
+def test_a_refusal_over_the_total_still_measures_and_lists_the_plain_slip(tmp_path):
+    count = pw.TOTAL_MAX // 3400 + 1
+    items = [item(f"Item {n}", creates=[f"name_{n}"], text=issue_text(f"Item {n}", extra=" " + "x" * 3400)) for n in range(1, count + 1)]
+    items[0]["plain"] = {**PLAIN, "text": "pakai `x`"}
+    env = Env(tmp_path, [submit(prd_args(items)), submit(prd_args(items[:1]))])
+    env.new()
+    r = env.rejections()[0]
+    assert "the issues together have" in r and "item 1: " in r and "(text " in r and "item 1: plain.text has a backtick" in r
+
+
+def test_a_plain_slip_is_told_beside_a_folder_check_refusal(tmp_path):
+    env = Env(tmp_path, [])
+    blocked = item("Two", fields=["JOB_FIELDS.repo"], plain=None)
+    env.model = StrictScriptedChatModel(script=[submit(prd_args([item("One"), blocked]), "s1"), submit(prd_args([item("One")]), "s2")])
+    env.deps.models = {env.cfg["prd_writer"]["role"]: env.model}
+    job = env.new()
+    r = env.rejections()[0]
+    assert job.data["prd_turns"][0]["rejections"] == {"folder_check": 1} and "item 2: plain is missing" in r
