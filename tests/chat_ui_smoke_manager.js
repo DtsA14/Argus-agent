@@ -60,7 +60,7 @@ var mgr = { job: null, data: null, seq: 0, epoch: 0, sending: false, stuck: fals
 `;
 const listItem = src.match(/  var LIST_ITEM = .*;\n/)[0] + src.match(/  var autoState = .*;.*\n/)[0] + src.match(/  var AUTO_SECONDS = .*;\n/)[0] + src.match(/  var AFFIRM_WORDS = .*;\n/)[0];
 const stepVars = src.slice(src.indexOf("  var stepSeen = {};"), src.indexOf("  function topicStepsBox("));      // the real state, the three bodies, stepKey and showStepCard
-const code = helpers + listItem + stepVars + ["openRoomButton", "stepRoomHint", "topicStepsBox", "stepsAfterRender", "changeView", "showIssue", "loadIssues", "proposalBody", "issueReplyBox", "fastReload", "formatText", "inlineFmt", "cardOnScreen", "proposalEditor", "scheduleProgress", "progressSig", "updateProgress", "anyProgress"].map((n) => { try { return grab(n); } catch (e) { return "function " + n + "() {}"; } }).join("\n") + ["timeLeft", "isAffirmation", "autoLine", "autoKey", "newestEntry", "startAuto", "autoCountdown", "typedYes", "proposalBox", "nextStepsBox", "continueCard", "newTopicCard", "renderManager", "sendTurn", "pollManager", "loadManager"].map(grab).join("\n");
+const code = helpers + listItem + stepVars + ["openRoomButton", "stepRoomHint", "topicStepsBox", "stepsGroupBox", "topicStepGroups", "placeSteps", "stepsAfterRender", "changeView", "showIssue", "loadIssues", "proposalBody", "issueReplyBox", "fastReload", "formatText", "inlineFmt", "cardOnScreen", "proposalEditor", "scheduleProgress", "progressSig", "updateProgress", "anyProgress"].map((n) => { try { return grab(n); } catch (e) { return "function " + n + "() {}"; } }).join("\n") + ["timeLeft", "isAffirmation", "autoLine", "autoKey", "newestEntry", "startAuto", "autoCountdown", "typedYes", "proposalBox", "nextStepsBox", "continueCard", "newTopicCard", "renderManager", "sendTurn", "pollManager", "loadManager"].map(grab).join("\n");
 const ctx = vm.createContext({ Math, String, Array, JSON, Object, Promise });
 vm.runInContext(code, ctx);
 const run = (s) => vm.runInContext(s, ctx);
@@ -238,6 +238,24 @@ function stepScenarios() {
   out.twoWait = run("html(stream)").includes("2 steps wait for you");
   run("stream.children = []; mgr.data = " + JSON.stringify(D({ can_take_turn: true, conversation: conv(null), topic_steps: [STEP({ act: null })] })) + "; renderManager();");
   out.noneWait = !run("html(stream)").includes("step waits for you") && !run("html(stream)").includes("steps wait for you");
+  // the order of the chat (2026-12-12, Atha: "urutan job/chat nya ga bener"): each job under the foreman turn that started it, an earlier session's jobs before this session's turns,
+  // a chain kept together, and a job that is both a harness line and a step shown once
+  const SJ = "j20261126_023857_708b", OLD = "j20261125_010000_aaaa";
+  const RDP = { route: "read", repo: "athena", text: "baca", why: "w" }, PRP = { route: "prd", repo: "athena", text: "rencana", why: "w" };
+  const orderConv = [{ from: "summary", n: 0, text: "RINGKASAN", carried: true }, { from: "human", n: 1, text: "TANYA-SATU" }, { from: "manager", n: 2, say: "JAWAB-SATU", propose: RDP, used: { action: "project_research_new", job: "jR1" } },
+    { from: "human", n: 3, text: "TANYA-DUA" }, { from: "manager", n: 4, say: "JAWAB-DUA", propose: PRP, used: { action: "prd_new", job: "jP1" } }, { from: "human", n: 5, text: "TANYA-TIGA" }, { from: "manager", n: 6, say: "JAWAB-TIGA" }];
+  const orderSteps = [                                                                              // the server's order: newest chain first
+    { job: "jP1", kind: "prd", state: "WRITING", act: null, text: "STEP-PRD", chain: "jP1", source: { session: SJ, turn: 4 } },
+    { job: "q1", kind: "queue", state: "PENDING", act: null, text: "STEP-QUEUE", prd: "jP1", chain: "jP1", source: { session: SJ, turn: 4 } },
+    { job: "jR1", kind: "project_research", state: "READING", act: null, text: "STEP-READ", chain: "jR1", source: { session: SJ, turn: 2 } },
+    { job: "jI0", kind: "issue", state: "WRITING", act: null, text: "STEP-OLD", chain: "jI0", source: { session: OLD, turn: 3 } }];
+  run("stream.children = []; mgr.job = '" + SJ + "'; mgr.data = " + JSON.stringify(D({ can_take_turn: true, conversation: orderConv, topic_steps: orderSteps,
+    next_steps: [{ job: "jP1", kind: "prd", state: "WRITING", usd: null, hint: "queue", text: "HARNESS-PRD" }, { job: "jW1", kind: "research", state: "RUNNING", usd: null, hint: "research", text: "HARNESS-WEB" }] })) + "; renderManager();");
+  out.orderHtml = run("html(stream)");
+  // the groups: a reading and an issue are chains of their own, never put inside the PRD before them (and folded with it when its queue is done)
+  out.groupHtml = draw([{ job: "jR9", kind: "project_research", state: "READING", act: null, text: "G-READ-NEW" }, { job: "jP9", kind: "prd", state: "AWAITING_HUMAN", act: null, text: "G-PRD" },
+    { job: "q9", kind: "queue", state: "DONE", act: null, text: "G-QUEUE", prd: "jP9" }, { job: "jI9", kind: "issue", state: "WRITING", act: null, text: "G-ISSUE-OLD" }]);
+  out.groupFold = run("html({ tag: 'x', className: '', text: null, children: __b.children.filter(function (c) { return c.className === 'more finished'; }) })");
   // F47 phase E: the install card under the step: drawn once, kept across redraws, dropped on a state change or a leave, ignored when answered late, one at a time
   const INST = (o) => STEP(Object.assign({ state: "REVIEW_READY", act: "install", sha12: undefined, text: "The readers have read the patch: the install card is below." }, o));
   const draw2 = (items) => { run("stream.children = []; mgr.job = 'jM'; mgr.data = " + JSON.stringify(D({ can_take_turn: true, conversation: [], topic_steps: items })) + "; renderManager();"); return run("html(stream)"); };
@@ -309,7 +327,7 @@ function stepScenarios() {
   draw2(two2); run("var __both = all(stream).filter(function (n) { return n.tag === 'textarea'; });"); draw2(two2);
   out.replyBothKept = [run("all(stream).filter(function (n) { return n.tag === 'textarea'; })[0] === __both[0]"), run("all(stream).filter(function (n) { return n.tag === 'textarea'; })[1] === __both[1]")];
   draw2([wsteps[0]]); draw2(two2);                                                           // the second step went away and came back: its box was let go
-  out.replyLetGo = run("all(stream).filter(function (n) { return n.tag === 'textarea'; })[1] !== __both[1]");
+  out.replyLetGo = run("all(stream).filter(function (n) { return n.tag === 'textarea'; })[0] !== __both[0]");          // oldest chain first: jZ (the one that went away) is drawn first
   run("dropInstall();"); draw2(wsteps);
   out.replyDroppedOnLeave = run("all(stream).filter(function (n) { return n.tag === 'textarea'; })[0] !== __ta1");
   run("mgr.sig = null; timers.length = 0;");

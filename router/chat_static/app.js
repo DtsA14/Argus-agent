@@ -2931,17 +2931,36 @@
     if (st.kind === "prd" && st.writer && st.writer.can_reply && !hasQueue[st.job]) { return "Jawab atau minta ubah di Ruang PRD."; }
     return null;
   }
-  function topicStepsBox(items, banner) {                 // SPEC_FOREMAN_STEPS D1 and F48: the issue and code steps of this topic as plain summaries (a title, one sentence, what the writer said); the codes and the cost are in a fold
+  function topicStepsBox(items, banner) {                 // SPEC_FOREMAN_STEPS D1 and F48: the steps of this topic in one box, oldest chain first (the fallback place, and a test entry)
+    return stepsGroupBox(topicStepGroups(items).reverse(), "Steps of this topic", banner);
+  }
+  function stepsGroupBox(groups, heading, banner) {       // a box of chains, in the order given; a chain whose queue is DONE is folded (F62)
     var box = el("div", "nextsteps");
-    box.appendChild(el("h3", null, "Steps of this topic"));
+    if (heading) { box.appendChild(el("h3", null, heading)); }
     if (banner) { box.appendChild(el("p", "note banner", banner)); }
+    var fin = groups.filter(function (g) { return g.done; }), live = groups.filter(function (g) { return !g.done; });
+    if (fin.length) {
+      var fd = el("details", "more finished");
+      fd.appendChild(el("summary", null, "Finished (" + fin.length + ")"));
+      fin.forEach(function (g) { g.rows.forEach(function (r) { fd.appendChild(r); }); });
+      box.appendChild(fd);
+    }
+    live.forEach(function (g) { g.rows.forEach(function (r) { box.appendChild(r); }); });
+    return box;
+  }
+  function topicStepGroups(items) {                       // the steps drawn as rows, cut into chains: [{chain, source, done, rows}], in the server's order (newest chain first)
     var instJob = pickInstall(items);
     progressNodes = {};
     var keepReply = {};
     var hasQueue = {};                                     // F71: a PRD with a queue step in the list (its reply would be refused while the queue is open)
     items.forEach(function (q) { if (q.kind === "queue" && q.prd) { hasQueue[q.prd] = true; } });
-    var gOf = [], gi = -1, doneG = {}, groupRows = {};     // F62: the steps come as [PRD, its queue, its issues] groups, newest group first; a group whose queue is DONE is folded, the others read oldest to newest
-    items.forEach(function (s0, i) { if (s0.kind === "prd" || gi < 0) { gi++; } gOf[i] = gi; if (s0.kind === "queue" && s0.state === "DONE") { doneG[gi] = true; } });
+    var gOf = [], gi = -1, doneG = {}, groups = [];       // the server sends one chain per started job (a PRD with its queues and their issues; an issue or its code job; a reading), newest first; `chain` names it
+    items.forEach(function (s0, i) {                       // a new chain at every step that is not a queue or a queue's issue, or whose chain id changes (before: only a PRD began one, so a reading or an issue was put in the PRD's group)
+      var prev = i > 0 ? items[i - 1] : null;
+      if (!prev || (s0.chain ? s0.chain !== prev.chain : (s0.kind !== "queue" && s0.kind !== "item"))) { gi++; groups[gi] = { chain: s0.chain || s0.job, source: s0.source || null, done: false, rows: [] }; }
+      gOf[i] = gi;
+      if (s0.kind === "queue" && s0.state === "DONE") { doneG[gi] = true; groups[gi].done = true; }
+    });
     items.forEach(function (st, idx) {
       var row = el("div", "step");
       row.appendChild(el("p", "step-title", st.kind === "code" ? "Code job" : st.kind === "prd" ? "PRD writer" : st.kind === "queue" ? "Queue" : st.kind === "item" ? "Queue issue " + (typeof st.n === "number" ? st.n : "") : st.kind === "project_research" ? "Project question" + (st.repo ? " · " + st.repo : "") : "Issue writer"));        // F49: who it is; the model's words below carry no label of their own
@@ -2994,25 +3013,28 @@
       det.appendChild(el("summary", null, "Details"));
       det.appendChild(el("p", "small", (st.kind === "code" ? "Code job " : "Issue job ") + st.job + " · " + st.state + (typeof st.usd === "number" ? " · cost so far " + usd(st.usd) : "")));
       row.appendChild(det);
-      (groupRows[gOf[idx]] = groupRows[gOf[idx]] || []).push(row);
+      groups[gOf[idx]].rows.push(row);
     });
-    var gorder = Object.keys(groupRows).map(Number), fin = gorder.filter(function (k) { return doneG[k]; }), live = gorder.filter(function (k) { return !doneG[k]; }).reverse();
-    if (fin.length) {
-      var fd = el("details", "more finished");
-      fd.appendChild(el("summary", null, "Finished (" + fin.length + ")"));
-      fin.forEach(function (k) { groupRows[k].forEach(function (r) { fd.appendChild(r); }); });
-      box.appendChild(fd);
-    }
-    live.forEach(function (k) { groupRows[k].forEach(function (r) { box.appendChild(r); }); });          // the newest group last, next to the composer
     Object.keys(replyNodes).forEach(function (k) { if (!keepReply[k]) { delete replyNodes[k]; } });      // a reply box of a step that is gone or has moved on is let go
-    return box;
+    return groups;
+  }
+  function placeSteps(d, groups) {                        // where each chain is drawn: under the foreman turn whose proposal started it, so the chat reads in the order things happened
+    var turns = {}, under = {}, early = [], late = [];
+    (d.conversation || []).forEach(function (e) { if (e.from === "manager" && typeof e.n === "number") { turns[e.n] = true; } });
+    groups.forEach(function (g) {                         // `groups` oldest first
+      var src = g.source;
+      if (src && src.session === d.job && typeof src.turn === "number" && turns[src.turn]) { (under[src.turn] = under[src.turn] || []).push(g); }
+      else if (src && typeof src.session === "string" && src.session !== d.job) { early.push(g); }      // started in an earlier session of the topic: before this session's turns
+      else { late.push(g); }                              // no turn to hang it on: after the conversation, as before
+    });
+    return { under: under, early: early, late: late };
   }
   function stepsAfterRender(items) {                      // the banner and the one automatic card; only while the tab is visible and nothing else is on screen
     var banner = null, first = null;
     items.forEach(function (st) {
       var was = stepStates[st.job];
       if (was !== undefined && was !== st.state && st.act) { banner = "A step is waiting for you: " + st.text; }
-      else if (was !== undefined && was !== st.state && st.open === "project") { banner = "Pembacaan selesai: jawabannya ada di bawah."; }
+      else if (was !== undefined && was !== st.state && st.open === "project") { banner = "Pembacaan selesai: jawabannya ada di bawah pertanyaannya."; }
       stepStates[st.job] = st.state;
       if (!first && st.act && STEP_BODY[st.act] && STEP_BODY[st.act](st)) { first = st; }
     });
@@ -3087,20 +3109,31 @@
     if (d.topic && Array.isArray(d.topic.sessions) && d.topic.sessions.length > 1) { row.appendChild(el("span", null, d.topic.sessions.length + " sessions")); }
     c.appendChild(row);
     if (d.busy) { c.appendChild(el("p", "note", "The foreman is answering.")); }
-    if (Array.isArray(d.next_steps) && d.next_steps.length) { c.appendChild(nextStepsBox(d.next_steps)); }
-    var auto = null;
-    var stepsEl = null, waitingN = 0;
+    var auto = null, banner = null;
+    var place = { under: {}, early: [], late: [] }, waitingN = 0, stepJobs = {};
     if (Array.isArray(d.topic_steps) && d.topic_steps.length) {
       var sa = stepsAfterRender(d.topic_steps);
-      stepsEl = topicStepsBox(d.topic_steps, sa.banner);           // D5: drawn under the conversation, where the person is reading, not above it
+      place = placeSteps(d, topicStepGroups(d.topic_steps).reverse());      // each chain under the turn that started it (D5 drew them all after the whole conversation, so later talk came above earlier jobs)
+      banner = sa.banner;
       auto = sa.first;
       waitingN = d.topic_steps.filter(function (st) { return st.act; }).length;
+      d.topic_steps.forEach(function (st) { stepJobs[st.job] = true; });
     }
+    var nextUnder = {}, nextTop = [];                     // P4's harness lines: a job that is also a step is shown once, as the step; the rest under the turn that started it, else at the top as before
+    (Array.isArray(d.next_steps) ? d.next_steps : []).forEach(function (ns) {
+      if (stepJobs[ns.job] && ns.state !== "REFUSED") { return; }
+      var at = (d.conversation || []).filter(function (e) { return e.from === "manager" && e.used && e.used.job === ns.job; })[0];
+      if (at) { (nextUnder[at.n] = nextUnder[at.n] || []).push(ns); } else { nextTop.push(ns); }
+    });
+    if (nextTop.length) { c.appendChild(nextStepsBox(nextTop)); }
     if (waitingN) { row.appendChild(el("span", "state warn", waitingN + (waitingN === 1 ? " step waits for you" : " steps wait for you"))); }
     var turns = (d.conversation || []).filter(function (e) { return e.from === "human"; }).length;
     var over = d.can_take_turn === false;               // the server's own answer (one rule for the chat, the CLI and this page): a refused turn (mgr.stuck) is only a note, a new session would be refused for the same cause
     if (!(d.conversation || []).length) { c.appendChild(el("p", "muted", "Say something below.")); }
+    var earlyDone = false;
+    function drawEarly() { if (!earlyDone) { earlyDone = true; if (place.early.length) { c.appendChild(stepsGroupBox(place.early, "Steps from the earlier sessions", null)); } } }
     (d.conversation || []).forEach(function (e) {
+      if (e.from !== "summary") { drawEarly(); }          // the earlier sessions' steps come after the carried summary, before this session's first turn
       if (e.from === "human") { c.appendChild(el("p", "msg human mine", e.text)); return; }          // your turn: a bubble on the right; the foreman answers on the left, with its label
       if (e.from === "summary") {                       // SPEC_FOREMAN_MEMORY: older turns folded by the code into a summary the model wrote: text in a closed fold, never a foreman turn, never a proposal
         var fold = el("details", "fold");
@@ -3112,8 +3145,12 @@
       formatText(c, e.say, "say foreman");                          // the card is titled "Foreman"; F49: laid out as paragraphs and lists, every character still a text node. Proposals keep their own labels
       if (e.error) { c.appendChild(el("p", "note", "This turn failed: " + e.error)); }
       if (e.propose) { c.appendChild(proposalBox(e)); }
+      if (nextUnder[e.n]) { c.appendChild(nextStepsBox(nextUnder[e.n])); }
+      if (place.under[e.n]) { c.appendChild(stepsGroupBox(place.under[e.n], null, null)); }          // the job this turn started, right under it
     });
-    if (stepsEl) { c.appendChild(stepsEl); }
+    drawEarly();
+    if (place.late.length) { c.appendChild(stepsGroupBox(place.late, "Steps of this topic", banner)); }
+    else if (banner) { c.appendChild(el("p", "note banner", banner)); }          // the banner stays at the end, where the person is reading
     if (mgr.stuck && !over) { c.appendChild(el("p", "note", "The last turn was refused (the capability sheet, the key or the configuration). Starting another session would be refused for the same cause.")); }
     if (d.can_take_turn === null || d.can_take_turn === undefined) { c.appendChild(el("p", "note", "The page cannot tell whether this session can take another turn.")); }
     if (over && !d.busy) { c.appendChild(continueCard(d)); }                          // the topic stays: one confirmation opens a new session in it, with the earlier one carried over

@@ -195,7 +195,7 @@ def test_the_next_steps_box_posts_and_prepares_nothing():
 
 
 def test_a_next_steps_value_that_is_not_a_list_draws_no_box():
-    assert "Array.isArray(d.next_steps) && d.next_steps.length" in JS
+    assert "(Array.isArray(d.next_steps) ? d.next_steps : [])" in JS
 
 
 @needs_node
@@ -515,8 +515,8 @@ def test_the_card_confirms_itself_only_through_its_own_confirm_button_and_only_w
 
 def test_finished_groups_are_folded_and_the_newest_live_group_is_last():          # F62: display only
     box = JS.split("function topicStepsBox")[1].split("function stepsAfterRender")[0]
-    assert 'if (s0.kind === "queue" && s0.state === "DONE") { doneG[gi] = true; }' in box
-    assert 'filter(function (k) { return !doneG[k]; }).reverse()' in box and 'el("details", "more finished")' in box and '"Finished (" + fin.length + ")"' in box
+    assert 'if (s0.kind === "queue" && s0.state === "DONE") { doneG[gi] = true; groups[gi].done = true; }' in box
+    assert "stepsGroupBox(topicStepGroups(items).reverse()" in box and 'el("details", "more finished")' in box and '"Finished (" + fin.length + ")"' in box
     assert "st.writer.can_reply && !doneG[gOf[idx]]" in box                      # a finished plan offers no reply box
 
 
@@ -534,3 +534,28 @@ def test_the_inline_proposal_style_is_scoped_to_the_proposal_of_the_foreman():
     css = (Path(__file__).resolve().parent.parent / "router" / "chat_static" / "app.css").read_text()
     assert ".proposal.inline{" in css and "border:0;border-left:3px solid var(--accent)" in css
     assert ".proposal{border:1px dashed var(--line)" in css                    # the other boxes of that class keep their frame
+
+
+# ---- the order of the foreman chat (2026-12-12, Atha: "tampilannya acak2an, urutan job/chat nya ga bener") -------------------------------------
+
+@needs_node
+def test_each_job_is_drawn_under_the_foreman_turn_that_started_it_not_after_the_whole_conversation(out):
+    h = out["orderHtml"]
+    seq = ["RINGKASAN", "STEP-OLD", "TANYA-SATU", "JAWAB-SATU", "STEP-READ", "TANYA-DUA", "JAWAB-DUA", "STEP-PRD", "STEP-QUEUE", "TANYA-TIGA", "JAWAB-TIGA"]
+    assert [h.index(x) for x in seq] == sorted(h.index(x) for x in seq)                   # the chat reads in the order things happened
+    assert "Steps from the earlier sessions" in h and "Steps of this topic" not in h          # an earlier session's job comes before this session's turns; nothing is left for the end box
+
+
+@needs_node
+def test_a_job_that_is_a_step_is_not_listed_again_at_the_top_and_a_harness_line_goes_under_its_turn(out):
+    h = out["orderHtml"]
+    assert "HARNESS-PRD" not in h                                                             # the PRD is drawn once, as its step (before: also in a box above the whole chat)
+    assert h.index("HARNESS-WEB") < h.index("TANYA-SATU")                                     # a web research no turn names stays at the top, as before
+
+
+@needs_node
+def test_a_reading_or_an_issue_is_a_chain_of_its_own_and_the_chains_read_oldest_first(out):
+    h = out["groupHtml"]
+    fold = out["groupFold"]
+    assert "G-PRD" in fold and "G-QUEUE" in fold and "G-ISSUE-OLD" not in fold and "G-READ-NEW" not in fold      # before: the issue was folded away with the finished PRD
+    assert h.index("G-ISSUE-OLD") < h.index("G-READ-NEW")                                    # before: newest first inside a lumped group

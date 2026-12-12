@@ -64,7 +64,7 @@ def test_an_issue_waiting_for_the_human_offers_the_start_and_its_fixed_sentence(
     link_issue(svc, ISS)
     [n] = steps(svc)
     assert n == {"job": ISS, "kind": "issue", "state": "AWAITING_HUMAN", "usd": None, "text": cs.ISSUE_SENTENCE["AWAITING_HUMAN"], "act": "issue_start", "title": "Title line",
-                 "writer": {"say": "ok, here is the issue", "questions": [], "can_reply": True}}
+                 "writer": {"say": "ok, here is the issue", "questions": [], "can_reply": True}, "chain": ISS, "source": {"session": m.JOB, "turn": 1}}
 
 
 def test_a_failed_writer_offers_a_reply_form_not_a_card(svc):
@@ -436,3 +436,20 @@ def test_a_key_like_text_in_the_writers_message_or_a_question_is_withheld(svc):
     link_issue(svc, ISS)
     [n] = steps(svc)
     assert "sk-or-v1" not in json.dumps(n["writer"]) and "withheld" in n["writer"]["say"]
+
+
+# ---- where the page draws a step (2026-12-12: each chain under the foreman turn that started it) ---------------------------------------------------
+
+def test_every_step_names_its_chain_and_the_turn_it_was_started_from(svc):
+    handoff(svc, ISS, CODE)
+    link_issue(svc, ISS)
+    [n] = steps(svc)
+    assert n["kind"] == "code" and n["chain"] == ISS and n["source"] == {"session": m.JOB, "turn": 1}      # the code job keeps the chain of the issue that started it
+
+
+def test_an_audit_line_without_a_usable_turn_gives_no_turn(svc):
+    t.make_issue(svc.jobs, ISS)
+    svc.actions.audit(action="issue_new", ok="confirm", job=ISS, source="manager", source_job=m.JOB, source_turn=-1, edited=False)
+    t.make_issue(svc.jobs, ISS2)
+    svc.actions.audit(action="issue_new", ok="confirm", job=ISS2, source="manager", source_job=m.JOB, source_turn=True, edited=False)
+    assert [(n["job"], n["source"]) for n in steps(svc)] == [(ISS2, {"session": m.JOB, "turn": None}), (ISS, {"session": m.JOB, "turn": None})]

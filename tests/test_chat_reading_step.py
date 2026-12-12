@@ -106,6 +106,6 @@ def test_the_page_draws_the_answer_of_a_finished_reading_under_its_step_with_the
     assert 'setMode("project"); showPread(st.job);' in inline and "innerHTML" not in inline and "d.banner" in inline         # text nodes only, the harness's banner kept
     assert "rp.withheld" in inline and "rp.salvaged" in inline and "inlineReads[st.job]" in inline and "formatText(box, rp.answer" in inline and "ringkasan pembaca (tulisan model; kutipan diperiksa mesin)" in inline and "rp.summary_missing" in inline and "Jawaban lengkap pembaca" in inline and "formatText(box, rp.summary" in inline
     after = JS.split("function stepsAfterRender")[1].split("function nextStepsBox")[0]
-    assert 'st.open === "project"' in after and "Pembacaan selesai: jawabannya ada di bawah." in after
+    assert 'st.open === "project"' in after and "Pembacaan selesai: jawabannya ada di bawah pertanyaannya." in after
     nxt = JS.split("function nextStepsBox")[1].split("function ")[0]
     assert 'n.hint === "project"' not in nxt
