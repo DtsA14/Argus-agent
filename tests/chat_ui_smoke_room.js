@@ -44,7 +44,7 @@ const DATA = {
   id: PJ, data_only: true, job: { id: PJ, state: "AWAITING_HUMAN", repo: "argus-agent", text_only: false, spent: 0.845, job_cap: 2 },
   journey: { steps: [{ key: "ditulis", label: "PRD ditulis", done: true, detail: "$0.8450" }, { key: "disetujui", label: "Disetujui", done: true, detail: "antrean q1" },
                      { key: "jalan", label: "Antrean jalan", done: false, detail: null }, { key: "terpasang", label: "Terpasang", done: false, detail: null }], current: 2 },
-  conversation: [{ from: "human", at: "2026-12-11T10:00:00Z", text: "bikin ruang <img src=x onerror=alert(1)></script>", questions: [] },
+  conversation: [{ from: "human", at: "2026-12-11T10:00:00Z", text: "bikin ruang <img src=x onerror=alert(1)></script> " + "m".repeat(200) + " ujungminta", questions: [] },
                  { from: "writer", at: "2026-12-11T10:05:00Z", text: LONG, questions: ["pakai tab?"] }],
   versions: [{ version: 1, turn: "w1", folder_sha12: "aaaaaaaaaaaa", commit12: "c", superseded: true, stale: false, bound: true, prd_md: "PRD satu", items: [{ n: 1, title: "Satu", text: "Satu\n\nteks lama" }] },
              { version: 2, turn: "w2", folder_sha12: "bbbbbbbbbbbb", commit12: "c", superseded: false, stale: false, bound: true, prd_md: "PRD dua <script>x</script>", items: [{ n: 1, title: "Satu", text: "Satu\n\nteks baru" }, { n: 2, title: "Dua", text: "Dua" }] }],
@@ -77,14 +77,13 @@ press("Bandingkan dengan versi sebelumnya");
 run("var s = walk(stream, function (n) { return n.tag === 'select'; })[0]; s.value = '1'; s.fire('change');");
 out.v1 = run("html(stream)");
 out.v1diffButton = buttons().filter((b) => b.text === "Bandingkan dengan versi sebelumnya").length;
-press("Chat");
-out.chat = run("html(stream)");
-out.chatImg = run("walk(stream, function (n) { return n.tag === 'img' || n.tag === 'script'; }).length");
+// Rev 2 (F75): no Chat or Dokumen button; the request (folded) and the writer's latest summary (open) sit on top of the PRD tab
+out.paneButtons = buttons().filter((b) => b.text === "Chat" || b.text === "Dokumen").length;
+out.talk = run("html(stream)");
 press("Tampilkan semua");
-out.chatOpen = run("html(stream)");
+out.talkOpen = run("html(stream)");
 press("Ringkas");
-out.chatClosed = run("html(stream)");
-press("Dokumen");
+out.talkClosed = run("html(stream)");
 press("Issue");
 out.board = run("html(stream)");
 out.boardCols = run("walk(stream, function (n) { return n.className === 'roomcol'; }).map(function (c) { return texts(c); })");
@@ -106,8 +105,8 @@ out.unknown = run("html(stream)");
 // a late answer after the user left the cards mode draws nothing
 run("deferred = 'hold'; clear(stream); showRoom('j20261211_000000_0003'); mode = 'chat'; deferred(); mode = 'cards';");
 out.lateMode = run("stream.children.length");
-// the document is shown whole, never folded (Rev 0 C); only the chat folds
-run("deferred = null; answer = " + JSON.stringify({ ...DATA, versions: [{ ...DATA.versions[0], prd_md: "p".repeat(500) + " ujung", items: [{ n: 1, title: "Satu", text: "i".repeat(500) + " ekor" }] }], diffs: [], latest: 1 }) + "; showRoom('j20261211_000000_0004');");
+// the document is shown whole, never folded (Rev 0 C); only the conversation folds; no conversation draws no talk block
+run("deferred = null; answer = " + JSON.stringify({ ...DATA, conversation: [], versions: [{ ...DATA.versions[0], prd_md: "p".repeat(500) + " ujung", items: [{ n: 1, title: "Satu", text: "i".repeat(500) + " ekor" }] }], diffs: [], latest: 1 }) + "; showRoom('j20261211_000000_0004');");
 out.docLong = run("html(stream)");
 // a new version on a reload shows the newest, not the version picked before it
 run("answer = " + JSON.stringify(DATA) + "; showRoom('j20261211_000000_0005');");
@@ -115,4 +114,15 @@ run("var s = walk(stream, function (n) { return n.tag === 'select'; })[0]; s.val
 const v3 = { ...DATA.versions[1], version: 3, turn: "w3", prd_md: "PRD tiga" };
 run("answer = " + JSON.stringify({ ...DATA, versions: [...DATA.versions, v3], latest: 3 }) + "; showRoom('j20261211_000000_0005');");
 out.newest = run("html(stream)");
+// a redone PRD: the latest writer turn open with its questions, the older turns and both requests folded, older questions hidden until opened
+const REDONE = [{ from: "human", at: "t1", text: "minta satu " + "x".repeat(200), questions: [] },
+  { from: "writer", at: "t2", text: "ringkasan lama " + "y".repeat(200) + " ekorlama", questions: ["tanya lama?"] },
+  { from: "human", at: "t3", text: "ubah dua", questions: [] },
+  { from: "writer", at: "t4", text: "ringkasan baru " + "z".repeat(400) + " ekorbaru", questions: ["tanya baru?"] }];
+run("answer = " + JSON.stringify({ ...DATA, conversation: REDONE }) + "; showRoom('j20261211_000000_0006');");
+out.redone = run("html(stream)");
+out.redoneFolds = buttons().filter((b) => b.text === "Tampilkan semua").length;
+const olderOpen = buttons().filter((b) => b.text === "Tampilkan semua")[1];
+if (olderOpen) { olderOpen.fire("click"); }
+out.redoneOlderOpen = run("html(stream)");
 console.log(JSON.stringify(out));

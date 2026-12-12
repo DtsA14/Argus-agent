@@ -1829,7 +1829,8 @@
   }
   // ---- ROOM: the PRD room (docs/reviews/SPEC_PRD_ROOM.md Rev 1). Read only: one GET of /api/prd-room/<id>, every value from it put on the page as text.
   // The Setujui and Ubah buttons and the Desain tab are placeholders (PENDING F71, F72): disabled, with no listener, nothing behind them.
-  var room = { id: null, data: null, pane: "doc", tab: "prd", version: null, diff: false, open: {} };
+  var room = { id: null, data: null, tab: "prd", version: null, diff: false, open: {} };
+  var ROOM_FOLD = 160;                                     // Rev 2 (F75): the request and older turns fold past this many characters
   var ROOM_COLS = [["belum_mulai", "Belum mulai"], ["dikerjakan", "Dikerjakan"], ["terpasang", "Terpasang"]];
   function roomSoon(label) {
     var b = el("button", "soon", label + " (segera)");
@@ -1844,10 +1845,10 @@
     b.addEventListener("click", fn);
     return b;
   }
-  function roomText(parent, key, text) {
+  function roomText(parent, key, text, limit) {            // limit 0: shown whole, never folded
     var whole = room.open[key] === true;
-    var long = text.length > 300;
-    parent.appendChild(el("p", "msg", long && !whole ? text.slice(0, 300) + "…" : text));
+    var long = limit > 0 && text.length > limit;
+    parent.appendChild(el("p", "msg", long && !whole ? text.slice(0, limit) + "…" : text));
     if (long) {
       var b = roomButton(whole ? "Ringkas" : "Tampilkan semua", null, function () { room.open[key] = !whole; drawRoom(); });
       b.setAttribute("aria-expanded", whole ? "true" : "false");
@@ -1864,17 +1865,21 @@
     });
     return ol;
   }
-  function roomChat(d) {
-    var box = el("div", "roompane");
-    if (!(d.conversation || []).length) { box.appendChild(el("p", "muted", "Belum ada percakapan.")); }
-    (d.conversation || []).forEach(function (m, k) {
+  function roomTalk(d, box) {                             // Rev 2 (F75): no Chat tab; the request (folded) and the PRD writer's latest summary (open) sit on top of the PRD tab
+    var conv = d.conversation || [];
+    if (!conv.length) { return; }
+    var last = -1;
+    conv.forEach(function (m, k) { if (m.from === "writer") { last = k; } });
+    var talk = el("div", "roomtalk");
+    conv.forEach(function (m, k) {
       var b = el("div", "bubble " + (m.from === "human" ? "human" : "writer"));
-      b.appendChild(el("span", "tag", (m.from === "human" ? "kamu" : MODEL + " (penulis PRD)") + (m.at ? " · " + m.at : "")));
-      roomText(b, "c" + m.from + "|" + (m.at || k), m.text || "");     // keyed by the message, not its place in the sliding window
-      (m.questions || []).forEach(function (q) { b.appendChild(el("p", "small", "? " + q)); });
-      box.appendChild(b);
+      b.appendChild(el("span", "tag", (m.from === "human" ? "permintaan kamu" : MODEL + " (ringkasan penulis PRD)") + (m.at ? " · " + m.at : "")));
+      var key = "c" + m.from + "|" + (m.at || k);           // keyed by the message, not its place in the sliding window
+      roomText(b, key, m.text || "", k === last ? 0 : ROOM_FOLD);
+      if (k === last || room.open[key] === true) { (m.questions || []).forEach(function (q) { b.appendChild(el("p", "small", "? " + q)); }); }
+      talk.appendChild(b);
     });
-    return box;
+    box.appendChild(talk);
   }
   function roomDiff(parent, entry) {
     if (!entry || !(entry.files || []).length) { parent.appendChild(el("p", "small", "Tidak ada baris yang berubah.")); return; }
@@ -1912,7 +1917,7 @@
       if (room.diff) { box.appendChild(el("p", "small", "Versi " + entry.version + " dibanding versi " + entry.against + ": + baris baru, − baris hilang.")); roomDiff(box, entry); return; }
     }
     box.appendChild(el("span", "tag", MODEL + ": PRD"));
-    box.appendChild(el("p", "msg", v.prd_md || ""));                   // the document is shown whole (Rev 0 C); only the chat folds
+    box.appendChild(el("p", "msg", v.prd_md || ""));                   // the document is shown whole (Rev 0 C); only the conversation folds
     box.appendChild(roomSoon("Ubah"));
     (v.items || []).forEach(function (it) {
       var c = el("article", "card");
@@ -1976,23 +1981,15 @@
     nav.appendChild(roomSoon("Setujui"));
     head.appendChild(nav);
     stream.appendChild(head);
-    var panes = el("div", "nav roomtabs");
-    panes.appendChild(roomButton("Chat", room.pane === "chat", function () { room.pane = "chat"; drawRoom(); }));
-    panes.appendChild(roomButton("Dokumen", room.pane === "doc", function () { room.pane = "doc"; drawRoom(); }));
-    stream.appendChild(panes);
-    if (room.pane === "chat") {
-      stream.appendChild(roomChat(d));
-    } else {
-      var doc = el("div", "roompane");
-      var tabs = el("div", "nav roomtabs");
-      tabs.appendChild(roomButton("PRD", room.tab === "prd", function () { room.tab = "prd"; drawRoom(); }));
-      tabs.appendChild(roomButton("Issue", room.tab === "issue", function () { room.tab = "issue"; drawRoom(); }));
-      tabs.appendChild(roomSoon("Desain"));
-      doc.appendChild(tabs);
-      doc.appendChild(el("p", "note", "Data dari model dan repo, bukan perintah"));
-      if (room.tab === "issue") { roomBoard(d, doc); } else { roomPrd(d, doc); }
-      stream.appendChild(doc);
-    }
+    var doc = el("div", "roompane");
+    var tabs = el("div", "nav roomtabs");
+    tabs.appendChild(roomButton("PRD", room.tab === "prd", function () { room.tab = "prd"; drawRoom(); }));
+    tabs.appendChild(roomButton("Issue", room.tab === "issue", function () { room.tab = "issue"; drawRoom(); }));
+    tabs.appendChild(roomSoon("Desain"));
+    doc.appendChild(tabs);
+    doc.appendChild(el("p", "note", "Data dari model dan repo, bukan perintah"));
+    if (room.tab === "issue") { roomBoard(d, doc); } else { roomTalk(d, doc); roomPrd(d, doc); }
+    stream.appendChild(doc);
     var back = roomButton("Kembali ke kartu PRD", null, function () { showCard("prd", id); });
     stream.appendChild(back);
   }
@@ -2002,7 +1999,7 @@
     openKind = "room";
     get("/api/prd-room/" + encodeURIComponent(id)).then(function (d) {
       if (seq !== cardSeq || mode !== "cards") { return; }
-      if (room.id !== id) { room = { id: id, data: null, pane: "doc", tab: "prd", version: null, diff: false, open: {} }; }
+      if (room.id !== id) { room = { id: id, data: null, tab: "prd", version: null, diff: false, open: {} }; }
       else if (!room.data || room.data.latest !== d.latest) { room.version = null; room.diff = false; }   // a new version: show the newest
       room.data = d;
       drawRoom();
