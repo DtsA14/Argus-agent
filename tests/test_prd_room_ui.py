@@ -50,7 +50,7 @@ def test_the_room_slice_only_reads_and_only_writes_text():
 def test_every_room_function_is_defined_inside_the_slice_and_called_from_outside_only_by_its_three_doors():
     part = room_slice()
     defined = set(re.findall(r"function (\w+)\(", part))
-    assert {"showRoom", "drawRoom", "roomSoon", "roomJourney", "roomTalk", "roomPrd", "roomBoard", "roomDiff"} <= defined
+    assert {"showRoom", "drawRoom", "roomSoon", "roomJourney", "roomTalk", "roomPrd", "roomBoard", "roomDiff", "roomPlain", "roomFold"} <= defined
     rest = JS.replace(part, "")
     assert not re.search(r"function (?:room\w*|drawRoom|showRoom)\(", rest)
     assert re.findall(r"\b(showRoom|drawRoom|room[A-Z]\w*)\(", rest) == ["showRoom", "showRoom", "showRoom"]   # the reload after a confirm, the PRD card's button, and (F74) the foreman PRD step's button
@@ -61,7 +61,7 @@ def test_the_placeholders_are_disabled_labelled_soon_and_have_no_listener_in_the
     part = room_slice()
     soon = part[part.index("function roomSoon"):part.index("function roomButton")]
     assert "b.disabled = true;" in soon and 'label + " (segera)"' in soon and "addEventListener" not in soon
-    assert sorted(re.findall(r'roomSoon\("(\w+)"\)', part)) == ["Desain", "Setujui", "Ubah", "Ubah", "Ubah"]
+    assert sorted(re.findall(r'roomSoon\("(\w+)"\)', part)) == ["Desain", "Setujui"] + ["Ubah"] * 5          # SPEC_PRD_PLAIN: a plain card and the PRD lengkap fold
 
 
 # ---- the room drawn ----------------------------------------------------------------------------------------------------------------
@@ -152,3 +152,37 @@ def test_the_document_and_the_issues_are_shown_whole(out):
 
 def test_a_new_version_on_reload_shows_the_newest(out):
     assert "PRD tiga" in out["newest"] and "PRD satu" not in out["newest"]
+
+
+# ---- SPEC_PRD_PLAIN D: the plain view ------------------------------------------------------------------------------------------
+
+def test_a_plain_version_shows_the_writers_explanation_per_issue_first(out):
+    d = out["plainDoc"]
+    assert "<h3>Yang akan dikerjakan</h3><p.note>Penjelasan dari penulis PRD. Yang dikerjakan agen adalah detail teknisnya.</p>" in d
+    assert out["plainCards"] == 2 and "<h2>2. Simpan pilihan</h2><span.tag>written by a model:</span><p.msg>Pilihanmu diingat.</p>" in d
+    assert "<p.msg plainline>Kenapa perlu: Biar tidak hilang.</p>" in d and "Kamu akan lihat: Tombol di atas." in d
+    assert "Tidak perlu dibaca" not in d and "permintaan kamu" in d and "Setujui (segera)" in d          # the request stays on top (F75), Setujui stays a placeholder (F71)
+
+
+def test_the_technical_texts_are_folded_until_pressed_and_whole_when_open(out):
+    assert out["plainFolds"][-3:] == ["Detail teknis=false", "Detail teknis=false", "PRD lengkap (teks teknis, bahasa Inggris)=false"]
+    assert "ekorteknis" not in out["plainDoc"] and "PRD dua" not in out["plainDoc"] and out["plainUbah"] == 2
+    o = out["plainOpen"]
+    assert "<button aria-expanded=true>Detail teknis</button><div.roomfold>" in o and "q" * 300 + " ekorteknis</p>" in o     # whole, never cut
+    assert "ekorteknis" not in out["plainClosed"]
+    p = out["plainPrdOpen"]
+    assert "<span.tag>written by a model: PRD</span><p.msg>PRD dua <script>x</script></p>" in p and out["plainPrdUbah"] == 3
+
+
+def test_plain_model_text_with_markup_stays_text(out):
+    assert out["plainImg"] == 0 and "<h2>1. Tombol tema <img src=x onerror=alert(1)></h2>" in out["plainDoc"]
+
+
+def test_the_diff_of_a_plain_version_still_diffs_the_technical_folder(out):
+    d = out["plainDiff"]
+    assert "+ teks baru" in d and "Yang akan dikerjakan" not in d
+
+
+def test_a_version_without_plain_keeps_todays_view(out):
+    f = out["plainFalse"]
+    assert "Yang akan dikerjakan" not in f and "Detail teknis" not in f and "<h2>Issue 1</h2>" in f and "PRD dua <script>x</script>" in f

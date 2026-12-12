@@ -606,7 +606,7 @@ class ExampleSupport:
         self.allowed = (cfg.get("tools") or {}).get(role, [])
         self.runs = has_runner(cfg, env)
         tv = _tool_version(cfg, env) if self.runs else None
-        self.versions = {"SubmitIssue": f"6:{tv}", "SubmitPRD": f"3:{tv}", "RunExample": f"1:{tv}"} if self.runs else {}
+        self.versions = {"SubmitIssue": f"6:{tv}", "SubmitPRD": f"4:{tv}", "RunExample": f"1:{tv}"} if self.runs else {}
 
     def tools(self):
         return [RunExample] if self.runs and "run_example" in self.allowed else []

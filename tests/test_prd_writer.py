@@ -40,10 +40,17 @@ def issue_text(title="Show the date on the card", env=ENV, extra="", clashes=Fal
                       "Tests: the date of each example.", f"Environment: {env}"])
 
 
+PLAIN = {"title": "Tanggal muncul di kartu", "text": "Setiap kartu pekerjaan menampilkan tanggal pembuatannya.",
+         "label": "Kamu akan lihat", "line": "Tanggal seperti 9 Nov di tiap kartu."}       # SPEC_PRD_PLAIN: a full submit carries plain on every item
+
+
 def item(title="Show the date on the card", touches=(TOUCH,), creates=(), paths=(), fields=(), clashes=(),
-         clash_check="", text=None):
-    return {"issue": text or issue_text(title, clashes=bool(clashes) or bool(clash_check)), "paths": list(paths), "fields": list(fields), "touches": list(touches),
-            "creates": list(creates), "clashes": list(clashes), "clash_check": clash_check}
+         clash_check="", text=None, plain=PLAIN):
+    out = {"issue": text or issue_text(title, clashes=bool(clashes) or bool(clash_check)), "paths": list(paths), "fields": list(fields), "touches": list(touches),
+           "creates": list(creates), "clashes": list(clashes), "clash_check": clash_check}
+    if plain is not None:
+        out["plain"] = dict(plain) if isinstance(plain, dict) else plain
+    return out
 
 
 def prd_args(items=None, reply=REPLY, prd_md=PRD, questions=(), notes=None, **extra):
@@ -765,7 +772,9 @@ def test_an_item_refused_by_its_own_gate_is_not_measured_and_the_total_is_a_floo
 def test_the_prompt_names_the_numbers_it_enforces(tmp_path):
     for runs in (False, True):
         text = pw.system_for(runs, False, 5000)
-        assert "48000" in text and "43200" in text and "counted as stored" in text and "5000" in text and "4000" not in text.replace("14000", "").replace("44000", "")
+        assert "48000" in text and "43200" in text and "counted as stored" in text and "5000" in text and "4000" not in text.replace("14000", "").replace("44000", "").replace(f"stay under {pw.PLAIN_TOTAL_MAX} ", "")
+        assert all(f"{n} characters" in text or f"most {n})" in text for n in (pw.PLAIN_TITLE_MAX, pw.PLAIN_TEXT_MAX, pw.PLAIN_LINE_MAX))   # SPEC_PRD_PLAIN: the plain limits too
+        assert f"stay under {pw.PLAIN_TOTAL_MAX} characters" in text and all(l in text for l in pw.PLAIN_LABELS)
     assert "7777" in pw.system_for(True, False, 7777) and "7777" in pw.system_for(False, False, 7777)
 
 
@@ -1227,7 +1236,7 @@ def test_the_real_prd_writer_settings_pass_the_long_context_guard_on_the_real_mo
     cfg = rj.stage_config(load_config(), load_config()["prd_writer"]["turn"]["cap_usd"])
     assert cfg["roles"][cfg["prd_writer"]["role"]]["model"] == "gemini:gemini-4-hydrogen"
     got = iw.settings(cfg, "prd_writer")
-    assert got["max_input_tokens"] == 300000 and pw.VERSIONS["SubmitPRD"] == "4"
+    assert got["max_input_tokens"] == 300000 and pw.VERSIONS["SubmitPRD"] == "5"
 
 
 def test_the_limits_agree_with_each_other_and_the_total_is_pinned():
@@ -1322,8 +1331,8 @@ def test_the_total_aim_is_nine_tenths_and_the_cut_is_the_distance_to_it(tmp_path
 def test_the_tool_versions_changed_with_the_limits():
     import inspect
     from codetask import issue_writer as iw
-    assert pw.VERSIONS["SubmitPRD"] == "4"
-    assert '"SubmitPRD": f"3:{tv}"' in inspect.getsource(iw.ExampleSupport)          # the runner environments' version (it overrides the one above)
+    assert pw.VERSIONS["SubmitPRD"] == "5"
+    assert '"SubmitPRD": f"4:{tv}"' in inspect.getsource(iw.ExampleSupport)          # the runner environments' version (it overrides the one above)
 
 
 def test_a_block_in_the_text_is_kept_in_the_text_part_when_examples_are_not_checked():
@@ -1366,3 +1375,101 @@ def test_the_rules_tell_the_writer_to_rewrite_an_old_test_in_the_item_that_break
         assert "a later item cannot rescue it" in text and "the FIRST of them rewrites it" in text
         assert text.count("must ITSELF say") == 1
     assert "{" not in pw.SYSTEM.split("must ITSELF say")[1].split("DECLARE data paths")[0]
+
+
+# ---- SPEC_PRD_PLAIN A and B: each item's plain explanation ----------------------------------------------------------------------
+
+P2 = {"title": "Jam muncul di samping tanggal", "text": "Kartu juga menampilkan jamnya.", "label": "Yang berubah", "line": "Jam di samping tanggal."}
+
+
+def plain_args(p1=PLAIN, p2=P2, **kw):
+    return prd_args([item("Show the date on the card", creates=["show_date"], plain=p1),
+                     item("Show the time next to the date", touches=["show_date"], creates=["show_time"], plain=p2)], **kw)
+
+
+def test_a_full_submit_records_each_items_plain_in_the_turn_and_never_in_the_folder(tmp_path):
+    padded = {k: f"  {v}  " for k, v in PLAIN.items()}
+    env = Env(tmp_path, [submit(plain_args(p1=padded))])
+    job = env.new()
+    assert job.data["state"] == pj.AWAITING_HUMAN and env.rejections() == []
+    assert job.data["prd_turns"][0]["plain"] == [PLAIN, P2]                                   # stripped, aligned with the items
+    files = rp.read_folder(folder(job))
+    assert all(PLAIN["title"].encode() not in b and P2["line"].encode() not in b for b in files.values())
+
+
+def test_the_folder_is_byte_identical_with_and_without_plain():
+    res = {"prd_md": "Goal.\n", "items": [{"issue": "One", "paths": [], "fields": []}, {"issue": "Two", "paths": [], "fields": []}]}
+    with_plain = {**res, "items": [{**it, "plain": PLAIN} for it in res["items"]]}
+    a = pw.folder_files(res, repo="demo", commit="c" * 40, max_usd=1.0)
+    b = pw.folder_files(with_plain, repo="demo", commit="c" * 40, max_usd=1.0)
+    assert a == b and rp.folder_sha(a) == rp.folder_sha(b)
+
+
+@pytest.mark.parametrize("bad, says", [
+    ("missing", "item 2: plain is missing"),
+    ("not an object", "item 2: plain must be an object"),
+    ({**P2, "extra": "x"}, "item 2: plain: the keys are exactly"),
+    ({k: v for k, v in P2.items() if k != "line"}, "item 2: plain: the keys are exactly"),
+    ({**P2, "title": ""}, "item 2: plain.title"),
+    ({**P2, "text": "t" * (pw.PLAIN_TEXT_MAX + 1)}, "item 2: plain.text"),
+    ({**P2, "line": "satu\ndua"}, "item 2: plain.line"),
+    ({**P2, "text": "pakai `show_time`"}, "item 2: plain.text has a backtick"),
+    ({**P2, "label": "Catatan"}, "item 2: plain.label must be exactly one of"),
+    ({**P2, "title": 7}, "item 2: plain.title"),
+])
+def test_a_plain_slip_alone_is_accepted_and_that_item_has_none(tmp_path, bad, says):
+    p2 = None if bad == "missing" else ("x" if bad == "not an object" else bad)
+    env = Env(tmp_path, [submit(plain_args(p2=p2))])
+    job = env.new()
+    assert job.data["state"] == pj.AWAITING_HUMAN and env.rejections() == []                  # soft: no resubmit for an explanation (R2)
+    assert job.data["prd_turns"][0]["plain"] == [PLAIN, None]
+    soft = []
+    item2 = plain_args(p2=p2)["items"][1]
+    assert pw._plain(item2, 2, soft) is None and soft and soft[0].startswith(says)
+
+
+def test_a_plain_slip_is_listed_beside_another_problem_so_one_resubmit_fixes_both(tmp_path):
+    bad = plain_args(p2={**P2, "label": "Catatan"})
+    bad["items"][0]["touches"] = ["no_such_text"]
+    env = Env(tmp_path, [submit(bad), submit(plain_args())])
+    job = env.new()
+    r = env.rejections()
+    assert len(r) == 1 and "item 1: touch 'no_such_text'" in r[0] and "item 2: plain.label must be exactly one of" in r[0]
+    assert job.data["prd_turns"][0]["plain"] == [PLAIN, P2]
+
+
+def test_an_item_refused_by_its_own_gate_still_has_its_plain_checked(tmp_path):
+    bad = plain_args(p1=None)
+    bad["items"][0]["touches"] = ["no_such_text"]
+    env = Env(tmp_path, [submit(bad), submit(plain_args())])
+    env.new()
+    r = env.rejections()[0]
+    assert "item 1: touch 'no_such_text'" in r and "item 1: plain is missing" in r
+
+
+def test_a_label_with_a_colon_and_spaces_is_stored_as_the_writer_spells_it(tmp_path):
+    env = Env(tmp_path, [submit(plain_args(p2={**P2, "label": "  Yang berubah : "}))])
+    assert env.new().data["prd_turns"][0]["plain"][1]["label"] == "Yang berubah"
+
+
+def test_plain_texts_over_the_total_cap_leave_every_item_none_and_the_submit_passes(tmp_path):
+    big = {"title": "j" * pw.PLAIN_TITLE_MAX, "text": "k" * pw.PLAIN_TEXT_MAX, "label": "Yang berubah", "line": "l" * pw.PLAIN_LINE_MAX}
+    n = pw.PLAIN_TOTAL_MAX // (pw.PLAIN_TITLE_MAX + pw.PLAIN_TEXT_MAX + pw.PLAIN_LINE_MAX) + 1
+    items = [item(f"Item {k}", creates=[f"name_{k}"], plain=big) for k in range(1, n + 1)]
+    env = Env(tmp_path, [submit(prd_args(items))])
+    job = env.new()
+    assert job.data["state"] == pj.AWAITING_HUMAN and env.rejections() == []
+    assert job.data["prd_turns"][0]["plain"] == [None] * n
+
+
+def test_a_reply_only_records_no_turn_and_needs_no_plain(tmp_path):
+    env = Env(tmp_path, [submit(prd_args([], reply="Pertanyaan: tema gelap untuk semua halaman atau hanya kartu?"))])
+    job = env.new()
+    assert job.data["prd_turns"] == [] and env.rejections() == []
+
+
+def test_the_schema_puts_plain_right_after_issue_and_the_prompt_asks_for_it():
+    props = list(pw.Item.model_json_schema()["properties"])
+    assert props[:2] == ["issue", "plain"] and set(pw.Plain.model_fields) == set(pw.PLAIN_KEYS)
+    text = pw.system_for(False, False, 5000)
+    assert "does not read code" in text and "name no file, function, path or test" in text and "Every item also carries `plain`" in text

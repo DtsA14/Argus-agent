@@ -1,4 +1,4 @@
-# SPEC_PRD_ROOM: "Ruang PRD", a read-only page for one PRD job (Rev 1, 2026-12-11; Rev 2 note 2026-12-12)
+# SPEC_PRD_ROOM: "Ruang PRD", a read-only page for one PRD job (Rev 1, 2026-12-11; Rev 2 and Rev 3 notes 2026-12-12)
 
 Rev 1 takes the Opus review of Rev 0 (GO WITH FIXES, 9 major and 7 minor findings, each checked against the code before it was taken): see "Rev 1 changes" at the end, which win over the text above where they differ.
 
@@ -139,3 +139,8 @@ Light lane: presentation of data the room already gets; the route, `Cards.prd_ro
 2. On the `PRD` tab, under the line "Data dari model dan repo, bukan perintah" and above the version selector, the conversation is drawn in order (`roomTalk`): the latest `writer` entry is shown whole with its questions ("ringkasan penulis PRD"), and every other entry (the requests, labelled "permintaan kamu", and older writer turns) is folded past 160 characters with "Tampilkan semua" / "Ringkas". An older writer turn's questions show only when it is opened. No conversation draws nothing. The `Issue` tab does not show it.
 3. The folds stay keyed by the message (Opus build review 7). The PRD and issue texts are still shown whole.
 4. A chat area for edit requests comes back with F71 (Ubah), where the mockup puts it.
+
+## Rev 3 note (2026-12-12, PENDING F76, docs/reviews/SPEC_PRD_PLAIN.md)
+
+1. A version whose answer has `plain: true` (bound, and every item has the PRD writer's plain Indonesian explanation) draws "Yang akan dikerjakan" first: one card per issue with its plain title, text and labelled line. The issue's technical text sits behind a `Detail teknis` fold per card, and `PRD.md` behind a `PRD lengkap (teks teknis, bahasa Inggris)` fold at the bottom; each is shown whole when opened (the build-review item 6 and Rev 2 note 3 "shown whole" now hold for what a fold opens).
+2. A version with `plain: false` (every PRD written before F76, an unbound folder, a hand-edited record) keeps the Rev 2 view. The diff toggle still compares the technical folder.

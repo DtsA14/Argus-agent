@@ -1916,6 +1916,7 @@
       box.appendChild(roomButton("Bandingkan dengan versi sebelumnya", room.diff, function () { room.diff = !room.diff; drawRoom(); }));
       if (room.diff) { box.appendChild(el("p", "small", "Versi " + entry.version + " dibanding versi " + entry.against + ": + baris baru, − baris hilang.")); roomDiff(box, entry); return; }
     }
+    if (v.plain === true) { roomPlain(v, box); return; }               // SPEC_PRD_PLAIN D: a bound version whose every item has the writer's plain explanation
     box.appendChild(el("span", "tag", MODEL + ": PRD"));
     box.appendChild(el("p", "msg", v.prd_md || ""));                   // the document is shown whole (Rev 0 C); only the conversation folds
     box.appendChild(roomSoon("Ubah"));
@@ -1926,6 +1927,35 @@
       c.appendChild(el("p", "msg", it.text || it.title || ""));
       c.appendChild(roomSoon("Ubah"));
       box.appendChild(c);
+    });
+  }
+  function roomFold(parent, key, label, fill) {             // SPEC_PRD_PLAIN D: folded until pressed; what it opens is shown whole
+    var open = room.open[key] === true;
+    var b = roomButton(label, null, function () { room.open[key] = !open; drawRoom(); });
+    b.setAttribute("aria-expanded", open ? "true" : "false");
+    parent.appendChild(b);
+    if (open) { var inner = el("div", "roomfold"); fill(inner); parent.appendChild(inner); }
+  }
+  function roomPlain(v, box) {                              // the writer's plain Indonesian per issue first; the technical English text the agent works from behind folds
+    box.appendChild(el("h3", null, "Yang akan dikerjakan"));
+    box.appendChild(el("p", "note", "Penjelasan dari penulis PRD. Yang dikerjakan agen adalah detail teknisnya."));
+    (v.items || []).forEach(function (it) {
+      var c = el("article", "card plain");
+      c.appendChild(el("h2", null, it.n + ". " + it.plain.title));
+      c.appendChild(el("span", "tag", MODEL + ":"));
+      c.appendChild(el("p", "msg", it.plain.text));
+      c.appendChild(el("p", "msg plainline", it.plain.label + ": " + it.plain.line));
+      roomFold(c, "t|" + v.version + "|" + it.n, "Detail teknis", function (inner) {
+        inner.appendChild(el("span", "tag", MODEL + ":"));
+        inner.appendChild(el("p", "msg", it.text || it.title || ""));
+      });
+      c.appendChild(roomSoon("Ubah"));
+      box.appendChild(c);
+    });
+    roomFold(box, "p|" + v.version, "PRD lengkap (teks teknis, bahasa Inggris)", function (inner) {
+      inner.appendChild(el("span", "tag", MODEL + ": PRD"));
+      inner.appendChild(el("p", "msg", v.prd_md || ""));
+      inner.appendChild(roomSoon("Ubah"));
     });
   }
   function roomIssueCard(it) {

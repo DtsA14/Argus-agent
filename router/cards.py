@@ -20,6 +20,7 @@ import stat
 from pathlib import Path
 
 from codetask import examples as ex
+from codetask import prd_writer as pw
 from router import example_gate as eg
 from router import k2
 from router import prd as rp
@@ -505,6 +506,25 @@ class Cards:
         return {"n": n, "title": title, "status": status, "stopped": stopped, "waiting_for": waiting,
                 "job": item.get("job") if item else None, "job_state": job_state}
 
+    def _room_plain(self, t, n_items, bound):
+        """Per item {title, text, label, line} | None from the turn record's `plain` (SPEC_PRD_PLAIN C, R5): only a list of exactly n_items entries of a bound
+        version; each text scrubbed, then cut to the writer's limit (job.json can be edited by hand); a label outside the writer's tuple or an empty text is None."""
+        raw = t.get("plain")
+        if not bound or not isinstance(raw, list) or len(raw) != n_items:
+            return [None] * n_items
+        out = []
+        for e in raw:
+            ok = isinstance(e, dict) and e.get("label") in pw.PLAIN_LABELS and all(isinstance(e.get(k), str) and e[k].strip() for k in ("title", "text", "line"))
+            if not ok:
+                out.append(None)
+                continue
+            got = {"label": e["label"]}
+            for key, hi in (("title", pw.PLAIN_TITLE_MAX), ("text", pw.PLAIN_TEXT_MAX), ("line", pw.PLAIN_LINE_MAX)):
+                v = self.s(e[key].strip())
+                got[key] = v[:hi] + ROOM_CUT if len(v) > hi else v
+            out.append({k: got[k] for k in pw.PLAIN_KEYS})
+        return out
+
     def prd_room(self, job_id):
         try:
             return self._prd_room(job_id)
@@ -549,10 +569,13 @@ class Cards:
                     raw = files[f"issue-{n}.md"].decode("utf-8", "replace")
                     texts[f"issue-{n}.md"] = self.s(eg.without_block(raw))            # scrubbed whole, never the raw file (Rev 1 R5)
                     items.append({"n": n, "title": texts[f"issue-{n}.md"].split("\n", 1)[0], "text": texts[f"issue-{n}.md"]})
+                for it, p in zip(items, self._room_plain(t, n_items, bound)):
+                    it["plain"] = p
                 shown[version] = (texts, t, bound, items)
                 entries.append({"version": version, "turn": self.s(t.get("turn")), "folder_sha12": self.s(str(t.get("folder_sha"))[:12]),
                                 "commit12": self.s(str(t.get("commit"))[:12]), "superseded": superseded, "stale": t.get("commit") != i.get("commit"),
-                                "bound": bound, "prd_md": texts["PRD.md"], "items": items})
+                                "bound": bound, "plain": bool(items) and all(it["plain"] is not None for it in items),
+                                "prd_md": texts["PRD.md"], "items": items})
             room["versions"] = sorted(entries, key=lambda e: e["version"])
             room["latest"] = len(turns) if turns else None
             if not turns:
