@@ -125,4 +125,29 @@ out.redoneFolds = buttons().filter((b) => b.text === "Tampilkan semua").length;
 const olderOpen = buttons().filter((b) => b.text === "Tampilkan semua")[1];
 if (olderOpen) { olderOpen.fire("click"); }
 out.redoneOlderOpen = run("html(stream)");
+// SPEC_PRD_PLAIN D: a bound version whose every item has the writer's plain explanation shows it first; the technical texts sit behind folds
+const PL = (t, x, l, ln) => ({ title: t, text: x, label: l, line: ln });
+const PV = { ...DATA.versions[1], plain: true, items: [
+  { n: 1, title: "Satu", text: "Satu\n\nteks baru " + "q".repeat(300) + " ekorteknis", plain: PL("Tombol tema <img src=x onerror=alert(1)>", "Kamu bisa ganti tema.", "Kamu akan lihat", "Tombol di atas.") },
+  { n: 2, title: "Dua", text: "Dua", plain: PL("Simpan pilihan", "Pilihanmu diingat.", "Kenapa perlu", "Biar tidak hilang.") }] };
+run("answer = " + JSON.stringify({ ...DATA, versions: [DATA.versions[0], PV] }) + "; showRoom('j20261211_000000_0007');");
+out.plainDoc = run("html(stream)");
+out.plainImg = run("walk(stream, function (n) { return n.tag === 'img' || n.tag === 'script'; }).length");
+out.plainCards = run("walk(stream, function (n) { return n.className === 'card plain'; }).length");
+out.plainUbah = buttons().filter((b) => b.text === "Ubah (segera)").length;
+out.plainFolds = buttons().filter((b) => b.attrs["aria-expanded"]).map((b) => b.text + "=" + b.attrs["aria-expanded"]);
+buttons().filter((b) => b.text === "Detail teknis")[0].fire("click");
+out.plainOpen = run("html(stream)");
+buttons().filter((b) => b.text === "Detail teknis")[0].fire("click");
+out.plainClosed = run("html(stream)");
+press("PRD lengkap (teks teknis, bahasa Inggris)");
+out.plainPrdOpen = run("html(stream)");
+out.plainPrdUbah = buttons().filter((b) => b.text === "Ubah (segera)").length;
+press("PRD lengkap (teks teknis, bahasa Inggris)");
+press("Bandingkan dengan versi sebelumnya");
+out.plainDiff = run("html(stream)");
+press("Bandingkan dengan versi sebelumnya");
+// plain false (an old PRD, an unbound folder): today's view, even when items carry a plain
+run("answer = " + JSON.stringify({ ...DATA, versions: [DATA.versions[0], { ...PV, plain: false }] }) + "; showRoom('j20261211_000000_0008');");
+out.plainFalse = run("html(stream)");
 console.log(JSON.stringify(out));

@@ -36,7 +36,9 @@ def issue_text(title="total() never goes below zero"):
 
 def item(title, touches, creates=(), examples=(), no_examples=""):
     return {"issue": issue_text(title), "paths": [], "fields": [], "touches": list(touches), "creates": list(creates),
-            "clashes": [], "clash_check": "", "examples": list(examples), "no_examples": no_examples}
+            "clashes": [], "clash_check": "", "examples": list(examples), "no_examples": no_examples,
+            "plain": {"title": "Total tidak pernah minus", "text": "Diskon yang lebih besar dari belanja membuat total jadi nol.",
+                      "label": "Kenapa perlu", "line": "Total minus membingungkan pembeli."}}
 
 
 def args(items=None):

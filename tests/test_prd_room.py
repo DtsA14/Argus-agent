@@ -422,3 +422,69 @@ def test_the_title_of_a_withheld_issue_is_withheld_too(svc):
     write_turns(svc.jobs, [([f"Plain title\n\nbody {key}"], None)])                       # the key is in the body: the whole text is withheld
     (item,) = room(svc)[1]["versions"][0]["items"]
     assert key not in json.dumps(item) and "Plain title" not in json.dumps(item) and item["title"] == item["text"].split("\n", 1)[0]
+
+
+# ---- SPEC_PRD_PLAIN C: the writer's plain explanation per item ---------------------------------------------------------------------
+
+P1 = {"title": "Total tidak pernah minus", "text": "Diskon besar membuat total nol.", "label": "Kenapa perlu", "line": "Total minus membingungkan."}
+P2 = {"title": "Tampilkan totalnya", "text": "Total muncul di halaman.", "label": "Kamu akan lihat", "line": "Angka total di bawah daftar."}
+
+
+def set_plain(d, plains, turn=0):
+    path = d / "job.json"
+    data = json.loads(path.read_text())
+    data["prd_turns"][turn]["plain"] = plains
+    path.write_text(json.dumps(data))
+
+
+def test_a_bound_version_with_every_items_plain_answers_plain_true(svc):
+    d, _ = write_turns(svc.jobs, [([T1, T2], None)])
+    set_plain(d, [P1, P2])
+    v = room(svc)[1]["versions"][0]
+    assert v["plain"] is True and v["items"][0]["plain"] == P1 and v["items"][1]["plain"] == P2
+    assert v["items"][0]["title"] == "Floor the total" and "Nothing else changes" in v["items"][0]["text"]     # the technical text stays
+
+
+def test_an_old_turn_without_plain_answers_plain_false(svc):
+    write_turns(svc.jobs, [([T1, T2], None)])
+    v = room(svc)[1]["versions"][0]
+    assert v["plain"] is False and [it["plain"] for it in v["items"]] == [None, None]
+
+
+@pytest.mark.parametrize("plains", [
+    "not a list", [P1], [P1, P2, P2], None,
+])
+def test_a_plain_list_that_does_not_match_the_items_gives_none_for_every_item(svc, plains):
+    d, _ = write_turns(svc.jobs, [([T1, T2], None)])
+    set_plain(d, plains)
+    v = room(svc)[1]["versions"][0]
+    assert v["plain"] is False and [it["plain"] for it in v["items"]] == [None, None]
+
+
+@pytest.mark.parametrize("bad", [
+    None, "text", {**P2, "label": "Lainnya"}, {**P2, "label": "Kamu akan lihat:"}, {**P2, "text": 3}, {**P2, "line": "   "},
+    {k: v for k, v in P2.items() if k != "title"},
+])
+def test_a_bad_entry_gives_none_for_that_item_and_plain_false(svc, bad):
+    d, _ = write_turns(svc.jobs, [([T1, T2], None)])
+    set_plain(d, [P1, bad])
+    v = room(svc)[1]["versions"][0]
+    assert v["plain"] is False and v["items"][0]["plain"] == P1 and v["items"][1]["plain"] is None
+
+
+def test_plain_is_scrubbed_then_cut_to_the_writers_limits(svc):
+    from codetask import prd_writer as pw
+    key = "sk-ant-" + "A" * 40
+    d, _ = write_turns(svc.jobs, [([T1], None)])
+    set_plain(d, [{"title": "t" * 300, "text": "Kunci " + key, "label": "Yang berubah", "line": " baris "}])
+    p = room(svc)[1]["versions"][0]["items"][0]["plain"]
+    assert p["title"] == "t" * pw.PLAIN_TITLE_MAX + rcards.ROOM_CUT and "sk-ant-" not in p["text"] and p["line"] == "baris"
+    assert set(p) == {"title", "text", "label", "line"}
+
+
+def test_an_unbound_version_never_shows_plain(svc):
+    d, _ = write_turns(svc.jobs, [([T1], None)])
+    set_plain(d, [P1])
+    (d / "prd-w1" / "issue-1.md").write_text(T2)
+    v = room(svc)[1]["versions"][0]
+    assert v["bound"] is False and v["plain"] is False and v["items"][0]["plain"] is None

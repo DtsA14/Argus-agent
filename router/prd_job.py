@@ -485,6 +485,7 @@ def _turn(job, cfg, deps, queues_dir):
             "touches": [it["touches"] for it in w["items"]], "creates": [it["creates"] for it in w["items"]],
             "clashes": [it["clashes"] for it in w["items"]],
             "examples": [it.get("examples") for it in w["items"]],          # the cards' data (T2): per item, what each example did
+            "plain": [it.get("plain") for it in w["items"]],                # SPEC_PRD_PLAIN: per item, the writer's explanation for the room (None where it slipped); never in the folder
             "warnings": [t for level, t in found if level == rp.WARN]}
     job.data["prd_turns"] = [t for t in job.data.get("prd_turns", []) if t["turn"] != sid] + [turn]
     mark_superseded(job, keep=sid)
