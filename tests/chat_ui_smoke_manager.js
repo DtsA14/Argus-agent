@@ -35,6 +35,8 @@ function setMode(m) { modes.push(m); fromProposal = null; }
 var shown = [], shownPlan = [], shownCard = [];
 function showPlan(id) { shownPlan.push(id); }
 function showCard(k, id) { shownCard.push([k, id]); }
+var shownRoom = [];
+function showRoom(id) { shownRoom.push(id); }
 function showResearch(id) { shown.push(id); }
 var postAnswer = null;
 function post(path, body) { posted.push(path + " " + JSON.stringify(body)); return postAnswer || Promise.resolve({ job: "x", started: true }); }
@@ -58,7 +60,7 @@ var mgr = { job: null, data: null, seq: 0, epoch: 0, sending: false, stuck: fals
 `;
 const listItem = src.match(/  var LIST_ITEM = .*;\n/)[0] + src.match(/  var autoState = .*;.*\n/)[0] + src.match(/  var AUTO_SECONDS = .*;\n/)[0] + src.match(/  var AFFIRM_WORDS = .*;\n/)[0];
 const stepVars = src.slice(src.indexOf("  var stepSeen = {};"), src.indexOf("  function topicStepsBox("));      // the real state, the three bodies, stepKey and showStepCard
-const code = helpers + listItem + stepVars + ["topicStepsBox", "stepsAfterRender", "changeView", "showIssue", "loadIssues", "proposalBody", "issueReplyBox", "fastReload", "formatText", "inlineFmt", "cardOnScreen", "proposalEditor", "scheduleProgress", "progressSig", "updateProgress", "anyProgress"].map((n) => { try { return grab(n); } catch (e) { return "function " + n + "() {}"; } }).join("\n") + ["timeLeft", "isAffirmation", "autoLine", "autoKey", "newestEntry", "startAuto", "autoCountdown", "typedYes", "proposalBox", "nextStepsBox", "continueCard", "newTopicCard", "renderManager", "sendTurn", "pollManager", "loadManager"].map(grab).join("\n");
+const code = helpers + listItem + stepVars + ["openRoomButton", "topicStepsBox", "stepsAfterRender", "changeView", "showIssue", "loadIssues", "proposalBody", "issueReplyBox", "fastReload", "formatText", "inlineFmt", "cardOnScreen", "proposalEditor", "scheduleProgress", "progressSig", "updateProgress", "anyProgress"].map((n) => { try { return grab(n); } catch (e) { return "function " + n + "() {}"; } }).join("\n") + ["timeLeft", "isAffirmation", "autoLine", "autoKey", "newestEntry", "startAuto", "autoCountdown", "typedYes", "proposalBox", "nextStepsBox", "continueCard", "newTopicCard", "renderManager", "sendTurn", "pollManager", "loadManager"].map(grab).join("\n");
 const ctx = vm.createContext({ Math, String, Array, JSON, Object, Promise });
 vm.runInContext(code, ctx);
 const run = (s) => vm.runInContext(s, ctx);
@@ -323,12 +325,22 @@ function stepScenarios() {
   const modesP = run("modes.length");
   linkBtns[0].listeners.click(); linkBtns[1].listeners.click(); linkBtns[2].listeners.click();
   out.prdOpened = [run("JSON.stringify(modes.slice(" + modesP + "))"), run("JSON.stringify(shownPlan)"), run("JSON.stringify(shownCard)")];
+  // F74: the PRD step's room button sits beside its plan card link; a queue or issue step has none
+  const roomBtns = walkPred(run("stream"), (n) => n.tag === "button" && n.text === "Buka Ruang PRD");
+  out.roomBtns = roomBtns.length;
+  out.roomBeside = walkPred(run("stream"), (n) => n.className === "actions" && n.children.map((c) => c.text).join("|") === "Open the plan card|Buka Ruang PRD").length;
+  const modesR = run("modes.length"), prepRm = run("prepared.length"), postRm = run("posted.length");
+  roomBtns.forEach((b) => b.listeners.click());
+  out.roomOpened = [run("JSON.stringify(modes.slice(" + modesR + "))"), run("JSON.stringify(shownRoom)"), run("prepared.length") - prepRm, run("posted.length") - postRm];
   const prepP = run("prepared.length");
   const rbox = walkPred(run("stream"), (n) => n.tag === "textarea")[0], rgo = walkPred(run("stream"), (n) => n.tag === "button" && n.text === "Prepare reply")[0];
   rbox.value = "ya boleh"; rbox.listeners.input(); rgo.listeners.click();
   out.prdReply = run("prepared.slice(" + prepP + ")"); run("prepared.length = " + prepP + ";");
   out.prdNoAuto = run("prepared.length") - prepP;
-  run("modes.length = " + modesP + "; shownPlan.length = 0; shownCard.length = 0;");
+  run("modes.length = " + modesP + "; shownPlan.length = 0; shownCard.length = 0; shownRoom.length = 0;");
+  // F74: a PRD step that is not at the plan (the writer still asks) gets the button on its own row
+  draw2([STEP({ job: "jPRD2", kind: "prd", state: "AWAITING_HUMAN", act: null, sha12: undefined, text: "The writer asks.", writer: { say: "Satu?", questions: [], can_reply: false } })]);
+  out.roomAlone = walkPred(run("stream"), (n) => n.className === "actions" && n.children.length === 1 && n.children[0].text === "Buka Ruang PRD").length;
   // F49: the step's own button sits beside "Prepare reply"; the labels name what the card does; a model's reply is laid out neatly and every character stays a text node
   const W2 = { say: "ok", questions: [], can_reply: true };
   out.sideBySide = draw2([STEP({ job: "jI5", kind: "issue", state: "AWAITING_HUMAN", act: "issue_start", sha12: undefined, text: "x", writer: W2 })]);

@@ -47,13 +47,13 @@ def test_the_room_slice_only_reads_and_only_writes_text():
     assert part.count("get(") == 1 and 'get("/api/prd-room/" + encodeURIComponent(id))' in part
 
 
-def test_every_room_function_is_defined_inside_the_slice_and_called_from_outside_only_by_its_two_doors():
+def test_every_room_function_is_defined_inside_the_slice_and_called_from_outside_only_by_its_three_doors():
     part = room_slice()
     defined = set(re.findall(r"function (\w+)\(", part))
     assert {"showRoom", "drawRoom", "roomSoon", "roomJourney", "roomChat", "roomPrd", "roomBoard", "roomDiff"} <= defined
     rest = JS.replace(part, "")
     assert not re.search(r"function (?:room\w*|drawRoom|showRoom)\(", rest)
-    assert re.findall(r"\b(showRoom|drawRoom|room[A-Z]\w*)\(", rest) == ["showRoom", "showRoom"]           # the PRD card's button and the reload after a confirm
+    assert re.findall(r"\b(showRoom|drawRoom|room[A-Z]\w*)\(", rest) == ["showRoom", "showRoom", "showRoom"]   # the reload after a confirm, the PRD card's button, and (F74) the foreman PRD step's button
     assert 'roomBtn.addEventListener("click", function () { showRoom(id); });' in rest and 'el("button", null, "Buka Ruang PRD")' in rest
 
 

@@ -463,6 +463,22 @@ def test_the_prd_writers_reply_is_the_prd_reply_body_and_no_money_card_comes_by_
     assert out["prdNoAuto"] == 0
 
 
+@needs_node
+def test_f74_a_prd_step_has_one_room_button_beside_its_plan_link_that_opens_the_room_and_sends_nothing(out):
+    assert out["roomBtns"] == 1 and out["roomBeside"] == 1                    # only the PRD step; the queue and issue steps get none
+    modes, rooms = json.loads(out["roomOpened"][0]), json.loads(out["roomOpened"][1])
+    assert modes == ["cards"] and rooms == ["jPRD"]
+    assert out["roomOpened"][2] == 0 and out["roomOpened"][3] == 0           # no prepare body, no POST: the room is one read-only GET
+    assert out["roomAlone"] == 1                                              # a PRD step with no plan link still gets the button, on its own row
+
+
+def test_f74_the_room_button_is_ui_only_and_keyed_on_the_prd_kind():
+    fn = JS.split("function openRoomButton(id) {")[1].split("\n  }\n")[0]
+    assert 'setMode("cards"); showRoom(id);' in fn and "prepare(" not in fn and "post(" not in fn and "fetch(" not in fn
+    box = JS.split("function topicStepsBox(items, banner) {")[1].split('if (st.act === "install") {')[0]
+    assert 'var roomId = st.kind === "prd" ? st.job : null;' in box and box.count("openRoomButton(roomId)") == 2
+
+
 def test_a_plan_or_queue_step_has_only_a_link_button_and_no_step_body():
     box = JS.split("var STEP_BODY = {")[1].split("function stepKey")[0]
     assert "plan" not in box and "queue" not in box and "prd_reply" not in box

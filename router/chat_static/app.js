@@ -2807,6 +2807,12 @@
     if (inlineReads[st.job]) { draw(inlineReads[st.job]); return; }
     get("/api/pread/" + encodeURIComponent(st.job)).then(function (d) { if (d && d.report) { inlineReads[st.job] = d; } draw(d); }).catch(function () { box.appendChild(el("p", "note", "Jawabannya belum bisa dibaca.")); full(); });
   }
+  function openRoomButton(id) {                           // F74: a PRD step opens its PRD room in one tap (the room is one read-only GET; no foreman route, no new body)
+    var b = el("button", null, "Buka Ruang PRD");
+    b.type = "button";
+    b.addEventListener("click", function () { setMode("cards"); showRoom(id); });
+    return b;
+  }
   function topicStepsBox(items, banner) {                 // SPEC_FOREMAN_STEPS D1 and F48: the issue and code steps of this topic as plain summaries (a title, one sentence, what the writer said); the codes and the cost are in a fold
     var box = el("div", "nextsteps");
     box.appendChild(el("h3", null, "Steps of this topic"));
@@ -2850,14 +2856,17 @@
         nrow.appendChild(nb);
         row.appendChild(nrow);
       }
+      var roomId = st.kind === "prd" ? st.job : null;        // F74: beside the plan card's link when there is one, else on its own row
       if ((st.act === "plan" || st.act === "queue") && !doneG[gOf[idx]]) {         // F54, first stage: the money and approval forms are the Queue view's own; the step opens that card (the card's buttons are unchanged)
         var lk = el("button", null, st.act === "plan" ? "Open the plan card" : "Open the queue card");
         lk.type = "button";
         lk.addEventListener("click", function () { setMode("cards"); if (st.act === "plan") { showPlan(st.prd || st.job); } else { showCard("queue", st.job); } });
         var lrow = el("div", "actions");
         lrow.appendChild(lk);
+        if (roomId) { lrow.appendChild(openRoomButton(roomId)); roomId = null; }
         row.appendChild(lrow);
       }
+      if (roomId) { var rrow = el("div", "actions"); rrow.appendChild(openRoomButton(roomId)); row.appendChild(rrow); }
       if (st.act === "install") {
         if (st.job === instJob) { row.appendChild(installBox(st)); }
         else { var ib = el("button", null, "Show the install card"); ib.type = "button"; ib.addEventListener("click", function () { installWanted = st.job; dropInstall(); renderManager(); }); row.appendChild(ib); }
