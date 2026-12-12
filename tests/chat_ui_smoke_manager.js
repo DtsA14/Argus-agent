@@ -315,7 +315,7 @@ function stepScenarios() {
   run("mgr.sig = null; timers.length = 0;");
   // F54, first stage: the PRD, its queue and the issues of the queue as steps; the money and approval forms stay on the Queue view's cards and the step only opens them
   const WRP = { say: "Ini rencananya.", questions: ["Boleh?"], can_reply: true };
-  const prdSteps = [STEP({ job: "jPRD", kind: "prd", state: "AWAITING_HUMAN", act: "plan", sha12: undefined, text: "The plan is ready.", writer: WRP }),
+  const prdSteps = [STEP({ job: "jPRD", kind: "prd", state: "AWAITING_HUMAN", act: null, sha12: undefined, text: "The plan is ready.", writer: WRP }),       // a PRD with a queue: the server gives act null
     STEP({ job: "qQ1", kind: "queue", state: "PENDING", act: "plan", prd: "jPRD", sha12: undefined, text: "The plan is accepted." }),
     STEP({ job: "qQ1", kind: "queue", state: "WAITING", act: "queue", prd: "jPRD", sha12: undefined, text: "The queue is going." }),
     STEP({ job: "jIT1", kind: "item", queue: "qQ1", n: 2, state: "AGENT_RUNNING", act: null, sha12: undefined, text: "The agent is writing the code.", progress: { line: "Writing the code." } })];
@@ -340,6 +340,7 @@ function stepScenarios() {
   const P = (o) => STEP(Object.assign({ job: "jH", kind: "prd", state: "AWAITING_HUMAN", act: null, sha12: undefined, text: "x", writer: { say: "ok", questions: [], can_reply: true } }, o));
   out.roomHints = {
     asks: (draw2([P({ act: "plan", writer: { say: "?", questions: ["Satu?"], can_reply: true } })]), roomRows()),
+    asksWithQueue: (draw2([P({ writer: { say: "?", questions: ["Satu?"], can_reply: true } }), STEP({ job: "qH", kind: "queue", state: "WAITING", act: "queue", prd: "jH", sha12: undefined, text: "y" })]), roomRows()),
     failed: (draw2([P({ state: "WRITE_FAILED", act: "plan", writer: { say: "", questions: [], can_reply: true } })]), roomRows()),
     plan: (draw2([P({ act: "plan" })]), roomRows()),
     reply: (draw2([P({})]), roomRows()),

@@ -99,3 +99,17 @@ def test_the_one_prefix_write_is_inside_the_reply_box_and_takes_an_integer():
 
 def test_the_plain_cards_carry_the_live_ubah_and_the_prd_fold_none(out):
     assert out["plainUbah"] == 2 and out["plainUbahOpen"] == 2 and out["plainPrefix"] == "Issue 2: "
+
+
+def test_ubah_from_the_board_goes_back_to_the_newest_version_and_no_ubah_in_the_diff_or_on_an_unread_version(out):
+    assert out["boardResets"] == [None, False, "prd", 2]
+    assert out["ubahInDiff"] == 0 and out["ubahWhy"] == 0
+
+
+def test_a_new_version_lets_go_of_the_old_panel_and_box(out):
+    assert out["newVersion"] == [1, 0, True, ""]
+
+
+def test_the_box_says_what_a_reply_does_and_a_text_only_plan_has_no_approval_to_lose(out):
+    assert out["label"] == [True, True]
+    assert out["textOnlyLabel"] == [True, False]

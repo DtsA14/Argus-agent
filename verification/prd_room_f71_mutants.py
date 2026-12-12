@@ -36,11 +36,18 @@ M = [
     ("no plan card button in the room", [('    if (!(d.job && d.job.text_only === true)) { nav.appendChild(roomButton("Kartu rencana (angka)", null, function () { showPlan(id); })); }', "")], TR),
     ("the Setujui PRD label renamed", [('if (accept) { nav.appendChild(acceptButton(id, "Setujui PRD")); }', 'if (accept) { nav.appendChild(acceptButton(id, "Accept plan")); }')], TA),
     ("the foreman still shows a reply box on a PRD step", [('if (st.kind !== "prd" && st.writer && st.writer.can_reply', 'if (st.writer && st.writer.can_reply')], TM),
-    ("the question line shown without a question", [('if (st.writer && (st.writer.questions || []).length) { return "Penulis PRD bertanya, jawab di Ruang PRD."; }', 'if (st.writer) { return "Penulis PRD bertanya, jawab di Ruang PRD."; }')], TM),
+    ("the question line shown without a question", [('if (st.writer && (st.writer.questions || []).length && !(st.kind === "prd" && hasQueue[st.job]))', 'if (st.writer && !(st.kind === "prd" && hasQueue[st.job]))')], TM),
     ("the 'minta ubah' line with a queue", [('if (st.kind === "prd" && st.writer && st.writer.can_reply && !hasQueue[st.job])', 'if (st.kind === "prd" && st.writer && st.writer.can_reply)')], TM),
     ("the PENDING queue step without the room button", [('(st.kind === "queue" && st.act === "plan" && st.prd) ? st.prd : null;', "null;")], TM),
     ("the room button on a going queue too", [('(st.kind === "queue" && st.act === "plan" && st.prd) ? st.prd : null;', '(st.kind === "queue" && st.prd) ? st.prd : null;')], TM),
     ("the hint line dropped", [("if (hint) { rrow.appendChild(el(\"span\", \"note\", hint)); }", "")], TM),
+    # the Opus review of the build (2026-12-12)
+    ("the question line with a queue", [('if (st.writer && (st.writer.questions || []).length && !(st.kind === "prd" && hasQueue[st.job]))', 'if (st.writer && (st.writer.questions || []).length)')], TM),
+    ("a new version keeps the old panel", [('d.queue ? d.queue.state : "", String(d.latest)].join("|"); }', 'd.queue ? d.queue.state : ""].join("|"); }')], TR),
+    ("a new version keeps the old box", [('(d.job ? d.job.state : "") + "|" + String(d.latest);', '(d.job ? d.job.state : "");')], TR),
+    ("Ubah from the board keeps the old version", [('room.tab = "prd"; room.version = null; room.diff = false; drawRoom();', 'room.tab = "prd"; drawRoom();')], TR),
+    ("the approval sentence for a text-only plan", [('(d.job && d.job.text_only === true ? "" : " Persetujuan PRD lama tidak berlaku lagi.")', '" Persetujuan PRD lama tidak berlaku lagi."')], TR),
+    ("Ubah in the diff view", [('roomDiff(box, entry); return; }', 'roomDiff(box, entry); }')], TR),
     ("a PENDING queue still opens the plan card", [('if (st.act === "queue" && !doneG[gOf[idx]]) {', 'if ((st.act === "plan" || st.act === "queue") && !doneG[gOf[idx]]) {')], TM + ["tests/test_chat_ui.py"]),
 ]
 

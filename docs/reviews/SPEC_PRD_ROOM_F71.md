@@ -98,3 +98,12 @@ The outside calls of `showRoom` become five (the confirm reload, the lost-answer
 - **No focus move.** D and R1 said the box is focused after Ubah. `tests/test_chat_ui.py` pins that only the topics drawer ever calls `.focus(` (so nothing can put a keyboard's Enter on a Confirm). The build keeps that pin: Ubah switches to the PRD tab and starts the empty box with `Issue N: `, and the person taps the box themselves.
 - **The F61 pin moves to the room.** `tests/test_chat_ui_node.py` pinned the topic's `running[...]` check; with no accept button on a step, it now pins `roomCanAccept` (no Setujui PRD while the linked queue is WAITING, STOPPED or DONE) and that `acceptButton(` has one caller.
 - **Foreman pins.** `tests/test_chat_manager_ui.py` and its smoke now pin: no reply box, no "Prepare reply", "Accept plan" or plan-card link on a PRD or PENDING queue step; one room button each, with the R6 line; a WAITING or STOPPED queue keeps "Open the queue card" and the F65 button.
+
+## Opus build review (2026-12-12): GO WITH FIXES, 6 minor, all taken
+
+1. The foreman's question line is not shown for a PRD that has a queue (the room has no box then); the smoke's PRD step is now `act: null`, as the server gives it once a queue exists.
+2. `roomFacts` and the reply box's key include `d.latest`: a new version lets go of an open panel and of the typed text.
+3. Ubah from the Issue tab goes back to the newest version and out of the diff view (the board's numbers are the newest's).
+4. The box shows the two lines of C ("Jawab penulis PRD atau minta ubah" and the cost line); "Persetujuan PRD lama tidak berlaku lagi." is left out for a text-only plan (it has no approval). `opts.button` names the button ("Siapkan balasan").
+5. Comments brought up to date (the slice header, `roomCanAccept`, `issueReplyBox`'s opts, the extra buttons).
+6. Tests added: no Ubah in the diff view or on an unreadable newest version; the board's Ubah resets the version; a new version drops the panel and box; the box's lines. Mutants 35/35 (`verification/prd_room_f71_mutants.log`).

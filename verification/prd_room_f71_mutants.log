@@ -1,32 +1,38 @@
-# F71 mutants, run once 2026-12-12T06:50Z on the branch f71-room-ubah-setujui (cloud machine, venv from requirements.txt), base f9fb740
+# F71 mutants, run once 2026-12-12T07:00Z on the branch f71-room-ubah-setujui after the Opus build review (cloud machine, venv from requirements.txt), base f9fb740
 # python verification/prd_room_f71_mutants.py <copy of the tree> <python>
-KILLED   Setujui shown for a text-only plan: 1 failed, 27 passed in 0.35s
-KILLED   Setujui shown for a running queue: 1 failed, 27 passed in 0.28s
-KILLED   Setujui shown for a WRITE_FAILED plan: 1 failed, 27 passed in 0.30s
-KILLED   the panel prepared on the first press (no own button): 1 failed, 21 passed in 0.30s
-KILLED   the reply box shown for WRITING: 1 failed, 27 passed in 0.30s
-KILLED   the reply box shown with a queue: 1 failed, 27 passed in 0.29s
-KILLED   the prefix alone enabled: 1 failed, 25 passed in 0.29s
-KILLED   Ubah prepares by itself: 1 failed, 1 passed in 0.11s
-KILLED   Ubah writes the title, not the number: 1 failed, 25 passed in 0.24s
-KILLED   prefill takes a non-integer: 1 failed, 25 passed in 0.22s
-KILLED   Ubah on the board writes the title: 1 failed, 25 passed in 0.23s
-KILLED   Ubah overwrites typed text: 1 failed, 25 passed in 0.24s
-KILLED   Ubah on an older version: 1 failed, 26 passed in 0.23s
+KILLED   Setujui shown for a text-only plan: 1 failed, 27 passed in 0.30s
+KILLED   Setujui shown for a running queue: 1 failed, 27 passed in 0.22s
+KILLED   Setujui shown for a WRITE_FAILED plan: 1 failed, 27 passed in 0.26s
+KILLED   the panel prepared on the first press (no own button): 1 failed, 21 passed in 0.23s
+KILLED   the reply box shown for WRITING: 1 failed, 27 passed in 0.24s
+KILLED   the reply box shown with a queue: 1 failed, 27 passed in 0.24s
+KILLED   the prefix alone enabled: 1 failed, 25 passed in 0.22s
+KILLED   Ubah prepares by itself: 1 failed, 1 passed in 0.10s
+KILLED   Ubah writes the title, not the number: 1 failed, 25 passed in 0.22s
+KILLED   prefill takes a non-integer: 1 failed, 25 passed in 0.23s
+KILLED   Ubah on the board writes the title: 1 failed, 25 passed in 0.24s
+KILLED   Ubah overwrites typed text: 1 failed, 25 passed in 0.23s
+KILLED   Ubah on an older version: 1 failed, 26 passed in 0.24s
 KILLED   the reply box not kept across a redraw: 1 failed, 24 passed in 0.23s
-KILLED   the fresh reload keeps the reply box: 1 failed, 28 passed in 0.26s
+KILLED   the fresh reload keeps the reply box: 1 failed, 28 passed in 0.23s
 KILLED   the panel not put back after a redraw: 1 failed, 22 passed in 0.22s
-KILLED   the panel put back while the button is hidden: 1 failed, 28 passed in 0.24s
-KILLED   the panel kept when the plan moved on: 1 failed, 28 passed in 0.21s
-KILLED   roomSoon("Setujui") left in: 1 failed, 3 passed in 0.12s
+KILLED   the panel put back while the button is hidden: 1 failed, 28 passed in 0.23s
+KILLED   the panel kept when the plan moved on: 1 failed, 28 passed in 0.23s
+KILLED   roomSoon("Setujui") left in: 1 failed, 3 passed in 0.11s
 KILLED   a third outside function called from the slice: 1 failed, 2 passed in 0.11s
-KILLED   no plan card button in the room: 1 failed, 2 passed in 0.09s
-KILLED   the Setujui PRD label renamed: 1 failed, 1 passed in 2.26s
-KILLED   the foreman still shows a reply box on a PRD step: 1 failed, 55 passed in 0.56s
-KILLED   the question line shown without a question: 1 failed, 57 passed in 0.53s
-KILLED   the 'minta ubah' line with a queue: 1 failed, 57 passed in 0.53s
+KILLED   no plan card button in the room: 1 failed, 2 passed in 0.11s
+KILLED   the Setujui PRD label renamed: 1 failed, 1 passed in 2.23s
+KILLED   the foreman still shows a reply box on a PRD step: 1 failed, 55 passed in 0.53s
+KILLED   the question line shown without a question: 1 failed, 57 passed in 0.55s
+KILLED   the 'minta ubah' line with a queue: 1 failed, 56 passed in 0.54s
 KILLED   the PENDING queue step without the room button: 1 failed, 56 passed in 0.55s
-KILLED   the room button on a going queue too: 1 failed, 56 passed in 0.53s
-KILLED   the hint line dropped: 1 failed, 56 passed in 0.54s
-KILLED   a PENDING queue still opens the plan card: 1 failed, 54 passed in 0.87s
-29/29 killed
+KILLED   the room button on a going queue too: 1 failed, 56 passed in 0.56s
+KILLED   the hint line dropped: 1 failed, 56 passed in 0.55s
+KILLED   the question line with a queue: 1 failed, 56 passed in 0.55s
+KILLED   a new version keeps the old panel: 1 failed, 32 passed in 0.24s
+KILLED   a new version keeps the old box: 1 failed, 32 passed in 0.24s
+KILLED   Ubah from the board keeps the old version: 1 failed, 31 passed in 0.21s
+KILLED   the approval sentence for a text-only plan: 1 failed, 33 passed in 0.26s
+KILLED   Ubah in the diff view: 1 failed, 31 passed in 0.25s
+KILLED   a PENDING queue still opens the plan card: 1 failed, 54 passed in 0.93s
+35/35 killed

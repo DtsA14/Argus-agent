@@ -116,6 +116,8 @@ out.prefillOdd = ta().value;
 // an older version has no Ubah
 run("var s = walk(stream, function (n) { return n.tag === 'select'; })[0]; s.value = '1'; s.fire('change');");
 out.ubahOld = btn("Ubah").length;
+press("Issue"); press("Ubah", 0);                                   // Ubah from the Issue tab goes back to the newest version (the board's numbers are the newest's)
+out.boardResets = [run("room.version"), run("room.diff"), run("room.tab"), btn("Ubah").length];
 
 // B. when the two doors show
 const cases = {
@@ -166,4 +168,19 @@ show(BASE, "j20261212_010000_d005");
 press("Setujui PRD");
 show({ ...BASE, job: { ...BASE.job, text_only: true } }, "j20261212_010000_d005");                                   // the same facts, but the button is hidden: the panel never shows without it
 out.goneWithItsButton = [btn("Setujui PRD").length, panels().length, run("acceptPanels['j20261212_010000_d005'] === undefined")];
+show({ ...BASE, diffs: [{ version: 2, against: 1, files: [] }] }, "j20261212_010000_e001");
+press("Bandingkan dengan versi sebelumnya");
+out.ubahInDiff = btn("Ubah").length;
+show({ ...BASE, versions: [V1, { ...V2, why: "folder tidak terbaca" }] }, "j20261212_010000_e002");
+out.ubahWhy = btn("Ubah").length;
+show(BASE, "j20261212_010000_d006");
+press("Setujui PRD");
+const t6 = ta(); t6.value = "lama"; t6.fire("input");
+const V3 = { ...V2, version: 3, turn: "w3", prd_md: "PRD tiga" };
+show({ ...BASE, versions: [V1, V2, V3], latest: 3 }, "j20261212_010000_d006");        // the writer wrote a new version while the room was away: a panel and a box of the old one go
+out.newVersion = [btn("Setujui PRD").length, panels().length, ta() !== t6, ta().value];
+show({ ...BASE, job: { ...BASE.job, text_only: true } }, "j20261212_010000_e003");
+out.textOnlyLabel = [run("html(stream)").includes("Penulis PRD menulis ulang PRD (satu giliran, ada biaya kecil)."), run("html(stream)").includes("Persetujuan PRD lama")];
+show(BASE, "j20261212_010000_e004");
+out.label = [run("html(stream)").includes("<p.note>Jawab penulis PRD atau minta ubah</p>"), run("html(stream)").includes("<p.note>Penulis PRD menulis ulang PRD (satu giliran, ada biaya kecil). Persetujuan PRD lama tidak berlaku lagi.</p>")];
 console.log(JSON.stringify(out));

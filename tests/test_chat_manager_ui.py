@@ -465,7 +465,7 @@ def test_f71_a_prd_step_has_no_reply_box_and_no_accept_or_reply_button(out):
 @needs_node
 def test_f74_f71_the_prd_step_and_the_pending_queue_step_open_the_room_and_send_nothing(out):
     assert out["roomBtns"] == 2
-    assert out["roomRows"] == ["Buka Ruang PRD|Penulis PRD bertanya, jawab di Ruang PRD.", "Buka Ruang PRD|Setujui di Ruang PRD."]
+    assert out["roomRows"] == ["Buka Ruang PRD", "Buka Ruang PRD|Setujui di Ruang PRD."]          # the PRD has a queue: no line sends the person to a box the room does not show
     modes, rooms = json.loads(out["roomOpened"][0]), json.loads(out["roomOpened"][1])
     assert modes == ["cards", "cards"] and rooms == ["jPRD", "jPRD"]                # a PENDING queue step opens its PRD's room, not the queue
     assert out["roomOpened"][2] == 0 and out["roomOpened"][3] == 0                 # no prepare body, no POST: the room is one read-only GET
@@ -475,6 +475,7 @@ def test_f74_f71_the_prd_step_and_the_pending_queue_step_open_the_room_and_send_
 def test_f71_the_line_beside_the_room_button_says_what_waits_in_the_room(out):
     r = out["roomHints"]
     assert r["asks"] == ["Buka Ruang PRD|Penulis PRD bertanya, jawab di Ruang PRD."]                     # a question wins over the plan line
+    assert r["asksWithQueue"] == ["Buka Ruang PRD"]                                                       # with a queue the room has no box to answer in
     assert r["failed"] == ["Buka Ruang PRD|Penulis PRD gagal menulis; balas di Ruang PRD untuk mencoba lagi."]
     assert r["plan"] == ["Buka Ruang PRD|Setujui atau minta ubah di Ruang PRD."]
     assert r["reply"] == ["Buka Ruang PRD|Jawab atau minta ubah di Ruang PRD."]

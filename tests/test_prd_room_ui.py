@@ -62,7 +62,7 @@ def test_every_room_function_is_defined_inside_the_slice_and_called_from_outside
     # F71: and the slice calls out only to these (strings and comments taken out first): the page's helpers, its two doors, the PRD card and the plan card
     code = re.sub(r"//[^\n]*", "", re.sub(r'"(?:[^"\\\n]|\\.)*"', '""', part))
     called = set(re.findall(r"(?<![\w.$])([A-Za-z_]\w*)\s*\(", code)) - set(re.findall(r"function (\w+)\(", code)) - {"if", "for", "while", "function", "return", "switch", "catch", "typeof", "new", "else"}
-    assert called == {"Number", "String", "acceptButton", "clear", "el", "encodeURIComponent", "get", "issueReplyBox", "modelLine", "showCard", "showPlan", "stateClass", "usd"}
+    assert called == {"Number", "String", "acceptButton", "clear", "el", "encodeURIComponent", "get", "issueReplyBox", "modelLine", "showCard", "showPlan", "stateClass", "usd", "fill"}          # fill: roomFold's own callback parameter (SPEC_PRD_PLAIN)
 
 
 def test_the_placeholders_are_disabled_labelled_soon_and_have_no_listener_in_the_source():

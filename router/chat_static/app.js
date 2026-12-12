@@ -1828,7 +1828,7 @@
       stream.appendChild(d);
     }
   }
-  // ---- ROOM: the PRD room (docs/reviews/SPEC_PRD_ROOM.md Rev 1). Read only: one GET of /api/prd-room/<id>, every value from it put on the page as text.
+  // ---- ROOM: the PRD room (docs/reviews/SPEC_PRD_ROOM.md Rev 1). It reads one GET of /api/prd-room/<id>, every value from it put on the page as text; it writes nothing itself.
   // F71 (docs/reviews/SPEC_PRD_ROOM_F71.md): Setujui PRD and the reply box are the page's existing doors (acceptButton, issueReplyBox), each a prepare and a confirmed card; the Desain tab is a placeholder (F72).
   var room = { id: null, data: null, tab: "prd", version: null, diff: false, open: {}, reply: null, replyKey: null };
   var ROOM_RUNNING = ["WAITING", "STOPPED", "DONE"], ROOM_REPLYABLE = ["AWAITING_HUMAN", "WRITE_FAILED"];
@@ -1857,7 +1857,7 @@
       parent.appendChild(b);
     }
   }
-  function roomCanAccept(d) {                             // what the topic's accept button used: an AWAITING_HUMAN plan that is not text only and whose queue is not running; the server judges the rest
+  function roomCanAccept(d) {                             // an AWAITING_HUMAN plan that is not text only and whose queue is not running (a CLOSED queue comes as null and allows it, as the server does; Rev 1 R11); the server judges the rest
     var j = d.job || {};
     return j.text_only !== true && j.state === "AWAITING_HUMAN" && !(d.queue && ROOM_RUNNING.indexOf(d.queue.state) >= 0);
   }
@@ -1866,18 +1866,18 @@
     return ROOM_REPLYABLE.indexOf(j.state) >= 0 && (j.text_only === true || !d.queue);
   }
   function roomReplyBox(d) {                              // kept across redraws for the same job and state, so what was typed stays
-    var key = room.id + "|" + (d.job ? d.job.state : "");
+    var key = room.id + "|" + (d.job ? d.job.state : "") + "|" + String(d.latest);       // a new version or state gives a fresh box
     if (!room.reply || room.replyKey !== key) {
-      room.reply = issueReplyBox(room.id, [], "prd_reply", { label: "Jawab penulis PRD atau minta ubah. Penulis menulis ulang PRD (satu giliran, ada biaya kecil); persetujuan PRD lama tidak berlaku lagi.",
+      room.reply = issueReplyBox(room.id, [], "prd_reply", { label: ["Jawab penulis PRD atau minta ubah", "Penulis PRD menulis ulang PRD (satu giliran, ada biaya kecil)." + (d.job && d.job.text_only === true ? "" : " Persetujuan PRD lama tidak berlaku lagi.")],
         placeholder: "Tulis jawaban atau apa yang mau diubah", aria: "Balasan ke penulis PRD", button: "Siapkan balasan" });
       room.replyKey = key;
     }
     return room.reply;
   }
   function roomUbah(n) {                                  // sends nothing: the PRD tab, the box started with "Issue n: " when empty (n is the answer's issue number); the focus is not moved (the page moves it only in the drawer)
-    return roomButton("Ubah", null, function () { room.tab = "prd"; drawRoom(); if (room.reply && room.reply.prefill) { room.reply.prefill(n); } });
+    return roomButton("Ubah", null, function () { room.tab = "prd"; room.version = null; room.diff = false; drawRoom(); if (room.reply && room.reply.prefill) { room.reply.prefill(n); } });
   }
-  function roomFacts(d) { return [d.job ? d.job.state : "", d.queue ? d.queue.id : "", d.queue ? d.queue.state : ""].join("|"); }
+  function roomFacts(d) { return [d.job ? d.job.state : "", d.queue ? d.queue.id : "", d.queue ? d.queue.state : "", String(d.latest)].join("|"); }      // a new version counts too: the panel's acks were built from the old one
   function roomJourney(j) {
     var ol = el("ol", "journey");
     (j.steps || []).forEach(function (s, k) {
@@ -2673,8 +2673,8 @@
   var STEP_LABEL = { issue_start: "Start the code job", job_approve: "Send the draft to the agent", patch_read_run: "Read the patch with two models" };
   var replyNodes = {};                                    // F50: job|state|act -> its reply box, re-attached at a redraw so what was typed stays
   function issueReplyBox(job, extra, action, opts) {     // action: issue_reply (the issue writer) or prd_reply (the PRD writer); the body is the job and the typed message, nothing else                          // F48: the reply to the issue writer, inside the topic; it only asks for the card of `issue_reply` (a typed message), the card is confirmed as before
-    var box = el("div", "nav");                           // opts (F71, the PRD room): {label, placeholder, aria}; then box.prefill(n) may start an empty box with "Issue n: " (n an integer, never model text)
-    if (opts && opts.label) { box.appendChild(el("p", "note", opts.label)); }
+    var box = el("div", "nav");                           // opts (F71, the PRD room): {label (a line or a list of lines), placeholder, aria, button}; then box.prefill(n) may start an empty box with "Issue n: " (n an integer, never model text)
+    if (opts && opts.label) { [].concat(opts.label).forEach(function (t) { box.appendChild(el("p", "note", t)); }); }
     var ta = el("textarea", "reply");
     ta.rows = 3;
     ta.placeholder = (opts && opts.placeholder) || "Answer or correct the writer";
@@ -2694,7 +2694,7 @@
     b.addEventListener("click", function () { if (!b.disabled) { prepare({ action: action === "prd_reply" ? "prd_reply" : "issue_reply", job: job, message: ta.value }); } });
     var line = el("div", "actions");
     line.appendChild(b);
-    (Array.isArray(extra) ? extra : (extra ? [extra] : [])).forEach(function (x) { line.appendChild(x); });      // F49: the step's own button sits beside "Prepare reply" (F60: and the composite accept button)
+    (Array.isArray(extra) ? extra : (extra ? [extra] : [])).forEach(function (x) { line.appendChild(x); });      // F49: the step's own button sits beside "Prepare reply"
     box.appendChild(ta);
     box.appendChild(line);
     return box;
@@ -2885,7 +2885,7 @@
     return b;
   }
   function stepRoomHint(st, hasQueue) {                      // F71 (Rev 1 R6): one line beside "Buka Ruang PRD" saying what waits there; the page's own fixed words
-    if (st.writer && (st.writer.questions || []).length) { return "Penulis PRD bertanya, jawab di Ruang PRD."; }
+    if (st.writer && (st.writer.questions || []).length && !(st.kind === "prd" && hasQueue[st.job])) { return "Penulis PRD bertanya, jawab di Ruang PRD."; }      // with a queue the room has no box to answer in
     if (st.kind === "prd" && st.state === "WRITE_FAILED") { return "Penulis PRD gagal menulis; balas di Ruang PRD untuk mencoba lagi."; }
     if (st.kind === "prd" && st.act === "plan") { return "Setujui atau minta ubah di Ruang PRD."; }
     if (st.kind === "queue" && st.act === "plan") { return "Setujui di Ruang PRD."; }
